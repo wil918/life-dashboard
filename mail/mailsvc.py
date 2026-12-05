@@ -3,7 +3,8 @@
 
 Step 1 of the email digest plan. Read-only: every mailbox is opened with
 readonly=True and messages are fetched with BODY.PEEK, so nothing is marked
-as read, moved, sent or deleted. Only headers are fetched (no bodies yet).
+as read, moved, sent or deleted. Sync caches headers only; a full message is
+fetched live when you open it and is never written to disk.
 
 Setup (once per address):
     python3 mail/mailsvc.py add            # asks for provider, address, app password
@@ -19,6 +20,7 @@ DASH_MAIL_PW_<ACCOUNT_ID> (account id upper-cased).
 The dashboard server calls handle_api() for /api/mail/* routes. Uses only the
 Python standard library.
 """
+import base64
 import email.header
 import email.utils
 import getpass
@@ -272,6 +274,87 @@ def sync_all(conn_factory=_connect):
     return results
 
 
+# ---------------------------------------------------------------- full message
+
+MAX_TEXT_CHARS = 200_000   # cap a single body so a huge mail can't stall the page
+
+
+def _part_text(part):
+    payload = part.get_payload(decode=True) or b""
+    charset = part.get_content_charset() or "utf-8"
+    try:
+        return payload.decode(charset, errors="replace")
+    except LookupError:
+        return payload.decode("utf-8", errors="replace")
+
+
+def parse_full(raw):
+    """Split a full RFC 822 message into display fields, text, HTML and attachment list."""
+    msg = email.message_from_bytes(raw)
+    text = html = None
+    attachments, inline_images = [], {}
+    for part in msg.walk():
+        if part.is_multipart():
+            continue
+        ctype = part.get_content_type()
+        disp = (part.get("Content-Disposition") or "").lower()
+        filename = decode_header(part.get_filename()) if part.get_filename() else None
+        if ctype.startswith("image/") and part.get("Content-ID") and "attachment" not in disp:
+            # cid: images referenced by the HTML; inlined as data: URLs (they are already local)
+            data = part.get_payload(decode=True) or b""
+            if len(data) <= 2_000_000:
+                cid = part.get("Content-ID").strip("<> ")
+                inline_images[cid] = "data:%s;base64,%s" % (ctype, base64.b64encode(data).decode())
+            continue
+        if "attachment" in disp or filename:
+            data = part.get_payload(decode=True) or b""
+            attachments.append({"name": filename or "(unnamed)", "type": ctype, "size": len(data)})
+            continue
+        if ctype == "text/plain" and text is None:
+            text = _part_text(part)[:MAX_TEXT_CHARS]
+        elif ctype == "text/html" and html is None:
+            html = _part_text(part)[:MAX_TEXT_CHARS]
+    if html:
+        for cid, url in inline_images.items():
+            html = html.replace("cid:" + cid, url)
+
+    def addrs(field):
+        return [{"name": n or a, "addr": a} for n, a in
+                email.utils.getaddresses([decode_header(v) for v in msg.get_all(field, [])]) if a]
+
+    h = parse_headers(raw)
+    return {
+        "subject": h["subject"], "sent_at": h["sent_at"],
+        "from": addrs("From"), "to": addrs("To"), "cc": addrs("Cc"), "reply_to": addrs("Reply-To"),
+        "text": text, "html": html, "attachments": attachments,
+    }
+
+
+def fetch_message(account_id, uidvalidity, uid, conn_factory=None):
+    """Fetch one full message live from the server. BODY.PEEK keeps it unread; nothing is stored."""
+    conn_factory = conn_factory or _connect
+    acct = next((a for a in load_accounts() if a["id"] == account_id), None)
+    if not acct:
+        raise LookupError("unknown account")
+    imap = conn_factory(acct)
+    try:
+        typ, _ = imap.select("INBOX", readonly=True)
+        if typ != "OK":
+            raise RuntimeError("could not open INBOX")
+        if int(imap.response("UIDVALIDITY")[1][0]) != int(uidvalidity):
+            raise LookupError("this inbox changed since the last sync; sync and try again")
+        typ, data = imap.uid("FETCH", str(int(uid)), "(UID BODY.PEEK[])")
+        for item in data or []:
+            if isinstance(item, tuple):
+                return parse_full(item[1])
+        raise LookupError("message no longer in the inbox")
+    finally:
+        try:
+            imap.logout()
+        except Exception:
+            pass
+
+
 # ---------------------------------------------------------------- API
 
 def accounts_status():
@@ -308,7 +391,8 @@ def recent(limit=30, include_bulk=False):
         ).fetchall()
         return {
             "messages": [{
-                "account": r["account_id"], "account_label": labels.get(r["account_id"], r["account_id"]),
+                "account": r["account_id"], "uidvalidity": r["uidvalidity"], "uid": r["uid"],
+                "account_label": labels.get(r["account_id"], r["account_id"]),
                 "from": r["from_name"], "from_addr": r["from_addr"],
                 "subject": r["subject"], "sent_at": r["sent_at"], "bulk": bool(r["is_bulk"]),
             } for r in rows],
@@ -333,6 +417,15 @@ def handle_api(method, path, query):
             limit = 30
         bulk = query.get("bulk", ["0"])[0] == "1"
         return 200, recent(limit, bulk)
+    if method == "GET" and route == "message":
+        try:
+            return 200, fetch_message(query.get("account", [""])[0],
+                                      int(query.get("uidvalidity", ["0"])[0]),
+                                      int(query.get("uid", ["0"])[0]))
+        except (LookupError, ValueError) as e:
+            return 404, {"error": str(e)}
+        except Exception as e:
+            return 502, {"error": friendly_error(e)}
     if method == "POST" and route == "sync":
         return 200, {"results": sync_all()}
     return 404, {"error": "unknown mail route"}

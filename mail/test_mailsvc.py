@@ -122,5 +122,41 @@ class MailSvcTest(unittest.TestCase):
         self.assertIsNone(mailsvc.handle_api("GET", "/api/frame-check", {}))
 
 
+    def test_open_full_message_live_and_unread(self):
+        from email.mime.multipart import MIMEMultipart
+        from email.mime.text import MIMEText
+        from email.mime.application import MIMEApplication
+        m = MIMEMultipart("mixed")
+        alt = MIMEMultipart("alternative")
+        alt.attach(MIMEText("Hi, can we move the crit?", "plain"))
+        alt.attach(MIMEText("<p>Hi, can we <b>move</b> the crit?</p>", "html"))
+        m.attach(alt)
+        att = MIMEApplication(b"%PDF-1.4 x", Name="brief.pdf")
+        att["Content-Disposition"] = 'attachment; filename="brief.pdf"'
+        m.attach(att)
+        m["From"] = '"Tutor" <tutor@uni.ac.uk>'
+        m["To"] = "me@gmail.com"
+        m["Subject"] = "Crit"
+        m["Date"] = "Fri, 04 Dec 2026 10:00:00 +0000"
+        self.fake.messages[101] = m.as_bytes()
+        msg = mailsvc.fetch_message("me_gmail_com", 7, 101, conn_factory=lambda a: self.fake)
+        self.assertEqual(msg["text"].strip(), "Hi, can we move the crit?")
+        self.assertIn("<b>move</b>", msg["html"])
+        self.assertEqual(msg["attachments"][0]["name"], "brief.pdf")
+        self.assertEqual(msg["from"][0]["addr"], "tutor@uni.ac.uk")
+        self.assertIn(("select", "INBOX", True), self.fake.calls)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "mail.db")) and
+                         b"can we move" in open(os.path.join(self.tmp.name, "mail.db"), "rb").read())
+
+    def test_open_message_after_uidvalidity_change_fails_cleanly(self):
+        with self.assertRaises(LookupError):
+            mailsvc.fetch_message("me_gmail_com", 6, 101, conn_factory=lambda a: self.fake)
+
+    def test_recent_includes_keys_to_open(self):
+        self.sync()
+        m = mailsvc.recent()["messages"][0]
+        self.assertEqual((m["uidvalidity"], m["uid"]), (7, 101))
+
+
 if __name__ == "__main__":
     unittest.main()

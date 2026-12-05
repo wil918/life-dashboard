@@ -7,10 +7,13 @@
 <script src="../shared/theme.js"></script>
 <link rel="stylesheet" href="../shared/theme.css">
 <link rel="stylesheet" href="mail.css">
+<link rel="stylesheet" href="../shared/rams.css">
 </head>
 <body class="mail-page">
 <main>
-  <h1><a href="../index.html" target="_top" title="Back to homepage">Mail</a></h1>
+  <h1><a href="../index.html" target="_top" title="Back to homepage" id="homeLink">Mail</a></h1>
+
+  <section class="card reader" id="reader" hidden aria-live="polite"></section>
 
   <section class="card"><div id="inbox"></div></section>
 
@@ -23,7 +26,7 @@
   <section class="card">
     <h2>Connected inboxes</h2>
     <table><thead><tr><th>Label</th><th>Address</th><th>Last checked</th><th></th></tr></thead><tbody id="accounts"></tbody></table>
-    <p>Read-only: the dashboard only reads message headers. It never marks mail as read, moves, sends or deletes anything.</p>
+    <p>Read-only: the dashboard keeps only headers on your Mac. When you open an email it is fetched live and not saved. It never marks mail as read, moves, sends or deletes anything.</p>
     <h3>Add an inbox</h3>
     <ol>
       <li><b>Gmail:</b> turn on 2-Step Verification, then create an app password at myaccount.google.com/apppasswords. Repeat for each Gmail address.</li>
@@ -37,7 +40,79 @@
 <script>
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const when = (iso) => iso ? new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "never";
-  const widget = MailWidget.mount(document.getElementById("inbox"), { limit: 10 });
+  // Framed on the room's wall: ask the homepage to fly back instead of navigating.
+  document.getElementById("homeLink").addEventListener("click", (e) => {
+    if (window.top !== window) { e.preventDefault(); window.parent.postMessage({ type: "dash:home" }, "*"); }
+  });
+  // ---- reader: the full email, fetched live and left unread on the server
+  const reader = document.getElementById("reader");
+  let current = null, remoteImages = false, plain = false;
+  const people = (list) => list.map((p) => p.name && p.name !== p.addr ? `${esc(p.name)} &lt;${esc(p.addr)}&gt;` : esc(p.addr)).join(", ");
+  const size = (n) => n < 1024 ? n + " B" : n < 1048576 ? Math.round(n / 1024) + " KB" : (n / 1048576).toFixed(1) + " MB";
+
+  function frameDoc(html) {
+    // No scripts (sandbox), no remote loads unless asked: remote images tell the sender you opened it.
+    const img = remoteImages ? "data: https: http:" : "data:";
+    return `<!DOCTYPE html><html><head><meta charset="utf-8">` +
+      `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src ${img}; font-src data:">` +
+      `<base target="_blank"><style>body{font-family:-apple-system,system-ui,sans-serif;margin:16px;color:#111;background:#fff}img{max-width:100%;height:auto}</style>` +
+      `</head><body>${html}</body></html>`;
+  }
+
+  function renderReader() {
+    const m = current.msg;
+    const hasHtml = !!m.html, usePlain = plain || !hasHtml;
+    reader.innerHTML =
+      `<div class="reader-head"><h2>${esc(m.subject)}</h2><span class="mw-acct">${esc(current.label)}</span></div>` +
+      `<p class="reader-meta"><b>From</b> ${people(m.from)}<br><b>To</b> ${people(m.to)}` +
+      (m.cc.length ? `<br><b>Cc</b> ${people(m.cc)}` : "") +
+      `<br><b>Date</b> ${esc(when(m.sent_at))}</p>` +
+      (m.attachments.length ? `<p class="reader-atts">Attachments: ${m.attachments.map((a) => `${esc(a.name)} (${size(a.size)})`).join(", ")}</p>` : "") +
+      `<div class="reader-tools">` +
+      (hasHtml && m.text ? `<button type="button" data-act="plain">${usePlain ? "Show formatted" : "Show plain text"}</button>` : "") +
+      (hasHtml && !usePlain && !remoteImages ? `<button type="button" data-act="images">Load remote images</button>` : "") +
+      `<button type="button" data-act="close">Close</button></div>` +
+      (usePlain ? `<pre class="reader-body-text">${esc(m.text || "(no text)")}</pre>`
+                : `<iframe class="reader-frame" title="Email content" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>`);
+    const frame = reader.querySelector("iframe");
+    if (frame) frame.srcdoc = frameDoc(m.html);
+  }
+
+  reader.addEventListener("click", (e) => {
+    const act = e.target.dataset.act;
+    if (act === "close") { reader.hidden = true; current = null; history.replaceState(null, "", location.pathname); }
+    if (act === "plain") { plain = !plain; renderReader(); }
+    if (act === "images") { remoteImages = true; renderReader(); }
+  });
+
+  async function openMessage(m) {
+    remoteImages = false; plain = false;
+    reader.hidden = false;
+    reader.innerHTML = `<p class="reader-meta">Opening "${esc(m.subject || "email")}"…</p>`;
+    reader.scrollIntoView({ behavior: "smooth", block: "start" });
+    history.replaceState(null, "", "?open=" + encodeURIComponent(MailWidget.keyOf(m)));
+    try {
+      const r = await fetch(`/api/mail/message?account=${encodeURIComponent(m.account)}&uidvalidity=${m.uidvalidity}&uid=${m.uid}`);
+      const body = await r.json();
+      if (!r.ok) throw new Error(body.error || r.statusText);
+      current = { msg: body, label: m.account_label || m.account };
+      renderReader();
+    } catch (e) {
+      reader.innerHTML = `<p class="err">Could not open this email: ${esc(e.message)}</p><div class="reader-tools"><button type="button" data-act="close">Close</button></div>`;
+    }
+  }
+
+  let lastList = [];
+  const widget = MailWidget.mount(document.getElementById("inbox"), { limit: 10, onOpen: openMessage });
+  document.getElementById("all").addEventListener("click", (e) => {
+    const tr = e.target.closest("tr[data-i]");
+    if (tr) openMessage(lastList[Number(tr.dataset.i)]);
+  });
+  const want = new URLSearchParams(location.search).get("open");
+  if (want) {
+    const [account, uidvalidity, uid] = want.split(":");
+    openMessage({ account, uidvalidity: Number(uidvalidity), uid: Number(uid) });
+  }
 
   async function load() {
     try {
@@ -49,8 +124,9 @@
       document.getElementById("accounts").innerHTML = acc.accounts.map((a) =>
         `<tr><td>${esc(a.label)}</td><td>${esc(a.address)}</td><td>${esc(when(a.last_sync))}</td>` +
         `<td class="err">${esc(a.error || "")}</td></tr>`).join("") || "<tr><td colspan=4>None yet.</td></tr>";
-      document.getElementById("all").innerHTML = rec.messages.map((m) =>
-        `<tr><td>${esc(m.account_label)}</td><td title="${esc(m.from_addr)}">${esc(m.from)}</td>` +
+      lastList = rec.messages;
+      document.getElementById("all").innerHTML = rec.messages.map((m, i) =>
+        `<tr data-i="${i}"><td>${esc(m.account_label)}</td><td title="${esc(m.from_addr)}">${esc(m.from)}</td>` +
         `<td>${esc(m.subject)}</td><td>${esc(when(m.sent_at))}</td></tr>`).join("");
     } catch (e) {
       document.getElementById("accounts").innerHTML = "<tr><td colspan=4>Start the dashboard with server.py to see mail.</td></tr>";
