@@ -391,3 +391,10 @@ function renderAll() { renderSubs(); renderTodos(); renderSeries(); }
 // Keep tabs in sync if the same page is open twice (e.g. homepage viewer + own tab).
 addEventListener("storage", (e) => { if (e.key === KEY) { db = Object.assign(defaults(), JSON.parse(e.newValue)); renderAll(); } });
 showTab(); renderAll();
+
+// Inside the homepage's 3D room the page is framed: ask the parent to fly back instead of reloading it.
+$("#homeLink").onclick = (e) => {
+  if (window.top === window) return;
+  e.preventDefault();
+  window.parent.postMessage({ type: "dash:home" }, "*");
+};

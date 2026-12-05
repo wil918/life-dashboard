@@ -202,6 +202,36 @@
     $("#greeting").textContent = h < 5 ? "Up late" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
   }
 
+  // ---------- full email on the central hologram ----------
+  let reader = null;
+  function openEmail(m) {
+    if (!window.MailReader) { location.href = "mail/?open=" + encodeURIComponent(window.MailWidget.keyOf(m)); return; }
+    reader?.close();
+    $("#holoHome").hidden = true;
+    $("#holoEmail").hidden = false;
+    $("#holoMain").classList.add("reading");
+    const body = $("#holoEmailBody");
+    reader = window.MailReader.open(body, m, { hideClose: true, onClose: restoreHome });
+    // On the glass, prefer the plain-text version: it reads as part of the hologram.
+    const obs = new MutationObserver(() => {
+      const plainBtn = body.querySelector('[data-act="plain"]');
+      if (plainBtn && body.querySelector("iframe.reader-frame") && !body.dataset.autoPlain) { body.dataset.autoPlain = "1"; plainBtn.click(); }
+      if (body.querySelector(".reader-head")) obs.disconnect();
+    });
+    delete body.dataset.autoPlain;
+    obs.observe(body, { childList: true, subtree: true });
+  }
+  function restoreHome() {
+    reader = null;
+    $("#holoEmail").hidden = true;
+    $("#holoHome").hidden = false;
+    $("#holoMain").classList.remove("reading");
+  }
+  $("#holoEmailClose").addEventListener("click", () => (reader ? reader.close() : restoreHome()));
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && reader && !document.body.classList.contains("at-wall") && $("#viewer").hidden) { e.stopImmediatePropagation(); reader.close(); }
+  }, true);
+
   // ---------- "Today" panel: open to-dos from the trackers page ----------
   function renderToday() {
     const list = $("#todayList");
@@ -335,7 +365,27 @@
   const viewer = $("#viewer");
   const framesBox = $("#frames");
 
+  // Local pages that live on a wall screen in the 3D room (scene/walls.js).
+  function stationFor(url) {
+    if (!isLocal(url)) return null;
+    const path = new URL(url, location.href).pathname;
+    if (/\/trackers\//.test(path)) return "trackers";
+    if (/\/mail\/?/.test(path)) return "mail";
+    return null;
+  }
+  function goToStation(station, hash = "") {
+    if (!document.body.classList.contains("scene-on")) return false;
+    document.dispatchEvent(new CustomEvent("dash:goto", { detail: { station, hash } }));
+    return true;
+  }
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest("a[data-station]");
+    if (a && goToStation(a.dataset.station, a.dataset.hash || "")) e.preventDefault();
+  });
+
   function openSite(site) {
+    const station = stationFor(site.url);
+    if (station && goToStation(station, new URL(site.url, location.href).hash)) return;
     const p = plan(site);
     if (p.how === "tab") { window.open(site.url, "_blank", "noopener"); return; }
     let f = frames.get(site.id);
@@ -506,6 +556,13 @@
   setInterval(tick, 1000);
   render();
   renderToday();
-  if (window.MailWidget && $("#inbox")) window.MailWidget.mount($("#inbox"), { limit: 7 });
+  if (window.MailWidget && $("#inbox")) {
+    window.MailWidget.mount($("#inbox"), {
+      limit: 7,
+      // open the email on the mail wall screen instead of leaving the homepage
+      // open the email on the glass, in place of the clock and tiles
+      onOpen: (m) => openEmail(m),
+    });
+  }
   checkAll();
 })();

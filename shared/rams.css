@@ -1,0 +1,138 @@
+/* "Rams" skin for the dashboard's sub-pages (trackers, mail).
+   Load it last, after the page's own stylesheet. Styling only: it does not
+   change any markup or behaviour.
+   After Dieter Rams' work for Braun: warm off-white and grey surfaces,
+   one orange accent for the main action, quiet grids, hairlines, honest controls. */
+
+:root, html[data-theme] {
+  --bg: #e8e6e0;
+  --bg-grad: #e8e6e0;
+  --fg: #262626;
+  --muted: #86837b;
+  --accent: #e2561c;
+  --card: #f4f3ef;
+  --card-hover: #fbfaf7;
+  --border: #d3d0c8;
+  --shadow: none;
+  --radius: 3px;
+  --font-body: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-display: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  /* trackers extras */
+  --line: #d3d0c8;
+  --accent-soft: transparent;
+  --field: #fbfaf8;
+  --warn: #e2561c;
+  --danger: #b8432a;
+  --ok: #3f8a4f;
+  color-scheme: light;
+}
+
+html, body { background: #e8e6e0 !important; color: #262626; }
+body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 14px; letter-spacing: .005em; -webkit-font-smoothing: antialiased; }
+::selection { background: #e2561c; color: #fff; }
+
+/* ---------- header ---------- */
+.top {
+  background: #f4f3ef !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+  border-bottom: 1px solid #d3d0c8; padding: 16px 32px; gap: 28px; position: sticky;
+}
+.top::after { /* speaker grille motif */
+  content: ""; width: 54px; height: 22px; flex: none;
+  background: radial-gradient(circle, #b9b6ae 1.6px, transparent 1.9px) 0 0 / 9px 9px;
+}
+.top h1, .mail-page h1 {
+  font-family: inherit; font-size: 15px; font-weight: 500; letter-spacing: .02em; display: flex; align-items: center; gap: 10px;
+}
+.top h1::before, .mail-page h1::before { /* power indicator */
+  content: ""; width: 8px; height: 8px; border-radius: 50%; background: #3f8a4f; box-shadow: 0 0 0 2px #dcd9d2;
+}
+
+/* tabs as a segmented slide switch */
+.tabs { flex: 0 0 auto; gap: 0; background: #dcd9d2; padding: 3px; border-radius: 4px; }
+.tabs a { border-radius: 2px; padding: 6px 16px; color: #6f6c65; font-size: 12px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; }
+.tabs a.active { background: #fbfaf8; color: #262626; box-shadow: 0 1px 0 rgba(0,0,0,.12); }
+.data-menu { margin-left: auto; }
+
+/* ---------- surfaces ---------- */
+main { padding: 28px 32px 48px; }
+.card, .mail-page .card {
+  background: #f4f3ef; border: 1px solid #d3d0c8; border-radius: 3px; box-shadow: none !important;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important; padding: 16px 18px;
+}
+h2, .mail-page h2, .mail-page h3 {
+  font-family: inherit; font-size: 11px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: #86837b; margin: 0 0 12px;
+}
+.list-head h2 { font-size: 20px; letter-spacing: 0; text-transform: none; color: #262626; font-weight: 400; }
+
+/* ---------- controls ---------- */
+input, select, .btn, button {
+  font: inherit; border-radius: 2px !important; border: 1px solid #cfccc4; background: #fbfaf8; color: #262626; padding: 8px 10px;
+}
+input::placeholder { color: #a3a098; }
+input:focus, select:focus { outline: 1px solid #262626 !important; outline-offset: -1px; }
+button, .btn { /* keys */
+  background: #ebe9e3; color: #262626; border-color: #cfccc4; font-weight: 500; font-size: 12px; letter-spacing: .06em;
+  box-shadow: inset 0 -2px 0 rgba(0,0,0,.07); transition: background .1s;
+}
+button:hover, .btn:hover { background: #f6f5f1; }
+button:active, .btn:active { box-shadow: inset 0 1px 0 rgba(0,0,0,.1); transform: translateY(1px); }
+button[type="submit"] { background: #262626; color: #f4f3ef; border-color: #262626; box-shadow: none; text-transform: uppercase; }
+button[type="submit"]:hover { background: #3a3a3a; }
+#subForm button[type="submit"], #todoForm button[type="submit"], #seriesForm button[type="submit"] { background: #e2561c; border-color: #e2561c; color: #fff; }
+button.ghost, .btn.ghost { background: transparent; box-shadow: none; text-transform: uppercase; font-size: 11px; letter-spacing: .1em; color: #5f5c56; }
+button.danger { color: #b8432a; }
+button.icon { background: transparent; border: 0; box-shadow: none; color: #86837b; }
+button.icon:hover { color: #262626; background: transparent; }
+input[type="checkbox"] { accent-color: #e2561c; width: 16px; height: 16px; }
+.form-grid { gap: 6px; }
+
+/* ---------- lists: hairline rows instead of floating cards ---------- */
+.list { gap: 0; border-top: 1px solid #d3d0c8; }
+.row-item { background: transparent; border: 0; border-bottom: 1px solid #d3d0c8; border-radius: 0; padding: 12px 4px; }
+.row-item:hover { background: #efede8; }
+.row-item .title { font-weight: 500; }
+.sub { color: #86837b; font-size: 12px; }
+.list.grid { border-top: 0; gap: 10px; }
+.list.grid .row-item, .series-card { background: #f4f3ef; border: 1px solid #d3d0c8; border-radius: 3px; }
+.empty { color: #86837b; font-size: 13px; padding: 36px; border-bottom: 1px solid #d3d0c8; }
+
+.pill { border-radius: 2px; background: transparent !important; border: 1px solid #cfccc4; color: #5f5c56 !important; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; padding: 2px 6px; }
+.pill.warn { border-color: #e2561c; color: #e2561c !important; }
+.pill.ok { border-color: #3f8a4f; color: #3f8a4f !important; }
+.price { font-weight: 400; font-size: 16px; }
+.todo .high { color: #e2561c; }
+
+/* stats: instrument readouts separated by rules */
+.stats { gap: 0; border: 1px solid #d3d0c8; background: #f4f3ef; border-radius: 3px; }
+.stats > * { background: transparent !important; border: 0 !important; border-right: 1px solid #d3d0c8 !important; border-radius: 0 !important; padding: 14px 18px !important; }
+.stats > *:last-child { border-right: 0 !important; }
+.stat .label { font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: #86837b; }
+.stat .value { font-size: 30px; font-weight: 300; letter-spacing: -.01em; }
+
+.lists-panel li { border-radius: 2px; font-size: 13px; }
+.lists-panel li.active { background: #262626; color: #f4f3ef; }
+.filters button { background: transparent; box-shadow: none; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; }
+.filters button.active { background: #262626; color: #f4f3ef; border-color: #262626; }
+.bar { height: 3px; border-radius: 0; background: #d3d0c8; }
+.bar > div { background: #262626; }
+.counter .num { font-weight: 400; font-size: 15px; }
+.counter button { width: 32px; height: 32px; padding: 0; border-radius: 50% !important; font-size: 15px; }
+.series-card .cover { border-radius: 2px; }
+
+dialog { background: #f4f3ef; border: 1px solid #cfccc4; border-radius: 3px; color: #262626; box-shadow: 0 20px 60px rgba(0,0,0,.18); }
+dialog::backdrop { background: rgba(232,230,224,.7); }
+select option { background: #fbfaf8; color: #262626; }
+
+/* ---------- mail page ---------- */
+body.mail-page { background: #e8e6e0; }
+.mail-page main { max-width: 980px; }
+.mail-page table { font-size: 13px; }
+.mail-page th { font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: #86837b; font-weight: 500; border-top: 0; border-bottom: 1px solid #262626; }
+.mail-page td { border-top: 1px solid #d3d0c8; padding: 8px 4px; }
+.mail-page code { background: #e3e1da; border-radius: 2px; }
+.mail-page .err { color: #b8432a; }
+.mail-page a { color: #262626; }
+.mail-widget .mw-title { font-family: inherit; font-size: 11px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: #86837b; }
+.mail-widget .mw-sync { border-radius: 2px !important; }
+.mail-widget .mw-acct { border-radius: 2px; color: #e2561c; border-color: #e2561c; text-transform: uppercase; letter-spacing: .08em; font-size: 10px; }
+.mail-widget .mw-list li { border-top-color: #d3d0c8; }

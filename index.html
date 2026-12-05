@@ -41,6 +41,7 @@
   <main id="home" class="home">
     <!-- Main hologram: centre pane of the window -->
     <section class="holo holo-main" id="holoMain">
+      <div class="holo-home" id="holoHome">
       <p class="date"><span id="date"></span><span class="sky-line"> · <span id="skyPhase">—</span> · <span id="skySunLabel">Sunset</span> <span id="skySunTime">—</span></span></p>
       <h1 class="clock" id="clock">--:--</h1>
       <p class="greeting" id="greeting"></p>
@@ -49,23 +50,30 @@
       </form>
       <ol class="grid" id="grid" aria-label="Sites"></ol>
       <p class="edit-hint" id="editHint" hidden>Drag tiles to reorder · click to edit · <kbd>E</kbd> when done</p>
+      </div>
+      <!-- A full email replaces the clock and tiles while it is open (mail/reader.js) -->
+      <div class="holo-email" id="holoEmail" hidden>
+        <button class="holo-close" id="holoEmailClose" type="button" title="Close (Esc)" aria-label="Close email"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <div class="holo-email-body" id="holoEmailBody"></div>
+      </div>
     </section>
 
     <!-- Left pane: today's to-dos from the trackers -->
     <section class="holo holo-side" id="holoLeft">
       <h2>Today</h2>
       <ul class="todo-list" id="todayList"></ul>
-      <a class="holo-link" href="trackers/index.html#todos">Open to-dos →</a>
+      <a class="holo-link" href="trackers/index.html#todos" data-station="trackers" data-hash="#todos">Open to-dos →</a>
     </section>
 
     <!-- Right pane: recent mail from people across all inboxes (mail/widget.js) -->
     <section class="holo holo-side holo-inbox" id="holoRight">
       <div id="inbox"></div>
-      <a class="holo-link" href="mail/">Mail setup →</a>
+      <a class="holo-link" href="mail/" data-station="mail">Open mail →</a>
     </section>
   </main>
 
   <p class="look-hint" id="lookHint">Drag to look around</p>
+  <button class="wall-back" id="wallBack" type="button" hidden title="Back to the window (Esc)"><span class="dot"></span>Window</button>
 
   <!-- VIEWER -->
   <section id="viewer" class="viewer" hidden aria-label="Embedded site">
@@ -115,6 +123,7 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="mail/widget.js"></script>
+  <script src="mail/reader.js"></script>
   <script src="app.js"></script>
   <script type="module" src="scene/main.js"></script>
 </body>

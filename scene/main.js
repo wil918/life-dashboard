@@ -13,6 +13,7 @@ import { createClouds } from "./clouds.js";
 import { createCity } from "./city.js";
 import { createRoom, WINDOW } from "./room.js";
 import { createBakedRoom } from "./bakedRoom.js";
+import { STATIONS, createWallScreens, createWallClock } from "./walls.js";
 
 const params = new URLSearchParams(location.search);
 if (params.has("flat") || !hasWebGL()) throw new Error("3D scene disabled; showing the flat page");
@@ -111,13 +112,46 @@ hologram("holoLeft", -3.45, 2.2);
 hologram("holoRight", 3.5, 2.15);
 document.body.classList.add("scene-on");
 
+// ---------- wall screens (sub-pages) and the wall clock ----------
+const walls = createWallScreens(cssScene, S);
+const wallClock = createWallClock();
+scene.add(wallClock.group);
+setTimeout(() => { for (const id of Object.keys(STATIONS)) walls.load(id); }, 2500); // preload so the walls show live pages
+// at: null (free look at the window) or a station id; fly: an active camera move
+const cam = { at: null, fly: null };
+const ease = (t) => t * t * (3 - 2 * t);
+function currentPose() {
+  return { pos: camera.position.clone(), yaw: camera.rotation.y, pitch: camera.rotation.x, fov: camera.fov };
+}
+function goTo(id, hash = "") {
+  const st = STATIONS[id];
+  if (!st) return;
+  walls.load(id, hash);
+  cam.fly = { from: currentPose(), to: { pos: st.eye.clone(), yaw: st.yaw, pitch: 0, fov: 52 }, t: 0, dur: 1.5, then: id };
+  cam.at = null;
+  walls.setActive(null);
+  document.body.classList.add("at-wall");
+  document.getElementById("wallBack").hidden = false;
+}
+function goHome() {
+  if (!cam.at && !cam.fly) return;
+  look.yaw = look.yawT = 0; look.pitch = look.pitchT = 0.02; look.fovT = 52;
+  cam.fly = { from: currentPose(), to: { pos: EYE.clone(), yaw: 0, pitch: 0.02, fov: look.base || 52 }, t: 0, dur: 1.3, then: null };
+  cam.at = null;
+  walls.setActive(null);
+  document.getElementById("wallBack").hidden = true;
+}
+document.addEventListener("dash:goto", (e) => goTo(e.detail.station, e.detail.hash || ""));
+addEventListener("message", (e) => { if (e.origin === location.origin && e.data?.type === "dash:home") goHome(); });
+document.getElementById("wallBack").addEventListener("click", goHome);
+
 // ---------- looking around ----------
 const look = { yaw: 0, pitch: 0.02, yawT: 0, pitchT: 0.02, px: 0, py: 0, fov: 52, fovT: 52 };
 const LIMIT = { yaw: 1.3, up: 0.38, down: -0.5 };
-const isUi = (t) => t.closest?.(".holo, .topbar, .viewer, dialog, .toast");
+const isUi = (t) => t.closest?.(".holo, .topbar, .viewer, dialog, .toast, .wall-screen.active, .wall-back");
 let drag = null;
 addEventListener("pointerdown", (e) => {
-  if (e.button !== 0 || isUi(e.target) || !viewer.hidden) return;
+  if (e.button !== 0 || isUi(e.target) || !viewer.hidden || cam.at || cam.fly) return;
   drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
   document.body.classList.add("dragging-look");
 });
@@ -135,7 +169,7 @@ const endDrag = () => { drag = null; document.body.classList.remove("dragging-lo
 addEventListener("pointerup", endDrag);
 addEventListener("pointercancel", endDrag);
 addEventListener("wheel", (e) => {
-  if (isUi(e.target) || !viewer.hidden) return;
+  if (isUi(e.target) || !viewer.hidden || cam.at || cam.fly) return;
   look.fovT = THREE.MathUtils.clamp(look.fovT + e.deltaY * 0.02, 30, 62);
 }, { passive: true });
 setTimeout(() => document.getElementById("lookHint").classList.add("gone"), 9000);
@@ -188,6 +222,7 @@ addEventListener("keydown", (e) => {
   const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
   if (typing || e.metaKey || e.ctrlKey || e.altKey || !viewer.hidden || document.querySelector("dialog[open]")) return;
   const k = e.key.toLowerCase();
+  if (e.key === "Escape" && (cam.at || cam.fly)) { e.stopImmediatePropagation(); goHome(); return; }
   if (k === "t") toggleTimelapse();
   else if (k === "c") { look.yawT = 0; look.pitchT = 0.02; look.fovT = 52; }
   else if (e.key === "ArrowLeft") look.yawT = Math.min(LIMIT.yaw, look.yawT + 0.25);
@@ -275,7 +310,7 @@ function frame() {
   city.update(elapsed, dt, p);
   room.update(elapsed, sunDir, moonDir, p, moonLight);
   grade.uniforms.uTime.value = elapsed;
-  for (const el of panels) el.style.setProperty("--holo-alpha", (0.1 + 0.26 * p.daylight).toFixed(3));
+  for (const el of panels) { el.style.setProperty("--holo-alpha", (0.1 + 0.26 * p.daylight).toFixed(3)); el.style.setProperty("--email-bright", (1 - 0.25 * p.night).toFixed(3)); }
 
   if (elapsed - lastEnv > (timelapse ? 0.5 : 20)) { updateEnvironment(); lastEnv = elapsed; }
   if (elapsed - lastReadout > 1) { updateReadout(now, altDeg); lastReadout = elapsed; }
@@ -285,11 +320,33 @@ function frame() {
   look.yaw += (look.yawT - look.yaw) * s;
   look.pitch += (look.pitchT - look.pitch) * s;
   look.fov += ((look.fovT - 52 + (look.base || 52)) - look.fov) * s;
-  const par = drag ? 0 : 1;
-  const yaw = look.yaw - look.px * 0.035 * par, pitch = look.pitch - look.py * 0.02 * par;
-  camera.position.set(EYE.x - Math.sin(yaw) * 0.25, EYE.y, EYE.z);
-  camera.rotation.set(pitch, yaw, 0, "YXZ");
-  if (Math.abs(camera.fov - look.fov) > 0.01) { camera.fov = look.fov; camera.updateProjectionMatrix(); }
+  if (cam.fly) {
+    const f = cam.fly;
+    f.t = Math.min(1, f.t + dt / f.dur);
+    const e = ease(f.t);
+    // arc slightly towards the middle of the room so the turn reads as walking over
+    camera.position.lerpVectors(f.from.pos, f.to.pos, e);
+    camera.position.z += Math.sin(e * Math.PI) * 0.35;
+    camera.rotation.set(THREE.MathUtils.lerp(f.from.pitch, f.to.pitch, e), THREE.MathUtils.lerp(f.from.yaw, f.to.yaw, e), 0, "YXZ");
+    camera.fov = THREE.MathUtils.lerp(f.from.fov, f.to.fov, e); camera.updateProjectionMatrix();
+    if (f.t >= 1) {
+      cam.fly = null; cam.at = f.then;
+      walls.setActive(cam.at);
+      if (!cam.at) { document.body.classList.remove("at-wall"); look.fov = camera.fov; }
+    }
+  } else if (cam.at) {
+    // settled in front of a wall screen: hold still, with a very slight breathing sway
+    const st = STATIONS[cam.at];
+    camera.position.copy(st.eye);
+    camera.rotation.set(Math.sin(elapsed * 0.4) * 0.002, st.yaw + Math.sin(elapsed * 0.3) * 0.002, 0, "YXZ");
+  } else {
+    const par = drag ? 0 : 1;
+    const yaw = look.yaw - look.px * 0.035 * par, pitch = look.pitch - look.py * 0.02 * par;
+    camera.position.set(EYE.x - Math.sin(yaw) * 0.25, EYE.y, EYE.z);
+    camera.rotation.set(pitch, yaw, 0, "YXZ");
+    if (Math.abs(camera.fov - look.fov) > 0.01) { camera.fov = look.fov; camera.updateProjectionMatrix(); }
+  }
+  wallClock.update();
 
   composer.render(dt);
   cssCamera.copy(camera); cssCamera.position.multiplyScalar(S);
@@ -300,5 +357,5 @@ function frame() {
 
 applyQuality();
 updateEnvironment();
-window.__dashScene = { renderer, scene, camera, look, sceneTime, setOffset: (ms) => { simOffset = ms; } };
+window.__dashScene = { renderer, scene, camera, look, sceneTime, goTo, goHome, cam, setOffset: (ms) => { simOffset = ms; } };
 requestAnimationFrame(frame);

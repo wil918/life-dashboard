@@ -97,6 +97,13 @@ M = {
     "ledA": material("LedAmber", "#ff9a3c", 0.4, emit="#ff9a3c", strength=6.0),
     "ledC": material("LedCyan", "#7fe3ff", 0.4, emit="#7fe3ff", strength=6.0),
     "ledW": material("LedWhite", "#ffffff", 0.4, emit="#ffffff", strength=4.0),
+    # Dieter Rams inspired wall pieces
+    "alu": material("Aluminium", "#c4c6c9", 0.35, 0.75),
+    "ramsWhite": material("RamsWhite", "#efede8", 0.5),
+    "ramsGrey": material("RamsGrey", "#cfcdc7", 0.55),
+    "ramsDark": material("RamsDark", "#2a2a2a", 0.45),
+    "ramsOrange": material("RamsOrange", "#e2561c", 0.45),
+    "screen": material("ScreenGlass", "#0d0e10", 0.2),
 }
 
 # ---------------------------------------------------------------- helpers
@@ -314,13 +321,6 @@ for z in (-1.4, 0.1, 1.6, 3.1, 4.6, 6.1, 7.6):
 for z in (6.5, 7.65):
     box(f"Door{z}", 0.06, 3.0, 1.12, X0 + 0.04, 1.5, z, M["wall"], 0.01)
 box("DoorGap", 0.03, 3.05, 0.03, X0 + 0.06, 1.52, 7.075, M["frame"])
-box("Console", 0.12, 1.7, 0.9, X0 + 0.08, 1.55, 4.0, M["panel"], 0.01)
-leds = ["ledR", "ledA", "ledC", "ledW"]
-for i in range(48):
-    zz = 3.62 + (i * 0.173) % 0.76
-    yy = 0.82 + (i * 0.317) % 1.45
-    box(f"Led{i}", 0.02, 0.025, 0.04 + (i % 3) * 0.05, X0 + 0.15, yy, zz, M[leds[i % 4]])
-
 # arched floor lamp
 cylinder("LampBase", 0.28, 0.28, 0.05, -6.2, 0.025, 2.6, M["chrome"], 48)
 tube("LampArc", [(-6.2, 0.05, 2.6), (-6.2, 1.8, 2.6), (-5.9, 2.75, 2.2), (-5.1, 2.7, 1.5), (-4.7, 2.25, 1.2)], 0.025, M["chrome"])
@@ -328,13 +328,13 @@ sphere("LampGlobe", 0.2, -4.7, 2.08, 1.2, M["globe"])
 
 # ---------------------------------------------------------------- right wall: domes, porthole, column
 for i in range(10):
-    d = sphere(f"Dome{i}", 0.11, X1 - 0.005, 2.0 + (i % 3) * 0.3 + (i % 2) * 0.05, 4.4 + (i // 3) * 0.32 + (i % 3) * 0.08, M["dome"], half=True)
+    d = sphere(f"Dome{i}", 0.11, X1 - 0.005, 2.0 + (i % 3) * 0.3 + (i % 2) * 0.05, 6.6 + (i // 3) * 0.32 + (i % 3) * 0.08, M["dome"], half=True)
     d.rotation_euler = (0, -math.pi / 2, 0)
-bpy.ops.mesh.primitive_torus_add(major_radius=0.28, minor_radius=0.06, major_segments=48, minor_segments=16, location=T(X1 - 0.04, 3.05, 3.3), rotation=(0, math.pi / 2, 0))
+bpy.ops.mesh.primitive_torus_add(major_radius=0.28, minor_radius=0.06, major_segments=48, minor_segments=16, location=T(X1 - 0.04, 3.05, 2.4), rotation=(0, math.pi / 2, 0))
 port = bpy.context.active_object
 port.data.materials.append(M["frame"])
 OBJECTS.append(port)
-pf_ = cylinder("PortFace", 0.24, 0.24, 0.01, X1 - 0.02, 3.05, 3.3, M["darkchrome"], 48)
+pf_ = cylinder("PortFace", 0.24, 0.24, 0.01, X1 - 0.02, 3.05, 2.4, M["darkchrome"], 48)
 pf_.rotation_euler = (0, math.pi / 2, 0)
 y = 0.0
 for i in range(40):
@@ -353,6 +353,71 @@ for i in range(40):
 for k, a in enumerate((0, 2.1, 4.2)):
     tube(f"Hose{k}", [(6.25, 0.1, 3.0), (6.25 + math.cos(a) * 0.45, 1.2, 3.0 + math.sin(a) * 0.45),
                       (6.25 + math.cos(a) * 0.3, 2.6, 3.0 + math.sin(a) * 0.3), (6.25, 3.95, 3.0)], 0.035, M["frame"])
+
+# ---------------------------------------------------------------- wall screens with Rams style pieces
+# Pages are shown on these screens (the web scene places them at the same spots:
+# scene/walls.js). Left wall: trackers. Right wall: mail.
+SCREEN_W, SCREEN_H, SCREEN_Y = 2.05, 1.37, 1.7
+WALLS = {"L": dict(x=X0, s=1, z=4.3), "R": dict(x=X1, s=-1, z=4.6)}
+
+
+def on_wall(side, name, w, h, d, along, y, depth_off, mat, bevel=0.0, segs=3):
+    """Box against a side wall. along = position along z, depth_off = distance out from the wall."""
+    W = WALLS[side]
+    return box(name, d, h, w, W["x"] + W["s"] * (depth_off + d / 2), y, along, mat, bevel, segs)
+
+
+def dot_grid(side, name, z0, y0, cols, rows, pitch, r, out, mat):
+    W = WALLS[side]
+    for i in range(cols):
+        for j in range(rows):
+            c = cylinder(f"{name}{i}_{j}", r, r, 0.006, W["x"] + W["s"] * out, y0 + j * pitch, z0 + i * pitch, mat, 10)
+            c.rotation_euler = (0, math.pi / 2, 0)
+
+
+for side, W in WALLS.items():
+    z = W["z"]
+    # screen: aluminium bezel, dark glass
+    on_wall(side, f"Bezel{side}", SCREEN_W + 0.12, SCREEN_H + 0.12, 0.04, z, SCREEN_Y, 0.0, M["alu"], 0.01)
+    on_wall(side, f"Screen{side}", SCREEN_W, SCREEN_H, 0.01, z, SCREEN_Y, 0.04, M["screen"])
+    # shelving: two aluminium rails, a long shelf below the screen and a short one above
+    for k, dz in enumerate((-1.55, 1.55)):
+        on_wall(side, f"Rail{side}{k}", 0.025, 3.0, 0.02, z + dz, 1.75, 0.0, M["alu"])
+    on_wall(side, f"ShelfLow{side}", 3.2, 0.025, 0.32, z, 0.78, 0.0, M["ramsWhite"], 0.004)
+    on_wall(side, f"ShelfHigh{side}", 1.0, 0.025, 0.28, z + (1.0 if side == "L" else -1.0), 2.75, 0.0, M["ramsWhite"], 0.004)
+
+L, R = WALLS["L"]["z"], WALLS["R"]["z"]
+# Left wall: receiver with a speaker grille and knobs, a turntable, books, a small speaker up high
+on_wall("L", "Radio", 0.62, 0.24, 0.24, L - 1.0, 0.913, 0.03, M["ramsGrey"], 0.01)
+dot_grid("L", "RadioDot", L - 1.24, 0.84, 7, 5, 0.032, 0.008, 0.272, M["ramsDark"])
+for k in range(3):
+    c = cylinder(f"Knob{k}", 0.022, 0.022, 0.03, WALLS["L"]["x"] + 0.285, 0.95 - k * 0.0, L - 0.92 + k * 0.08, M["alu"], 24)
+    c.rotation_euler = (0, math.pi / 2, 0)
+c = cylinder("RadioSwitch", 0.012, 0.012, 0.03, WALLS["L"]["x"] + 0.285, 0.86, L - 0.76, M["ramsOrange"], 16)
+c.rotation_euler = (0, math.pi / 2, 0)
+on_wall("L", "TurntablePlinth", 0.52, 0.09, 0.3, L + 0.15, 0.838, 0.0, M["ramsWhite"], 0.01)
+platter = cylinder("Platter", 0.13, 0.13, 0.012, WALLS["L"]["x"] + 0.15, 0.89, L + 0.1, M["ramsDark"], 48)
+cylinder("Spindle", 0.006, 0.006, 0.02, WALLS["L"]["x"] + 0.15, 0.9, L + 0.1, M["alu"], 12)
+on_wall("L", "Tonearm", 0.012, 0.012, 0.16, L + 0.33, 0.9, 0.08, M["alu"])
+for k, (w, h, m) in enumerate([(0.03, 0.26, "ramsDark"), (0.025, 0.23, "ramsWhite"), (0.04, 0.27, "ramsOrange"), (0.03, 0.22, "ramsGrey"), (0.028, 0.25, "ramsDark")]):
+    on_wall("L", f"Book{k}", w, h, 0.2, L + 0.9 + k * 0.045, 0.79 + h / 2, 0.04, M[m])
+on_wall("L", "SpeakerHigh", 0.26, 0.34, 0.2, L + 0.95, 2.935, 0.02, M["ramsWhite"], 0.01)
+dot_grid("L", "SpkDot", L + 0.85, 2.84, 5, 6, 0.04, 0.009, 0.222, M["ramsGrey"])
+
+# Right wall: pair of speakers, a calculator-style control box, a clock (hands are live in the browser)
+for k, dz in enumerate((-1.25, 1.25)):
+    on_wall("R", f"Speaker{k}", 0.24, 0.46, 0.22, R + dz, 0.793 + 0.23, 0.02, M["ramsWhite"], 0.01)
+    dot_grid("R", f"SpkR{k}_", R + dz - 0.08, 0.86, 5, 9, 0.04, 0.009, 0.242, M["ramsGrey"])
+on_wall("R", "CalcBody", 0.4, 0.06, 0.24, R, 0.823, 0.02, M["ramsDark"], 0.008)
+for i in range(4):
+    for j in range(3):
+        m = M["ramsOrange"] if (i, j) == (3, 0) else M["ramsGrey"]
+        b = cylinder(f"Key{i}{j}", 0.018, 0.018, 0.012, WALLS["R"]["x"] - 0.07 - j * 0.06, 0.86, R - 0.12 + i * 0.08, m, 16)
+cylinder("ClockFace", 0.3, 0.3, 0.03, WALLS["R"]["x"] - 0.015, 3.1, R, M["ramsWhite"], 64).rotation_euler = (0, math.pi / 2, 0)
+for h in range(12):
+    a = h / 12 * math.tau
+    long = h % 3 == 0
+    tick = box(f"Tick{h}", 0.006, 0.06 if long else 0.035, 0.012, WALLS["R"]["x"] - 0.033, 3.1 + math.cos(a) * 0.24, R + math.sin(a) * 0.24, M["ramsDark"], rot=(a, 0, 0))
 
 # ---------------------------------------------------------------- ceiling light strips and downlights
 box("StripWin", 12.0, 0.03, 0.14, 0, H - 0.015, Z0 + 0.55, M["strip"])

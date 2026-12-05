@@ -235,3 +235,61 @@ body:not(.scene-on) .holo-side { order: 1; }
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+
+/* ---------- wall screens (scene/walls.js) ---------- */
+.wall-screen { background: #0d0e10; overflow: hidden; pointer-events: none; }
+.wall-screen iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #e8e6e0; }
+.wall-screen.active { pointer-events: auto; }
+
+.wall-standby {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 14px;
+  font: 500 28px/1 "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: .3em; text-transform: uppercase; color: #6f6c65;
+}
+.wall-standby .dot, .wall-back .dot { width: 12px; height: 12px; border-radius: 50%; background: #e2561c; }
+.wall-back {
+  position: fixed; left: 24px; bottom: 22px; z-index: 6; display: flex; align-items: center; gap: 10px;
+  padding: 10px 16px; border-radius: 3px; border: 1px solid #cfccc4; background: #f4f3ef; color: #262626;
+  font: 500 12px "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: .14em; text-transform: uppercase;
+  box-shadow: inset 0 -2px 0 rgba(0,0,0,.07), 0 8px 24px rgba(0,0,0,.25);
+}
+.wall-back .dot { width: 8px; height: 8px; }
+.wall-back[hidden] { display: none; }
+body.at-wall .look-hint { display: none; }
+
+/* ---------- inbox rows: rim highlight like the tiles (overrides mail.css white hover) ---------- */
+.holo .mw-list li[data-i] { padding: 8px 10px; margin: 0 -10px; border-radius: 3px; transition: box-shadow .18s, background .18s; }
+.holo .mw-list li[data-i]:hover, .holo .mw-list li[data-i]:focus-visible {
+  background: rgba(140,205,255,.10) !important; outline: none;
+  box-shadow: inset 0 0 0 1px rgba(220,245,255,.8), 0 0 22px rgba(140,215,255,.35), inset 0 0 16px rgba(140,215,255,.15);
+}
+
+/* ---------- full email on the central hologram ---------- */
+.holo-main.reading { text-align: left; }
+.holo-email { position: relative; height: 600px; display: flex; flex-direction: column; }
+.holo-email[hidden] { display: none; }
+.holo-close {
+  position: absolute; top: -8px; right: -14px; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; z-index: 2;
+  background: rgba(140,205,255,.08); color: var(--holo); border: 1px solid var(--holo-line);
+  transition: box-shadow .18s, border-color .18s;
+}
+.holo-close svg { width: 20px; height: 20px; }
+.holo-close:hover { border-color: rgba(220,245,255,.9); box-shadow: 0 0 22px rgba(140,215,255,.45), inset 0 0 12px rgba(140,215,255,.2); }
+.holo-email-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding-right: 50px; }
+.holo .reader-head { display: flex; align-items: baseline; gap: 14px; }
+.holo .reader-head h2 { margin: 0; font: 500 32px/1.15 "Rajdhani", sans-serif; letter-spacing: .02em; color: #f2fbff; }
+.holo .reader-head .mw-acct { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; border: 1px solid var(--holo-line); border-radius: 2px; padding: 1px 6px; flex: none; }
+.holo .reader-meta { margin: 0; font-size: 17px; line-height: 1.45; color: var(--holo-dim); }
+.holo .reader-meta b { font-weight: 600; letter-spacing: .16em; text-transform: uppercase; font-size: 12px; margin-right: 6px; color: var(--holo); }
+.holo .reader-atts { margin: 0; font-size: 15px; color: var(--holo-dim); }
+.holo .reader-tools { display: flex; gap: 8px; }
+.holo .reader-tools button {
+  background: rgba(140,205,255,.08); color: var(--holo); border: 1px solid var(--holo-line); border-radius: 2px;
+  font: 600 13px "Rajdhani", sans-serif; letter-spacing: .18em; text-transform: uppercase; padding: 5px 12px;
+}
+.holo .reader-tools button:hover { box-shadow: 0 0 16px rgba(140,215,255,.35); border-color: rgba(220,245,255,.9); }
+.holo .reader-body-text {
+  flex: 1; min-height: 0; overflow: auto; margin: 4px 0 0; padding: 14px 4px 0; border-top: 1px solid rgba(170,222,255,.2);
+  font: 400 20px/1.5 "Rajdhani", var(--font-body); white-space: pre-wrap; color: var(--holo); text-shadow: 0 0 10px rgba(140,215,255,.35);
+  scrollbar-width: thin; scrollbar-color: rgba(170,222,255,.4) transparent;
+}
+.holo .reader-frame { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--holo-line); border-radius: 2px; background: #fff; filter: brightness(var(--email-bright, 1)); }

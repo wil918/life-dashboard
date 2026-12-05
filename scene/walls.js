@@ -1,0 +1,87 @@
+// Wall screens: the sub-pages (trackers, mail) live on screens mounted on the
+// side walls. The positions match the bezels modelled in tools/build_room.py.
+import * as THREE from "three";
+import { CSS3DObject } from "three/addons/renderers/CSS3DRenderer.js";
+
+export const STATIONS = {
+  trackers: {
+    url: "trackers/index.html", label: "Trackers",
+    screen: new THREE.Vector3(-6.945, 1.7, 4.3), rotY: Math.PI / 2,
+    eye: new THREE.Vector3(-4.95, 1.62, 4.3), yaw: Math.PI / 2,
+  },
+  mail: {
+    url: "mail/", label: "Mail",
+    screen: new THREE.Vector3(6.945, 1.7, 4.6), rotY: -Math.PI / 2,
+    eye: new THREE.Vector3(4.95, 1.62, 4.6), yaw: -Math.PI / 2,
+  },
+};
+
+const PX_W = 1120, PX_H = 749, METRES_W = 2.05;
+
+export function createWallScreens(cssScene, S) {
+  const screens = {};
+  for (const [id, st] of Object.entries(STATIONS)) {
+    const el = document.createElement("div");
+    el.className = "wall-screen";
+    el.dataset.station = id;
+    el.style.width = PX_W + "px";
+    el.style.height = PX_H + "px";
+    const standby = document.createElement("div");
+    standby.className = "wall-standby";
+    standby.innerHTML = `<span class="dot"></span><span>${st.label}</span>`;
+    el.append(standby);
+    const obj = new CSS3DObject(el);
+    obj.position.copy(st.screen).multiplyScalar(S);
+    obj.rotation.y = st.rotY;
+    obj.scale.setScalar((METRES_W / PX_W) * S);
+    cssScene.add(obj);
+    screens[id] = { el, obj, frame: null };
+  }
+  function load(id, hash = "") {
+    const s = screens[id];
+    if (!s.frame) {
+      s.frame = document.createElement("iframe");
+      s.frame.title = STATIONS[id].label;
+      s.el.append(s.frame);
+    }
+    const src = STATIONS[id].url + hash;
+    if (!s.frame.src || !s.frame.src.endsWith(src)) s.frame.src = src;
+  }
+  function setActive(id) {
+    for (const [k, s] of Object.entries(screens)) s.el.classList.toggle("active", k === id);
+  }
+  return { screens, load, setActive };
+}
+
+// Live hands for the wall clock above the mail screen.
+export function createWallClock() {
+  const group = new THREE.Group();
+  group.position.set(6.95, 3.1, 4.6);
+  const mat = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5 });
+  const hand = (len, w, color, x) => {
+    const g = new THREE.BoxGeometry(0.004, len + 0.04, w);
+    g.translate(0, len / 2 - 0.02, 0);
+    const m = new THREE.Mesh(g, mat(color));
+    m.position.x = x;
+    const pivot = new THREE.Group();
+    pivot.add(m);
+    group.add(pivot);
+    return pivot;
+  };
+  const h = hand(0.14, 0.018, 0x2a2a2a, 0.0);
+  const m = hand(0.22, 0.012, 0x2a2a2a, -0.005);
+  const s = hand(0.25, 0.004, 0xe2561c, -0.01);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.01, 24), mat(0xe2561c));
+  cap.rotation.z = Math.PI / 2; cap.position.x = -0.014;
+  group.add(cap);
+  function update() {
+    const d = new Date();
+    const sec = d.getSeconds() + d.getMilliseconds() / 1000;
+    const min = d.getMinutes() + sec / 60;
+    const hr = (d.getHours() % 12) + min / 60;
+    h.rotation.x = (hr / 12) * Math.PI * 2;
+    m.rotation.x = (min / 60) * Math.PI * 2;
+    s.rotation.x = (Math.floor(sec) / 60) * Math.PI * 2; // ticks once a second
+  }
+  return { group, update };
+}
