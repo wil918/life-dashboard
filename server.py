@@ -102,7 +102,7 @@ class Handler(SimpleHTTPRequestHandler):
         real = os.path.realpath(self.translate_path(self.path)).lower()
         mail_dir = os.path.realpath(os.path.join(ROOT, "mail")).lower()
         if real.startswith(mail_dir + os.sep) or real == mail_dir:
-            allowed = {os.path.join(mail_dir, f) for f in ("index.html", "mail.css", "widget.js", "reader.js")}
+            allowed = {os.path.join(mail_dir, f) for f in ("index.html", "mail.css", "widget.js", "reader.js", "digest.js")}
             if real not in allowed and real != mail_dir:
                 self.send_error(404)
                 return

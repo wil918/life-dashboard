@@ -50,3 +50,11 @@ Reads your Gmail and iCloud inboxes over IMAP, read-only (headers only; nothing 
 - Homepage widget: load `mail/mail.css` and `mail/widget.js`, then `MailWidget.mount(element, { limit: 8 })`.
 - Cached headers live in `mail/data/mail.db` (kept 30 days); account list in `mail/accounts.json`. Both are git-ignored and never served.
 - Tests: `python3 -m unittest mail/test_mailsvc.py`
+
+## Mail digest (step 2)
+A model running on this Mac sorts new mail into Needs a reply, Dates and deadlines, and Money.
+- Install Ollama (ollama.com/download, or `brew install ollama`), open it, then run `ollama pull qwen3:14b` once (about 9 GB).
+- After each sync, newsletters are skipped by rules; other new emails are read live (left unread) and the model stores only a short record: summary, date, amount. Email text is never saved.
+- Card: `mail/digest.js`, `MailDigest.mount(element, { onOpen })`. API: `GET /api/mail/digest`, `POST /api/mail/digest/run`, `POST /api/mail/digest/dismiss?account=&uidvalidity=&uid=`.
+- Different model or Ollama address: create `mail/digest.json` with `{"model": "...", "ollama_url": "http://127.0.0.1:11434"}`.
+- Tests: `python3 -m unittest mail/test_digest.py`

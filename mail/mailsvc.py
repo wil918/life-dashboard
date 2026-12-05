@@ -457,8 +457,16 @@ def handle_api(method, path, query):
             return 404, {"error": str(e)}
         except Exception as e:
             return 502, {"error": friendly_error(e)}
+    if route.startswith("digest"):
+        import digest
+        res = digest.handle_api(method, route, query)
+        if res is not None:
+            return res
     if method == "POST" and route == "sync":
-        return 200, {"results": sync_all()}
+        results = sync_all()
+        import digest
+        digest.run_in_background()
+        return 200, {"results": results}
     return 404, {"error": "unknown mail route"}
 
 
@@ -468,6 +476,11 @@ def start_background_sync(interval_minutes=15):
         while True:
             if load_accounts():
                 sync_all()
+                try:
+                    import digest
+                    digest.process_new()   # sorts new mail with the local model, if it is running
+                except Exception as e:
+                    print("digest run failed:", friendly_error(e))
             stop.wait(interval_minutes * 60)
     stop = threading.Event()
     threading.Thread(target=loop, daemon=True, name="mail-sync").start()
