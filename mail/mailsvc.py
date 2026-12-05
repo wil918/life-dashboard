@@ -276,7 +276,25 @@ def sync_all(conn_factory=_connect):
 
 # ---------------------------------------------------------------- full message
 
-MAX_TEXT_CHARS = 200_000   # cap a single body so a huge mail can't stall the page
+MAX_TEXT_CHARS = 1_000_000  # cap a single body so a huge mail can't stall the page
+LOOKS_LIKE_HTML = re.compile(r"^\s*(<!doctype html|<html[\s>])|</(div|table|p|body)>", re.I)
+URL_RE = re.compile(r"(https?://[^\s<>\"']+[^\s<>\"'.,;:!?)\]])")
+
+
+def plain_to_html(text):
+    """Lay out a plain-text email as simple HTML: paragraphs, line breaks, clickable links,
+    and quoted replies (lines starting with >) set off in grey."""
+    import html as html_mod
+    blocks = []
+    for para in re.split(r"\n\s*\n", text.replace("\r\n", "\n").strip()):
+        lines = para.split("\n")
+        quoted = all(l.lstrip().startswith(">") for l in lines if l.strip())
+        if quoted:
+            lines = [re.sub(r"^\s*>\s?", "", l) for l in lines]
+        body = "<br>".join(URL_RE.sub(r'<a href="\1">\1</a>', html_mod.escape(l, quote=False)) for l in lines)
+        style = ' style="color:#666;border-left:3px solid #ddd;padding-left:10px;margin-left:0"' if quoted else ""
+        blocks.append("<p%s>%s</p>" % (style, body))
+    return ('<div style="font-size:15px;line-height:1.55;max-width:46em">%s</div>' % "".join(blocks))
 
 
 def _part_text(part):
@@ -306,7 +324,11 @@ def parse_full(raw):
                 cid = part.get("Content-ID").strip("<> ")
                 inline_images[cid] = "data:%s;base64,%s" % (ctype, base64.b64encode(data).decode())
             continue
-        if "attachment" in disp or filename:
+        # Only an explicit "attachment" makes a body part an attachment. Some senders put a
+        # name= on their HTML or text body; treating that as an attachment hid the formatted
+        # version and left only plain text.
+        is_body_type = ctype in ("text/plain", "text/html")
+        if "attachment" in disp or (filename and not is_body_type):
             data = part.get_payload(decode=True) or b""
             attachments.append({"name": filename or "(unnamed)", "type": ctype, "size": len(data)})
             continue
@@ -314,6 +336,14 @@ def parse_full(raw):
             text = _part_text(part)[:MAX_TEXT_CHARS]
         elif ctype == "text/html" and html is None:
             html = _part_text(part)[:MAX_TEXT_CHARS]
+    if html is None and text and LOOKS_LIKE_HTML.search(text[:2000]):
+        # mislabelled: an HTML body sent as text/plain
+        html, text = text, None
+    if html is None and text:
+        html = plain_to_html(text)
+        formatted_from_plain = True
+    else:
+        formatted_from_plain = False
     if html:
         for cid, url in inline_images.items():
             html = html.replace("cid:" + cid, url)
@@ -327,6 +357,7 @@ def parse_full(raw):
         "subject": h["subject"], "sent_at": h["sent_at"],
         "from": addrs("From"), "to": addrs("To"), "cc": addrs("Cc"), "reply_to": addrs("Reply-To"),
         "text": text, "html": html, "attachments": attachments,
+        "html_from_plain": formatted_from_plain,
     }
 
 

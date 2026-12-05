@@ -158,5 +158,33 @@ class MailSvcTest(unittest.TestCase):
         self.assertEqual((m["uidvalidity"], m["uid"]), (7, 101))
 
 
+    def test_html_body_with_a_name_is_still_the_body(self):
+        raw_msg = (b'From: a@b.com\r\nSubject: x\r\nMIME-Version: 1.0\r\n'
+                   b'Content-Type: multipart/alternative; boundary="B"\r\n\r\n'
+                   b'--B\r\nContent-Type: text/plain; charset=utf-8; name="body.txt"\r\n\r\nhello\r\n'
+                   b'--B\r\nContent-Type: text/html; charset=utf-8; name="body.html"\r\n'
+                   b'Content-Disposition: inline; filename="body.html"\r\n\r\n<p><b>hello</b></p>\r\n--B--\r\n')
+        m = mailsvc.parse_full(raw_msg)
+        self.assertIn("<b>hello</b>", m["html"])
+        self.assertEqual(m["attachments"], [])
+        self.assertFalse(m["html_from_plain"])
+
+    def test_html_sent_as_text_plain(self):
+        raw_msg = (b"From: a@b.com\r\nSubject: x\r\nContent-Type: text/plain\r\n\r\n"
+                   b"<html><body><table><tr><td>Hi</td></tr></table></body></html>")
+        m = mailsvc.parse_full(raw_msg)
+        self.assertIn("<table>", m["html"])
+
+    def test_plain_only_mail_gets_laid_out(self):
+        raw_msg = (b"From: a@b.com\r\nSubject: x\r\nContent-Type: text/plain\r\n\r\n"
+                   b"Hi <you>,\r\n\r\nSee https://example.com/a?b=1&c=2.\r\n\r\n> earlier reply")
+        m = mailsvc.parse_full(raw_msg)
+        self.assertTrue(m["html_from_plain"])
+        self.assertIn('<a href="https://example.com/a?b=1&amp;c=2">', m["html"])
+        self.assertIn("&lt;you&gt;", m["html"])
+        self.assertIn("border-left", m["html"])
+        self.assertTrue(m["text"].startswith("Hi"))
+
+
 if __name__ == "__main__":
     unittest.main()
