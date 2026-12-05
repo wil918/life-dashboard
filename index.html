@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Home</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%2214%22 fill=%22%23c9a7ff%22/%3E%3C/svg%3E">
+  <script src="shared/theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,500&family=Inter:wght@300;400;500;600&family=Rajdhani:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="shared/theme.css">
+  <link rel="stylesheet" href="app.css">
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+  </script>
+</head>
+<body class="holo-mode">
+  <!-- 3D scene canvas goes here (scene/main.js). Without WebGL the panels below show as a normal page. -->
+  <div id="stage" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="topbar-actions">
+      <button class="icon-btn" id="themeBtn" title="Change theme" aria-label="Change theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
+      <button class="icon-btn" id="editBtn" title="Edit sites (E)" aria-label="Edit sites"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></button>
+      <button class="icon-btn" id="menuBtn" title="More" aria-label="More options"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="19" cy="12" r="1.2" fill="currentColor"/></svg></button>
+      <div class="menu" id="menu" hidden>
+        <button data-action="timelapse">Preview a day in 60 seconds (T)</button>
+        <button data-action="recenter">Look straight ahead (C)</button>
+        <button data-action="quality">Graphics quality: <span id="qualityLabel">auto</span></button>
+        <hr>
+        <button data-action="export">Export sites (JSON)</button>
+        <button data-action="import">Import sites…</button>
+        <button data-action="recheck">Re-check which sites can embed</button>
+        <button data-action="reset">Restore default sites</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="home" class="home">
+    <!-- Main hologram: centre pane of the window -->
+    <section class="holo holo-main" id="holoMain">
+      <p class="date" id="date"></p>
+      <h1 class="clock" id="clock">--:--</h1>
+      <p class="greeting" id="greeting"></p>
+      <form class="search" id="searchForm" autocomplete="off">
+        <input id="search" type="search" placeholder="Filter sites, or search the web  /" aria-label="Filter sites or search the web">
+      </form>
+      <ol class="grid" id="grid" aria-label="Sites"></ol>
+      <p class="edit-hint" id="editHint" hidden>Drag tiles to reorder · click to edit · <kbd>E</kbd> when done</p>
+    </section>
+
+    <!-- Left pane: today's to-dos from the trackers -->
+    <section class="holo holo-side" id="holoLeft">
+      <h2>Today</h2>
+      <ul class="todo-list" id="todayList"></ul>
+      <a class="holo-link" href="trackers/index.html#todos">Open to-dos →</a>
+    </section>
+
+    <!-- Right pane: sky readout (filled by scene/main.js) -->
+    <section class="holo holo-side" id="holoRight">
+      <h2>Outside</h2>
+      <dl class="readout">
+        <div><dt>Phase</dt><dd id="skyPhase">—</dd></div>
+        <div><dt>Sunrise</dt><dd id="skySunrise">—</dd></div>
+        <div><dt>Sunset</dt><dd id="skySunset">—</dd></div>
+        <div><dt>Sun</dt><dd id="skySun">—</dd></div>
+      </dl>
+      <p class="holo-foot" id="skyFoot">London · window faces south-west</p>
+    </section>
+  </main>
+
+  <p class="look-hint" id="lookHint">Drag to look around</p>
+
+  <!-- VIEWER -->
+  <section id="viewer" class="viewer" hidden aria-label="Embedded site">
+    <nav class="viewer-bar">
+      <button class="icon-btn" id="homeBtn" title="Back to home (Esc)" aria-label="Back to home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/></svg></button>
+      <div class="pills" id="pills"></div>
+      <div class="viewer-actions">
+        <button class="icon-btn" id="reloadBtn" title="Reload" aria-label="Reload"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg></button>
+        <button class="icon-btn" id="popBtn" title="Open in new tab" aria-label="Open in new tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v6H4V6h6"/></svg></button>
+        <button class="icon-btn" id="closeBtn" title="Close this site" aria-label="Close this site"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+    </nav>
+    <div class="fallback" id="fallback" hidden>
+      <span id="fallbackText">Not loading? Some sites refuse to be shown inside other pages.</span>
+      <button id="fallbackOpen">Open in new tab</button>
+      <button id="fallbackAlways">Always open in new tab</button>
+      <button class="link" id="fallbackDismiss">Dismiss</button>
+    </div>
+    <div class="frames" id="frames"></div>
+  </section>
+
+  <!-- ADD / EDIT DIALOG -->
+  <dialog id="siteDialog" class="dialog">
+    <form method="dialog" id="siteForm">
+      <h2 id="dialogTitle">Add a site</h2>
+      <label>Name <input name="name" required maxlength="40" placeholder="Twitch"></label>
+      <label>Address <input name="url" required placeholder="twitch.tv/yourfavouritestreamer"></label>
+      <label>Opens
+        <select name="mode">
+          <option value="auto">Automatically (embed when the site allows it)</option>
+          <option value="embed">Always inside the dashboard</option>
+          <option value="tab">Always in a new tab</option>
+        </select>
+      </label>
+      <label>Icon <input name="icon" maxlength="4" placeholder="Leave empty for the site's own icon, or type an emoji"></label>
+      <p class="dialog-note" id="dialogNote"></p>
+      <div class="dialog-actions">
+        <button type="button" class="danger" id="deleteSite" hidden>Remove</button>
+        <span class="spacer"></span>
+        <button value="cancel" formnovalidate>Cancel</button>
+        <button value="save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <input type="file" id="importFile" accept="application/json" hidden>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+  <script type="module" src="scene/main.js"></script>
+</body>
+</html>

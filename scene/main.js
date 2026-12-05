@@ -1,0 +1,302 @@
+// Homepage 3D scene: a room high above a sea of clouds, with the dashboard
+// shown as holograms on the window glass. Falls back to a flat page without WebGL.
+import * as THREE from "three";
+import { CSS3DRenderer, CSS3DObject } from "three/addons/renderers/CSS3DRenderer.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
+import { sunPosition, moonPosition, moonPhase, toVector, sunTimes, palette, phaseName } from "./sun.js";
+import { createSky } from "./sky.js";
+import { createClouds } from "./clouds.js";
+import { createCity } from "./city.js";
+import { createRoom, WINDOW } from "./room.js";
+import { createBakedRoom } from "./bakedRoom.js";
+
+const params = new URLSearchParams(location.search);
+if (params.has("flat") || !hasWebGL()) throw new Error("3D scene disabled; showing the flat page");
+
+function hasWebGL() {
+  try { const c = document.createElement("canvas"); return !!c.getContext("webgl2"); } catch { return false; }
+}
+
+// ---------- renderer, camera, scene ----------
+const stage = document.getElementById("stage");
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+stage.append(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x000000, 0.00024);
+const camera = new THREE.PerspectiveCamera(52, innerWidth / innerHeight, 0.05, 30000);
+const EYE = new THREE.Vector3(0, 1.7, 3.9);
+camera.position.copy(EYE);
+
+const sky = createSky();
+const clouds = createClouds();
+const city = createCity();
+// The Blender-baked room loads asynchronously; the simple procedural room is
+// only used if the baked files are missing.
+let room = { update() {} };
+scene.add(sky.mesh, clouds.group, city.group);
+createBakedRoom().then((r) => { room = r; scene.add(r.group); })
+  .catch((err) => { console.warn("Baked room unavailable, using the simple room:", err); room = createRoom(); scene.add(room.group); });
+
+// Environment (reflections) rendered from the sky and clouds only.
+const envScene = new THREE.Scene();
+envScene.add(new THREE.Mesh(sky.mesh.geometry, sky.mesh.material).copy(sky.mesh));
+envScene.add(clouds.base.clone());
+const pmrem = new THREE.PMREMGenerator(renderer);
+let envRT = null, lastEnv = -1e9;
+function updateEnvironment() {
+  const rt = pmrem.fromScene(envScene, 0.02, 1, 20000);
+  scene.environment = rt.texture;
+  envRT?.dispose(); envRT = rt;
+}
+
+// ---------- post-processing ----------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.55, 0.65, 0.92);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+const grade = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uAspect: { value: 1 } },
+  vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse; uniform float uTime, uAspect; varying vec2 vUv;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main() {
+      vec2 c = vUv - 0.5;
+      vec2 off = c * 0.0035;
+      vec3 col = vec3(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b);
+      float v = smoothstep(1.05, 0.25, length(c * vec2(uAspect, 1.0)) * 0.95);
+      col *= mix(0.72, 1.0, v);
+      col += (h(vUv * 1000.0 + fract(uTime)) - 0.5) * 0.035;
+      gl_FragColor = vec4(col, 1.0);
+    }`,
+});
+composer.addPass(grade);
+
+// ---------- holograms on the glass ----------
+const cssRenderer = new CSS3DRenderer();
+const css = cssRenderer.domElement;
+css.className = "holo-layer";
+Object.assign(css.style, { position: "fixed", inset: "0", zIndex: "1", pointerEvents: "none" });
+document.body.insertBefore(css, document.querySelector(".topbar"));
+css.addEventListener("scroll", () => { css.scrollTop = 0; css.scrollLeft = 0; });
+const cssScene = new THREE.Scene();
+// The CSS layer works in millimetres (S) so the browser's 3D maths keeps its precision.
+const S = 1000;
+const PX = 0.0042; // metres per CSS pixel
+const cssCamera = camera.clone();
+const GLASS_Z = WINDOW.z + 0.12;
+const panels = [];
+function hologram(id, x, y) {
+  const el = document.getElementById(id);
+  el.style.pointerEvents = "auto";
+  const obj = new CSS3DObject(el);
+  obj.position.set(x, y, GLASS_Z).multiplyScalar(S);
+  obj.scale.setScalar(PX * S);
+  cssScene.add(obj);
+  panels.push(el);
+  return obj;
+}
+hologram("holoMain", 0, 2.0);
+hologram("holoLeft", -3.45, 2.2);
+hologram("holoRight", 3.45, 2.2);
+document.body.classList.add("scene-on");
+
+// ---------- looking around ----------
+const look = { yaw: 0, pitch: 0.02, yawT: 0, pitchT: 0.02, px: 0, py: 0, fov: 52, fovT: 52 };
+const LIMIT = { yaw: 1.3, up: 0.38, down: -0.5 };
+const isUi = (t) => t.closest?.(".holo, .topbar, .viewer, dialog, .toast");
+let drag = null;
+addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || isUi(e.target) || !viewer.hidden) return;
+  drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
+  document.body.classList.add("dragging-look");
+});
+addEventListener("pointermove", (e) => {
+  look.px = (e.clientX / innerWidth) * 2 - 1;
+  look.py = (e.clientY / innerHeight) * 2 - 1;
+  if (!drag || e.pointerId !== drag.id) return;
+  const k = 0.0032 * (look.fov / 52);
+  look.yawT = THREE.MathUtils.clamp(look.yawT + (e.clientX - drag.x) * k, -LIMIT.yaw, LIMIT.yaw);
+  look.pitchT = THREE.MathUtils.clamp(look.pitchT + (e.clientY - drag.y) * k, LIMIT.down, LIMIT.up);
+  drag.x = e.clientX; drag.y = e.clientY;
+  document.getElementById("lookHint").classList.add("gone");
+});
+const endDrag = () => { drag = null; document.body.classList.remove("dragging-look"); };
+addEventListener("pointerup", endDrag);
+addEventListener("pointercancel", endDrag);
+addEventListener("wheel", (e) => {
+  if (isUi(e.target) || !viewer.hidden) return;
+  look.fovT = THREE.MathUtils.clamp(look.fovT + e.deltaY * 0.02, 30, 62);
+}, { passive: true });
+setTimeout(() => document.getElementById("lookHint").classList.add("gone"), 9000);
+
+// ---------- time ----------
+let timelapse = false, simOffset = 0;
+const fixed = params.get("t"); // e.g. ?t=16:10 to preview a time of day
+function sceneTime() {
+  const d = new Date();
+  if (fixed && /^\d{1,2}:\d{2}$/.test(fixed)) { const [h, m] = fixed.split(":").map(Number); d.setHours(h, m, 0, 0); }
+  return new Date(d.valueOf() + simOffset);
+}
+function toggleTimelapse(force) {
+  timelapse = force ?? !timelapse;
+  if (!timelapse) simOffset = 0;
+  toast(timelapse ? "Time-lapse: one day per minute (T to stop)" : "Back to real time");
+}
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.replaceChildren(msg); t.style.pointerEvents = "none"; t.classList.add("show");
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove("show"), 2500);
+}
+
+// ---------- quality ----------
+const QUALITY = ["auto", "high", "low"];
+let quality = localStorage.getItem("dash.quality") || "auto";
+let pixelRatio = 1;
+function applyQuality() {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  pixelRatio = quality === "high" ? dpr : quality === "low" ? 1 : Math.min(dpr, 1.5);
+  renderer.setPixelRatio(pixelRatio);
+  composer.setPixelRatio(pixelRatio);
+  clouds.setShells(quality === "low" ? 4 : 9);
+  renderer.shadowMap.enabled = quality !== "low";
+  resize();
+  document.getElementById("qualityLabel").textContent = quality;
+}
+
+// ---------- menu and keys ----------
+document.getElementById("menu").addEventListener("click", (e) => {
+  const a = e.target.closest("button")?.dataset.action;
+  if (a === "timelapse") toggleTimelapse();
+  else if (a === "recenter") { look.yawT = 0; look.pitchT = 0.02; look.fovT = 52; }
+  else if (a === "quality") {
+    quality = QUALITY[(QUALITY.indexOf(quality) + 1) % QUALITY.length];
+    localStorage.setItem("dash.quality", quality); applyQuality(); toast(`Graphics quality: ${quality}`);
+  }
+});
+addEventListener("keydown", (e) => {
+  const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
+  if (typing || e.metaKey || e.ctrlKey || e.altKey || !viewer.hidden || document.querySelector("dialog[open]")) return;
+  const k = e.key.toLowerCase();
+  if (k === "t") toggleTimelapse();
+  else if (k === "c") { look.yawT = 0; look.pitchT = 0.02; look.fovT = 52; }
+  else if (e.key === "ArrowLeft") look.yawT = Math.min(LIMIT.yaw, look.yawT + 0.25);
+  else if (e.key === "ArrowRight") look.yawT = Math.max(-LIMIT.yaw, look.yawT - 0.25);
+});
+
+// ---------- pause while a site is open ----------
+const viewer = document.getElementById("viewer");
+let running = true;
+document.addEventListener("dash:viewer", (e) => {
+  css.inert = e.detail.open;
+  running = !e.detail.open;
+  if (running) { clock.update(); requestAnimationFrame(frame); }
+});
+
+// ---------- sky readout ----------
+let readoutDay = "", times = { rise: null, set: null }, lastReadout = -1e9;
+const fmt = (d) => d ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—";
+function updateReadout(now, sunAltDeg) {
+  const day = now.toDateString();
+  if (day !== readoutDay) { readoutDay = day; times = sunTimes(now); }
+  const rising = now.getHours() < 12;
+  document.getElementById("skyPhase").textContent = phaseName(sunAltDeg, rising);
+  document.getElementById("skySunrise").textContent = fmt(times.rise);
+  document.getElementById("skySunset").textContent = fmt(times.set);
+  document.getElementById("skySun").textContent = `${Math.abs(sunAltDeg).toFixed(0)}° ${sunAltDeg >= 0 ? "up" : "below"}`;
+  document.getElementById("skyFoot").textContent = (timelapse || fixed ? `Preview ${fmt(now)} · ` : "") + "London · facing south-west";
+}
+
+// ---------- frame loop ----------
+const sunDir = new THREE.Vector3(), moonDir = new THREE.Vector3();
+const clock = new THREE.Timer();
+let elapsed = 0, frames = 0, frameTime = 0;
+
+function resize() {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+  cssRenderer.setSize(innerWidth, innerHeight);
+  grade.uniforms.uAspect.value = camera.aspect;
+  // keep the holograms in view on narrow windows by widening the field of view
+  look.base = camera.aspect < 1.5 ? 52 + (1.5 - camera.aspect) * 22 : 52;
+}
+addEventListener("resize", resize);
+
+function frame() {
+  if (!running) return;
+  clock.update();
+  const dt = Math.min(clock.getDelta(), 0.1);
+  elapsed += dt;
+  if (timelapse) simOffset += dt * 1440 * 1000; // 24 h per 60 s
+
+  // adaptive resolution in auto mode
+  frameTime += dt; frames++;
+  if (frames === 90) {
+    const avg = frameTime / frames;
+    if (quality === "auto" && avg > 1 / 40 && pixelRatio > 1) { pixelRatio = Math.max(1, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); composer.setPixelRatio(pixelRatio); resize(); }
+    frames = 0; frameTime = 0;
+  }
+
+  const now = sceneTime();
+  const sp = sunPosition(now), mp = moonPosition(now);
+  toVector(sp, sunDir); toVector(mp, moonDir);
+  const altDeg = THREE.MathUtils.radToDeg(sp.altitude);
+  const p = palette(altDeg);
+  const moonUp = THREE.MathUtils.smoothstep(moonDir.y, -0.02, 0.1);
+  const phase = moonPhase(now);
+  const moonLight = moonUp * Math.sin(phase * Math.PI); // brightest at full moon
+  // moonlit clouds at night
+  p.lit.lerp(new THREE.Color(0x5b6a9c), p.night * moonLight * 0.6);
+
+  const su = sky.uniforms;
+  su.uSunDir.value.copy(sunDir); su.uMoonDir.value.copy(moonDir); su.uMoonPhase.value = phase;
+  su.uZenith.value.copy(p.zenith); su.uHorizon.value.copy(p.horizon); su.uSunColor.value.copy(p.sun);
+  su.uHaze.value = p.haze; su.uNight.value = p.night; su.uTime.value = elapsed;
+  const cu = clouds.uniforms;
+  cu.uSunDir.value.copy(sunDir.y > -0.05 ? sunDir : moonDir);
+  cu.uLit.value.copy(p.lit); cu.uShadow.value.copy(p.shadow); cu.uSunColor.value.copy(p.sun);
+  cu.uHorizon.value.copy(p.horizon); cu.uSunUp.value = THREE.MathUtils.smoothstep(sunDir.y, -0.08, 0.02);
+  cu.uNight.value = p.night; cu.uTime.value = elapsed + (timelapse ? simOffset / 20000 : 0);
+  scene.fog.color.copy(p.horizon);
+  city.update(elapsed, dt, p);
+  room.update(elapsed, sunDir, moonDir, p, moonLight);
+  grade.uniforms.uTime.value = elapsed;
+  for (const el of panels) el.style.setProperty("--holo-alpha", (0.1 + 0.26 * p.daylight).toFixed(3));
+
+  if (elapsed - lastEnv > (timelapse ? 0.5 : 20)) { updateEnvironment(); lastEnv = elapsed; }
+  if (elapsed - lastReadout > 1) { updateReadout(now, altDeg); lastReadout = elapsed; }
+
+  // camera: smoothed look + a little parallax from the pointer
+  const s = 1 - Math.exp(-dt * 6);
+  look.yaw += (look.yawT - look.yaw) * s;
+  look.pitch += (look.pitchT - look.pitch) * s;
+  look.fov += ((look.fovT - 52 + (look.base || 52)) - look.fov) * s;
+  const par = drag ? 0 : 1;
+  const yaw = look.yaw - look.px * 0.035 * par, pitch = look.pitch - look.py * 0.02 * par;
+  camera.position.set(EYE.x - Math.sin(yaw) * 0.25, EYE.y, EYE.z);
+  camera.rotation.set(pitch, yaw, 0, "YXZ");
+  if (Math.abs(camera.fov - look.fov) > 0.01) { camera.fov = look.fov; camera.updateProjectionMatrix(); }
+
+  composer.render(dt);
+  cssCamera.copy(camera); cssCamera.position.multiplyScalar(S);
+  cssCamera.near = camera.near * S; cssCamera.far = camera.far * S; cssCamera.updateProjectionMatrix();
+  cssRenderer.render(cssScene, cssCamera);
+  requestAnimationFrame(frame);
+}
+
+applyQuality();
+updateEnvironment();
+window.__dashScene = { renderer, scene, camera, look, sceneTime, setOffset: (ms) => { simOffset = ms; } };
+requestAnimationFrame(frame);

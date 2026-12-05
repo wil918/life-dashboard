@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Local server for the dashboard.
+
+Run:  python3 server.py          then open http://localhost:8787
+Serves this folder, plus one helper endpoint:
+  GET /api/frame-check?url=https://example.com
+    -> {"embeddable": true|false|null, "reason": "..."}
+It reads the site's X-Frame-Options and CSP frame-ancestors headers, which a
+browser page cannot see by itself, so the homepage knows which sites to open
+in a new tab instead of in the embedded viewer.
+Only listens on 127.0.0.1, so nothing outside this computer can reach it.
+"""
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "mail"))
+import mailsvc  # noqa: E402  (email digest: /api/mail/*)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "trackers"))
+import mal  # noqa: E402  (MyAnimeList import: /api/mal/*)
+
+PORT = int(os.environ.get("DASH_PORT", "8787"))
+ROOT = os.path.dirname(os.path.abspath(__file__))
+UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36"
+
+
+def frame_check(url: str) -> dict:
+    parts = urllib.parse.urlparse(url)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        return {"embeddable": None, "reason": "not an http(s) URL"}
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html"})
+    try:
+        resp = urllib.request.urlopen(req, timeout=6)
+        headers = resp.headers
+        resp.close()
+    except urllib.error.HTTPError as e:  # error pages still carry the headers
+        headers = e.headers
+    except Exception as e:  # network error, DNS, timeout
+        return {"embeddable": None, "reason": f"could not reach site ({type(e).__name__})"}
+
+    xfo = (headers.get("X-Frame-Options") or "").strip().lower()
+    if xfo in ("deny", "sameorigin") or xfo.startswith("allow-from"):
+        return {"embeddable": False, "reason": f"X-Frame-Options: {xfo}"}
+
+    for csp in headers.get_all("Content-Security-Policy") or []:
+        m = re.search(r"frame-ancestors([^;]*)", csp, re.I)
+        if not m:
+            continue
+        sources = m.group(1).split()
+        if "*" in sources or any("localhost" in s or "127.0.0.1" in s for s in sources):
+            continue
+        listed = " ".join(sources) or "'none'"
+        return {"embeddable": False, "reason": "CSP frame-ancestors " + listed}
+
+    return {"embeddable": True, "reason": "no framing restrictions found"}
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *a, **kw):
+        super().__init__(*a, directory=ROOT, **kw)
+
+    def _send_json(self, status, payload):
+        body = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _mail(self, method):
+        parsed = urllib.parse.urlparse(self.path)
+        # Only same-origin pages may trigger a sync (blocks other sites' forms).
+        if method == "POST" and self.headers.get("Origin") not in (None, f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}"):
+            self._send_json(403, {"error": "cross-origin request refused"})
+            return True
+        res = mailsvc.handle_api(method, parsed.path, urllib.parse.parse_qs(parsed.query))
+        if res is None:
+            return False
+        self._send_json(*res)
+        return True
+
+    def do_POST(self):
+        if not self._mail("POST"):
+            self.send_error(404)
+
+    def do_GET(self):
+        if self._mail("GET"):
+            return
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path.startswith("/api/mal/"):
+            res = mal.handle(parsed.path, urllib.parse.parse_qs(parsed.query), self.headers)
+            self._send_json(*(res or (404, {"error": "not found"})))
+            return
+        # The mail folder holds the cached headers and account list: serve only its page files.
+        # Compared on the resolved, lower-cased path, because macOS file names ignore case.
+        real = os.path.realpath(self.translate_path(self.path)).lower()
+        mail_dir = os.path.realpath(os.path.join(ROOT, "mail")).lower()
+        if real.startswith(mail_dir + os.sep) or real == mail_dir:
+            allowed = {os.path.join(mail_dir, f) for f in ("index.html", "mail.css", "widget.js")}
+            if real not in allowed and real != mail_dir:
+                self.send_error(404)
+                return
+        if parsed.path == "/api/frame-check":
+            url = urllib.parse.parse_qs(parsed.query).get("url", [""])[0]
+            body = json.dumps(frame_check(url)).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        super().do_GET()
+
+    def end_headers(self):
+        if not self.path.startswith("/api/"):
+            self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
+    def log_message(self, fmt, *args):
+        if "--quiet" not in sys.argv:
+            super().log_message(fmt, *args)
+
+
+if __name__ == "__main__":
+    srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    mailsvc.start_background_sync(interval_minutes=15)
+    print(f"Dashboard running at http://localhost:{PORT}  (Ctrl+C to stop)")
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass

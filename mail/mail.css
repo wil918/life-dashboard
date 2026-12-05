@@ -1,0 +1,29 @@
+/* Inbox widget + mail page. Uses the shared theme variables (shared/theme.css). */
+.mail-widget { font-family: var(--font-body); color: var(--fg); }
+.mw-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+.mw-title { font-family: var(--font-display); font-size: 1.15rem; }
+.mw-counts { color: var(--muted); font-size: .8rem; flex: 1; }
+.mw-sync { background: var(--card); color: var(--fg); border: 1px solid var(--border); border-radius: 999px; padding: 3px 12px; font: inherit; font-size: .8rem; cursor: pointer; }
+.mw-sync:hover { background: var(--card-hover); }
+.mw-list { list-style: none; margin: 0; padding: 0; }
+.mw-list li { display: grid; grid-template-columns: auto minmax(0, 9em) minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--border); font-size: .88rem; }
+.mw-list li.mw-empty { display: block; color: var(--muted); }
+.mw-acct { font-size: .7rem; color: var(--accent); border: 1px solid var(--border); border-radius: 6px; padding: 0 6px; white-space: nowrap; }
+.mw-from { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mw-subj { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mw-time { color: var(--muted); font-size: .75rem; }
+.mw-note { color: var(--muted); font-size: .78rem; margin: 6px 0 0; min-height: 1em; }
+.mw-note a { color: var(--accent); }
+
+/* mail page */
+body.mail-page { margin: 0; min-height: 100vh; background: var(--bg-grad); color: var(--fg); font-family: var(--font-body); }
+.mail-page main { max-width: 860px; margin: 0 auto; padding: 32px 20px 60px; }
+.mail-page h1 { font-family: var(--font-display); font-weight: 500; }
+.mail-page h1 a { color: inherit; text-decoration: none; }
+.mail-page .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; margin-bottom: 18px; box-shadow: var(--shadow); }
+.mail-page table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.mail-page td, .mail-page th { text-align: left; padding: 6px 4px; border-top: 1px solid var(--border); }
+.mail-page th { color: var(--muted); font-weight: 500; }
+.mail-page .err { color: #ff8a8a; }
+.mail-page code { background: var(--card-hover); padding: 1px 5px; border-radius: 5px; }
+.mail-page label.toggle { font-size: .85rem; color: var(--muted); }

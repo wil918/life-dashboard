@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mail</title>
+<script src="../shared/theme.js"></script>
+<link rel="stylesheet" href="../shared/theme.css">
+<link rel="stylesheet" href="mail.css">
+</head>
+<body class="mail-page">
+<main>
+  <h1><a href="../index.html" target="_top" title="Back to homepage">Mail</a></h1>
+
+  <section class="card"><div id="inbox"></div></section>
+
+  <section class="card">
+    <h2>All recent mail</h2>
+    <label class="toggle"><input type="checkbox" id="showBulk"> Include newsletters and promotions</label>
+    <table><thead><tr><th>Inbox</th><th>From</th><th>Subject</th><th>When</th></tr></thead><tbody id="all"></tbody></table>
+  </section>
+
+  <section class="card">
+    <h2>Connected inboxes</h2>
+    <table><thead><tr><th>Label</th><th>Address</th><th>Last checked</th><th></th></tr></thead><tbody id="accounts"></tbody></table>
+    <p>Read-only: the dashboard only reads message headers. It never marks mail as read, moves, sends or deletes anything.</p>
+    <h3>Add an inbox</h3>
+    <ol>
+      <li><b>Gmail:</b> turn on 2-Step Verification, then create an app password at myaccount.google.com/apppasswords. Repeat for each Gmail address.</li>
+      <li><b>iCloud:</b> create an app-specific password at account.apple.com, under Sign-In and Security.</li>
+      <li>In Terminal, in the dashboard folder, run <code>python3 mail/mailsvc.py add</code> and paste the app password. It is stored in your Mac's Keychain.</li>
+    </ol>
+    <p>Outlook comes in a later step (it needs a Microsoft sign-in instead of a password).</p>
+  </section>
+</main>
+<script src="widget.js"></script>
+<script>
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const when = (iso) => iso ? new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "never";
+  const widget = MailWidget.mount(document.getElementById("inbox"), { limit: 10 });
+
+  async function load() {
+    try {
+      const bulk = document.getElementById("showBulk").checked ? 1 : 0;
+      const [acc, rec] = await Promise.all([
+        fetch("/api/mail/accounts").then((r) => r.json()),
+        fetch(`/api/mail/recent?limit=100&bulk=${bulk}`).then((r) => r.json()),
+      ]);
+      document.getElementById("accounts").innerHTML = acc.accounts.map((a) =>
+        `<tr><td>${esc(a.label)}</td><td>${esc(a.address)}</td><td>${esc(when(a.last_sync))}</td>` +
+        `<td class="err">${esc(a.error || "")}</td></tr>`).join("") || "<tr><td colspan=4>None yet.</td></tr>";
+      document.getElementById("all").innerHTML = rec.messages.map((m) =>
+        `<tr><td>${esc(m.account_label)}</td><td title="${esc(m.from_addr)}">${esc(m.from)}</td>` +
+        `<td>${esc(m.subject)}</td><td>${esc(when(m.sent_at))}</td></tr>`).join("");
+    } catch (e) {
+      document.getElementById("accounts").innerHTML = "<tr><td colspan=4>Start the dashboard with server.py to see mail.</td></tr>";
+    }
+  }
+  document.getElementById("showBulk").addEventListener("change", load);
+  load();
+</script>
+</body>
+</html>

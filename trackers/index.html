@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trackers</title>
+<script src="../shared/theme.js"></script>
+<link rel="stylesheet" href="../shared/theme.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <h1><a href="../index.html" title="Back to homepage" target="_top" style="color:inherit;text-decoration:none">Trackers</a></h1>
+  <nav class="tabs" role="tablist">
+    <a href="#subs" data-tab="subs">Subscriptions</a>
+    <a href="#todos" data-tab="todos">To-do</a>
+    <a href="#series" data-tab="series">Series</a>
+  </nav>
+  <div class="data-menu">
+    <button id="exportBtn" class="ghost" title="Download all tracker data as JSON">Export</button>
+    <label class="ghost btn" title="Load data from a JSON export (replaces current data)">Import<input id="importInput" type="file" accept="application/json" hidden></label>
+  </div>
+</header>
+
+<main>
+  <!-- SUBSCRIPTIONS -->
+  <section id="tab-subs" class="tab">
+    <div class="stats" id="subStats"></div>
+    <form id="subForm" class="card form-grid">
+      <input name="name" placeholder="Name (e.g. Spotify)" required>
+      <input name="cost" type="number" step="0.01" min="0" placeholder="Cost" required>
+      <select name="cycle">
+        <option value="monthly">Monthly</option>
+        <option value="yearly">Yearly</option>
+        <option value="weekly">Weekly</option>
+      </select>
+      <input name="next" type="date" title="Next renewal date" required>
+      <input name="category" placeholder="Category (optional)">
+      <input name="account" placeholder="Paid with / account (optional)">
+      <button type="submit">Add</button>
+    </form>
+    <div class="list" id="subList"></div>
+  </section>
+
+  <!-- TO-DOS -->
+  <section id="tab-todos" class="tab">
+    <div class="todo-layout">
+      <aside class="card lists-panel">
+        <h2>Lists</h2>
+        <ul id="todoLists"></ul>
+        <form id="listForm" class="inline">
+          <input name="name" placeholder="New list" required>
+          <button type="submit">+</button>
+        </form>
+      </aside>
+      <div class="todo-main">
+        <div class="list-head">
+          <h2 id="todoListTitle"></h2>
+          <div>
+            <button id="clearDone" class="ghost">Clear completed</button>
+            <button id="deleteList" class="ghost danger">Delete list</button>
+          </div>
+        </div>
+        <form id="todoForm" class="card form-grid">
+          <input name="text" placeholder="Add a task" required class="grow">
+          <input name="due" type="date" title="Due date (optional)">
+          <select name="priority" title="Priority">
+            <option value="0">Normal</option>
+            <option value="1">High</option>
+          </select>
+          <button type="submit">Add</button>
+        </form>
+        <div class="list" id="todoItems"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SERIES -->
+  <section id="tab-series" class="tab">
+    <form id="seriesForm" class="card form-grid">
+      <input name="title" placeholder="Title" required class="grow">
+      <select name="kind">
+        <option value="manga">Manga</option>
+        <option value="anime">Anime</option>
+        <option value="tv">TV series</option>
+        <option value="webtoon">Webtoon</option>
+        <option value="book">Book series</option>
+      </select>
+      <input name="current" type="number" min="0" placeholder="Reached (ep/ch)" value="0">
+      <input name="total" type="number" min="0" placeholder="Total (blank if ongoing)">
+      <input name="link" type="url" placeholder="Link to read/watch (optional)">
+      <button type="submit">Add</button>
+    </form>
+    <div class="filters-row"><div class="filters" id="seriesFilters"></div>
+      <button id="malBtn" class="ghost" title="Bring in series from your MyAnimeList profile">MyAnimeList <span class="sub" id="malStatus"></span></button></div>
+    <div class="list grid" id="seriesList"></div>
+  </section>
+</main>
+
+<dialog id="editDialog">
+  <form method="dialog" id="editForm" class="form-col"></form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>

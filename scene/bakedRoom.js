@@ -1,0 +1,101 @@
+// The pre-rendered room: geometry and materials modelled in Blender
+// (tools/build_room.py) with two baked lightmaps:
+//   room_sky.png   - light from a uniform white sky coming through the window
+//   room_lamps.png - light from the room's own lamps at night
+// Live, the sky lightmap is tinted by the current sky colour and the lamps
+// fade in at dusk. Direct sunlight stays live so the light shafts follow
+// the real sun, and reflections come from the live sky.
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+const BASE = "assets/room/";
+const RANGE = 4.0; // must match build_room.py
+const SKY_GAIN = 1.3;
+const LAMP_GAIN = 1.4;
+
+export async function createBakedRoom() {
+  const loader = new GLTFLoader();
+  const tl = new THREE.TextureLoader();
+  const loadTex = (url) => tl.loadAsync(url).then((t) => {
+    t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.channel = 0;
+    t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4;
+    return t;
+  });
+  const [gltf, skyMap, lampMap] = await Promise.all([loader.loadAsync(BASE + "room.glb"), loadTex(BASE + "room_sky.png"), loadTex(BASE + "room_lamps.png")]);
+
+  const shared = {
+    uLampMap: { value: lampMap },
+    uSkyTint: { value: new THREE.Color(1, 1, 1) },
+    uLampI: { value: 0 },
+  };
+  const lightmapChunk = THREE.ShaderChunk.lights_fragment_maps
+    .replace(
+      "vec4 lightMapTexel = texture2D( lightMap, vLightMapUv );\n\t\tvec3 lightMapIrradiance = lightMapTexel.rgb * lightMapIntensity;",
+      `vec3 skyL = texture2D( lightMap, vLightMapUv ).rgb; skyL = skyL * skyL * ${RANGE.toFixed(1)};
+		vec3 lampL = texture2D( uLampMap, vLightMapUv ).rgb; lampL = lampL * lampL * ${RANGE.toFixed(1)};
+		vec3 lightMapIrradiance = ( skyL * uSkyTint + lampL * uLampI ) * PI * lightMapIntensity;`)
+    .replace("iblIrradiance += getIBLIrradiance( geometryNormal );", "/* diffuse light is baked */");
+
+  const emissive = { strip: [], dome: [], globe: [] };
+  const group = gltf.scene;
+  group.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = true; o.receiveShadow = true;
+    for (const m of [].concat(o.material)) {
+      if (m.userData.baked) continue;
+      m.userData.baked = true;
+      m.lightMap = skyMap;
+      m.lightMapIntensity = 1;
+      m.envMapIntensity = m.metalness > 0.5 ? 1.0 : 0.6;
+      m.onBeforeCompile = (sh) => {
+        Object.assign(sh.uniforms, shared);
+        sh.fragmentShader = sh.fragmentShader
+          .replace("#include <common>", "#include <common>\nuniform sampler2D uLampMap;\nuniform vec3 uSkyTint;\nuniform float uLampI;")
+          .replace("#include <lights_fragment_maps>", lightmapChunk);
+      };
+      if (/^LightStrip/.test(m.name)) emissive.strip.push(m);
+      else if (/^DomeLight/.test(m.name)) emissive.dome.push(m);
+      else if (/^Globe/.test(m.name)) emissive.globe.push(m);
+      if (m.emissiveIntensity !== undefined && /^(LightStrip|DomeLight|Globe)/.test(m.name)) m.userData.emissiveBase = Math.min(m.emissiveIntensity, 6);
+      m.needsUpdate = true;
+    }
+  });
+
+  // Live lights: the sun (or moon) with shadows, and the glow of the holograms.
+  const sun = new THREE.DirectionalLight(0xffffff, 3);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 90 });
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
+  sun.target.position.set(0, 0, 3);
+  const holoSpill = new THREE.PointLight(0x9fdcff, 1.2, 0, 2);
+  holoSpill.position.set(0, 2.1, -1.2);
+  const glass = new THREE.Mesh(
+    new THREE.PlaneGeometry(12, 3.1),
+    new THREE.MeshPhysicalMaterial({ color: 0xbfd6ff, roughness: 0.04, transparent: true, opacity: 0.07, envMapIntensity: 1.2, depthWrite: false }),
+  );
+  glass.position.set(0, 2.0, -2.06);
+  group.add(sun, sun.target, holoSpill, glass);
+
+  const tmp = new THREE.Vector3(), tint = new THREE.Color();
+  function update(t, sunDir, moonDir, p, moonLight) {
+    // Average sky colour seen through the window, plus light bounced up off the clouds.
+    tint.copy(p.horizon).multiplyScalar(0.55);
+    tint.r += p.zenith.r * 0.3 + p.lit.r * 0.25; tint.g += p.zenith.g * 0.3 + p.lit.g * 0.25; tint.b += p.zenith.b * 0.3 + p.lit.b * 0.25;
+    shared.uSkyTint.value.copy(tint).multiplyScalar(SKY_GAIN);
+    const n = p.night;
+    shared.uLampI.value = THREE.MathUtils.smoothstep(n, 0.0, 0.6) * LAMP_GAIN + 0.05;
+
+    const sunUp = THREE.MathUtils.smoothstep(sunDir.y, -0.02, 0.06);
+    if (sunUp > 0.001) { sun.color.copy(p.sun); sun.intensity = 4.0 * sunUp; tmp.copy(sunDir); }
+    else { sun.color.setHex(0x9fb4e6); sun.intensity = 0.5 * moonLight * THREE.MathUtils.smoothstep(moonDir.y, 0, 0.1); tmp.copy(moonDir); }
+    sun.position.copy(sun.target.position).addScaledVector(tmp, 40);
+
+    const lampsOn = 0.02 + 0.98 * THREE.MathUtils.smoothstep(n, 0.0, 0.6);
+    for (const m of emissive.strip) m.emissiveIntensity = m.userData.emissiveBase * lampsOn;
+    for (const m of emissive.dome) m.emissiveIntensity = m.userData.emissiveBase * lampsOn;
+    for (const m of emissive.globe) m.emissiveIntensity = m.userData.emissiveBase * lampsOn;
+    holoSpill.intensity = 0.6 + 1.4 * n;
+  }
+  return { group, update };
+}

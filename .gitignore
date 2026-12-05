@@ -1,0 +1,5 @@
+# Mail: cached headers and account list stay on this Mac
+mail/data/
+mail/accounts.json
+__pycache__/
+.DS_Store
