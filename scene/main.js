@@ -108,7 +108,7 @@ function hologram(id, x, y) {
 }
 hologram("holoMain", 0, 2.0);
 hologram("holoLeft", -3.45, 2.2);
-hologram("holoRight", 3.45, 2.2);
+hologram("holoRight", 3.5, 2.15);
 document.body.classList.add("scene-on");
 
 // ---------- looking around ----------
@@ -210,11 +210,13 @@ function updateReadout(now, sunAltDeg) {
   const day = now.toDateString();
   if (day !== readoutDay) { readoutDay = day; times = sunTimes(now); }
   const rising = now.getHours() < 12;
-  document.getElementById("skyPhase").textContent = phaseName(sunAltDeg, rising);
-  document.getElementById("skySunrise").textContent = fmt(times.rise);
-  document.getElementById("skySunset").textContent = fmt(times.set);
-  document.getElementById("skySun").textContent = `${Math.abs(sunAltDeg).toFixed(0)}° ${sunAltDeg >= 0 ? "up" : "below"}`;
-  document.getElementById("skyFoot").textContent = (timelapse || fixed ? `Preview ${fmt(now)} · ` : "") + "London · facing south-west";
+  document.getElementById("skyPhase").textContent = phaseName(sunAltDeg, rising) + (timelapse || fixed ? ` (preview ${fmt(now)})` : "");
+  // Next sun event: sunrise before it happens, otherwise sunset, then tomorrow's sunrise.
+  let label = "Sunset", t = times.set;
+  if (times.rise && now < times.rise) { label = "Sunrise"; t = times.rise; }
+  else if (times.set && now > times.set) { label = "Sunrise"; t = sunTimes(new Date(now.valueOf() + 864e5)).rise; }
+  document.getElementById("skySunLabel").textContent = label;
+  document.getElementById("skySunTime").textContent = fmt(t);
 }
 
 // ---------- frame loop ----------

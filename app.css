@@ -74,7 +74,7 @@ body.scene-on .look-hint { display: block; }
 @media (prefers-reduced-motion: reduce) { .holo, .holo::before { animation: none; } }
 
 .holo-main { width: 1150px; padding: 26px 40px 30px; text-align: center; }
-.holo-main .date { margin: 0; color: var(--holo-dim); letter-spacing: .5em; text-transform: uppercase; font-size: 19px; font-weight: 500; }
+.holo-main .date { margin: 0; color: var(--holo-dim); letter-spacing: .32em; text-transform: uppercase; font-size: 19px; font-weight: 500; }
 .holo-main .clock {
   margin: 2px 0 0; font-family: "Rajdhani", var(--font-body); font-weight: 400; font-size: 132px; line-height: .95;
   letter-spacing: .03em; font-variant-numeric: tabular-nums; color: #f2fbff;
@@ -140,6 +140,27 @@ body.editing .tile .del { display: grid; place-items: center; }
 .todo-list li.empty::before { display: none; }
 .holo-link { display: inline-block; margin-top: 18px; color: var(--holo); font-size: 15px; letter-spacing: .2em; text-transform: uppercase; text-decoration: none; border-bottom: 1px solid var(--holo-line); }
 .holo-link:hover { border-color: var(--holo); }
+/* Inbox hologram: restyles mail/widget.js output to match the glass */
+.holo-inbox { width: 420px; }
+.holo .mail-widget { font-family: "Rajdhani", var(--font-body); color: var(--holo); }
+.holo .mw-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 12px; }
+.holo .mw-title { font-family: inherit; font-size: 18px; font-weight: 600; letter-spacing: .5em; text-transform: uppercase; color: var(--holo-dim); }
+.holo .mw-counts { order: 3; flex-basis: 100%; font-size: 14px; letter-spacing: .1em; color: var(--holo-dim); }
+.holo .mw-sync { margin-left: auto; background: rgba(140,205,255,.08); color: var(--holo); border: 1px solid var(--holo-line); border-radius: 2px; font: 600 13px "Rajdhani", sans-serif; letter-spacing: .2em; text-transform: uppercase; padding: 4px 12px; }
+.holo .mw-sync:hover { background: rgba(140,205,255,.2); }
+.holo .mw-list li {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "acct from time" "subj subj subj";
+  gap: 2px 10px; padding: 8px 0; border-top: 1px solid rgba(170,222,255,.16); font-size: 19px;
+}
+.holo .mw-list li.mw-empty { display: block; font-size: 18px; color: var(--holo-dim); border: 0; }
+.holo .mw-acct { grid-area: acct; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--holo); border: 1px solid var(--holo-line); border-radius: 2px; padding: 1px 6px; align-self: center; }
+.holo .mw-from { grid-area: from; font-weight: 600; letter-spacing: .03em; }
+.holo .mw-subj { grid-area: subj; color: var(--holo-dim); font-size: 17px; }
+.holo .mw-time { grid-area: time; color: var(--holo-dim); font-size: 14px; letter-spacing: .1em; }
+.holo .mw-note { color: var(--holo-dim); font-size: 15px; }
+.holo .mw-note a { color: var(--holo); }
+.holo-main .sky-line { color: var(--holo-dim); }
+
 .readout { margin: 0; display: grid; gap: 12px; }
 .readout div { display: flex; justify-content: space-between; border-bottom: 1px solid rgba(170,222,255,.16); padding-bottom: 8px; }
 .readout dt { font-size: 16px; letter-spacing: .3em; text-transform: uppercase; color: var(--holo-dim); }

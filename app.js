@@ -506,5 +506,6 @@
   setInterval(tick, 1000);
   render();
   renderToday();
+  if (window.MailWidget && $("#inbox")) window.MailWidget.mount($("#inbox"), { limit: 7 });
   checkAll();
 })();
