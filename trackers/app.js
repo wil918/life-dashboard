@@ -280,7 +280,7 @@ function renderSeries() {
     const pillCls = s.status === "done" ? "ok" : s.status === "active" ? "" : "muted";
     const title = s.link ? `<a href="${esc(s.link)}" target="_blank" rel="noopener">${esc(s.title)}</a>` : esc(s.title);
     return `<div class="card series-card" data-id="${s.id}">
-      <div class="head"><div class="head-l">${s.image ? `<img class="cover" src="${esc(s.image)}" alt="" loading="lazy">` : ""}<div><div class="title" style="font-weight:600">${title}</div>
+      <div class="head"><div class="head-l">${s.image ? `<img class="cover" src="${esc(s.image)}" alt="" referrerpolicy="no-referrer">` : ""}<div><div class="title" style="font-weight:600">${title}</div>
         <div class="sub">${kindLabel}${s.malId ? " · MAL" : ""} · updated ${new Date(s.updated).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</div></div></div>
         <span class="pill ${pillCls}">${STATUS[s.status]}</span></div>
       ${pct !== null ? `<div class="bar"><div style="width:${pct}%"></div></div>` : ""}
