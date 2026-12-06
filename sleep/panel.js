@@ -19,7 +19,12 @@
     let res;
     try { res = await fetch(API + path, opts); } catch { throw new Error("Start server.py to use music and alarms"); }
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || "Something went wrong");
+    if (!res.ok) {
+      if (data.error) throw new Error(data.error);
+      // a plain 404/501 page means the running server.py predates sleep mode
+      if (res.status === 404 || res.status === 501) throw new Error("The dashboard server needs a restart to pick up sleep mode: close its window and open start.command again.");
+      throw new Error(`The server hit an error (${res.status}). Check the server window for details.`);
+    }
     return data;
   }
   async function refresh() {
