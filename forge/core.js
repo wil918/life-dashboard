@@ -1,0 +1,315 @@
+// Forge: game rules with no DOM, so they can be tested and simulated in Node.
+//
+// A run starts at the workbench: spend build points on modules from the shop
+// (one head plus anything else), up to the number of slots you have. Then fight
+// waves; scrap from kills upgrades each module, or is risked on enhancing the
+// whole weapon to a higher grade (+N). When the weapon stalls
+// for good, retire it to the rack for marks, and spend marks on more slots, more
+// build points and a permanent edge.
+
+// ---------- the module shop ----------
+// Stats a module can add. Percentages are fractions (0.25 = +25%).
+//   dmgP rateP: % damage / attack rate · crit: crit chance · critX: crit multiplier
+//   pierce: share of armour ignored · targets + cleave: extra foes hit, at that share of damage
+//   scrapP: % scrap · taps: extra strikes per tap
+// Heads also carry the base damage and rate, and decide what kind of weapon it is.
+export const HEADS = {
+  blade:  { label: "Blade",  kind: "Sword",  dmg: 5,   rate: 1.5, crit: .05, critX: 2,   pierce: 0,   targets: 1, cleave: .5,  note: "Balanced. Cuts the next foe in line." },
+  barrel: { label: "Barrel", kind: "Gun",    dmg: 2,   rate: 5,   crit: .03, critX: 1.8, pierce: 0,   targets: 0, cleave: 0,   note: "Fast, light shots. Weak against armour." },
+  point:  { label: "Point",  kind: "Spear",  dmg: 6,   rate: 1.4, crit: .18, critX: 2.5, pierce: .6,  targets: 0, cleave: 0,   note: "Finds the gaps. Best on shells and wardens." },
+  weight: { label: "Weight", kind: "Hammer", dmg: 15,  rate: .5,  crit: .03, critX: 2,   pierce: .3,  targets: 2, cleave: .45, note: "Slow. Each blow shakes the two behind." },
+};
+export const HEAD_COST = { blade: 3, barrel: 3, point: 4, weight: 5 };
+
+export const PARTS = {
+  standard:  { label: "Standard grip", look: "grip",  dmgP: .10, rateP: .05 },
+  long:      { label: "Long grip",     look: "grip",  pierce: .30 },
+  damped:    { label: "Damped grip",   look: "grip",  critX: .8 },
+  servo:     { label: "Servo grip",    look: "grip",  taps: 1 },
+  flywheel:  { label: "Flywheel",      look: "core",  dmgP: .25 },
+  ballast:   { label: "Ballast",       look: "core",  dmgP: .45, rateP: -.15 },
+  capacitor: { label: "Capacitor",     look: "core",  rateP: .20 },
+  ratchet:   { label: "Ratchet",       look: "core",  rateP: .40, dmgP: -.15 },
+  lens:      { label: "Lens",          look: "core",  crit: .05 },
+  prism:     { label: "Prism",         look: "core",  crit: .10, critX: .4 },
+  coil:      { label: "Coil",          look: "core",  targets: 1, cleave: .3 },
+  magnet:    { label: "Magnet",        look: "core",  scrapP: .30 },
+};
+
+// What a stat is worth in build points. A module's price is the sum of its stats.
+const WORTH = { dmgP: 10, rateP: 12, crit: 25, critX: 3, pierce: 8, targets: 2, cleave: 4, scrapP: 6, taps: 2 };
+export function partCost(id) {
+  if (HEADS[id]) return HEAD_COST[id];
+  let v = 0;
+  for (const [k, x] of Object.entries(PARTS[id])) if (WORTH[k]) v += x * WORTH[k];
+  return Math.max(1, Math.ceil(v - 1e-9));
+}
+
+// How each stat grows per module level (as a share of its starting value).
+const GROW = { dmgP: .4, rateP: .25, crit: .1, critX: .25, pierce: .08, cleave: .1, scrapP: .3, taps: .3 };
+export function partAt(id, L) {
+  const p = PARTS[id], out = {};
+  for (const [k, x] of Object.entries(p)) {
+    if (k === "label" || k === "look") continue;
+    out[k] = k === "targets" ? x + (L >= 10) + (L >= 25) : x > 0 ? x * (1 + (GROW[k] || 0) * L) : x;
+  }
+  return out;
+}
+
+const STAT_NAMES = { dmgP: "damage", rateP: "rate", crit: "crit chance", critX: "crit ×", pierce: "pierce", targets: "extra targets", cleave: "cleave", scrapP: "scrap", taps: "strikes per tap" };
+export function describe(id, L = 0) {
+  if (HEADS[id]) return HEADS[id].note;
+  return Object.entries(partAt(id, L)).map(([k, x]) => {
+    const sign = x < 0 ? "−" : "+";
+    if (k === "targets") return `${sign}${Math.abs(x)} ${STAT_NAMES[k]}`;
+    if (k === "critX" || k === "taps") return `${sign}${Math.abs(x).toFixed(1)} ${STAT_NAMES[k]}`;
+    return `${sign}${Math.round(Math.abs(x) * 100)}% ${STAT_NAMES[k]}`;
+  }).join(", ");
+}
+
+// Temper traits: the local model picks one when it names a weapon (values clamped server-side too).
+export const TRAITS = {
+  keen:     { label: "Keen",     stat: "crit chance",   lo: 1, hi: 5 },
+  heavy:    { label: "Heavy",    stat: "damage",        lo: 3, hi: 10 },
+  quick:    { label: "Quick",    stat: "attack rate",   lo: 3, hi: 10 },
+  biting:   { label: "Biting",   stat: "armour pierce", lo: 2, hi: 8 },
+  greedy:   { label: "Greedy",   stat: "scrap found",   lo: 5, hi: 15 },
+  sweeping: { label: "Sweeping", stat: "cleave damage", lo: 5, hi: 15 },
+};
+
+// ---------- prestige shop (paid in marks) ----------
+export const PERKS = {
+  slots:  { label: "Extra slot",    note: "One more module slot on every new weapon.", max: 5, cost: (n) => [5, 15, 35, 70, 120][n] },
+  points: { label: "Build points",  note: "+3 build points to spend at the workbench.", max: 20, cost: (n) => Math.ceil(2 * Math.pow(1.5, n)) },
+  edge:   { label: "Whetstone",     note: "+10% damage and scrap, for good.",           max: 99, cost: (n) => 1 + n },
+};
+export const slotsOf = (s) => 3 + s.perks.slots;
+export const startPoints = (s) => 10 + 3 * s.perks.points;
+
+export const RETIRE_WAVE = 25;
+
+export function newRun(s) {
+  Object.assign(s, {
+    scrap: 0, wave: 1, best: 1, push: true, phase: "build",
+    build: [], points: startPoints(s), grade: 0, peak: 0, name: null,
+  });
+  return s;
+}
+export function newState() {
+  const s = { v: 3, marks: 0, perks: { slots: 0, points: 0, edge: 0 }, rack: [], kills: 0, seen: Date.now() };
+  return newRun(s);
+}
+
+// ---------- building ----------
+export const headOf = (s) => s.build.find((m) => HEADS[m.id]);
+export function canAdd(s, id) {
+  if (s.build.length >= slotsOf(s)) return "No free slot";
+  if (partCost(id) > s.points) return "Not enough points";
+  if (HEADS[id] && headOf(s)) return "One head per weapon";
+  if (!HEADS[id] && !headOf(s) && s.build.length >= slotsOf(s) - 1) return "Leave a slot for a head";
+  return null;
+}
+export function add(s, id) {
+  if (canAdd(s, id)) return false;
+  s.points -= partCost(id);
+  s.build.push({ id, lvl: 0 });
+  return true;
+}
+// Only at the workbench, before the first fight of a run: a refund in full.
+export function remove(s, index) {
+  if (s.phase !== "build") return false;
+  const [m] = s.build.splice(index, 1);
+  if (m) s.points += partCost(m.id);
+  return !!m;
+}
+export const ready = (s) => !!headOf(s);
+
+export const upCost = (m) => Math.ceil((HEADS[m.id] ? 10 : 6 + 4 * partCost(m.id)) * Math.pow(HEADS[m.id] ? 1.16 : 1.18, m.lvl));
+export function upgrade(s, index) {
+  const m = s.build[index];
+  if (!m || s.scrap < upCost(m)) return false;
+  s.scrap -= upCost(m); m.lvl++;
+  return true;
+}
+
+// Enhancing: the whole weapon has a grade (+N). Each attempt costs scrap and draws one
+// outcome; the odds get worse as the grade climbs, and from +10 the weapon can crack.
+export const GRADE_MAX = 30;
+export const enhanceCost = (g) => Math.ceil(40 * Math.pow(1.38, g));
+export const gradeMult = (g) => Math.pow(1.13, g);
+export function odds(g) {
+  const fine = Math.max(0.3, 0.9 - 0.035 * g);           // +1
+  const great = g < GRADE_MAX - 1 ? Math.max(0.02, 0.08 - 0.003 * g) : 0; // +2
+  const slip = g < 3 ? 0 : Math.min(0.3, 0.025 * (g - 2)); // -1
+  const crack = g < 10 ? 0 : Math.min(0.08, 0.008 * (g - 9)); // drops to half
+  const hold = Math.max(0, 1 - fine - great - slip - crack);
+  return { fine, great, hold, slip, crack };
+}
+export function enhance(s, rand = Math.random) {
+  const g = s.grade;
+  if (g >= GRADE_MAX || s.scrap < enhanceCost(g)) return null;
+  s.scrap -= enhanceCost(g);
+  const o = odds(g), r = rand();
+  let out;
+  if (r < o.fine) out = "fine";
+  else if (r < o.fine + o.great) out = "great";
+  else if (r < o.fine + o.great + o.hold) out = "hold";
+  else if (r < o.fine + o.great + o.hold + o.slip) out = "slip";
+  else out = "crack";
+  s.grade = { fine: g + 1, great: Math.min(GRADE_MAX, g + 2), hold: g, slip: g - 1, crack: Math.floor(g / 2) }[out];
+  s.peak = Math.max(s.peak, s.grade);
+  return { out, from: g, to: s.grade };
+}
+
+// ---------- stats ----------
+export function stats(s) {
+  const hm = headOf(s), h = HEADS[hm ? hm.id : "blade"], L = hm ? hm.lvl : 0;
+  const t = s.name, tv = (id) => (t && t.trait === id ? t.value / 100 : 0);
+  const sum = { dmgP: 0, rateP: 0, crit: 0, critX: 0, pierce: 0, targets: 0, cleave: 0, scrapP: 0, taps: 0 };
+  for (const m of s.build) if (PARTS[m.id]) for (const [k, x] of Object.entries(partAt(m.id, m.lvl))) sum[k] += x;
+  let dmg = h.dmg * (1 + 0.35 * L) * Math.pow(1.07, L) * Math.max(0.2, 1 + sum.dmgP);
+  let rate = h.rate * Math.max(0.2, 1 + sum.rateP);
+  dmg *= gradeMult(s.grade) * (1 + 0.1 * s.perks.edge) * (1 + tv("heavy"));
+  rate *= 1 + tv("quick");
+  const crit = Math.min(0.75, h.crit + sum.crit + tv("keen"));
+  const critX = h.critX + sum.critX;
+  const pierce = Math.min(0.9, h.pierce + sum.pierce + tv("biting"));
+  const targets = h.targets + sum.targets;
+  const cleave = targets ? Math.min(1, (h.targets ? h.cleave : 0) + sum.cleave + tv("sweeping")) : 0;
+  const scrapX = (1 + sum.scrapP) * (1 + 0.1 * s.perks.edge) * (1 + tv("greedy"));
+  return { dmg, rate, crit, critX, pierce, targets, cleave, taps: 0.5 + sum.taps, scrapX };
+}
+
+// ---------- monsters ----------
+export const FOES = {
+  crawler: { label: "Crawler", hp: 1,   armour: .1,  scrap: 1,   r: 17 },
+  shell:   { label: "Shell",   hp: 1.7, armour: 1.2, scrap: 1.6, r: 21 },
+  mite:    { label: "Mite",    hp: .38, armour: 0,   scrap: .45, r: 10 },
+  warden:  { label: "Warden",  hp: 14,  armour: 1.4, scrap: 12,  r: 40 },
+};
+export const hpAt = (n) => 8 * Math.pow(1.19, n - 1);
+export const armourAt = (n) => 0.06 * hpAt(n);
+export const scrapAt = (n) => 0.6 * Math.pow(1.1, n - 1);
+export const isBoss = (n) => n % 5 === 0;
+export const timeFor = (n) => (isBoss(n) ? 30 : 24);
+
+// Deterministic per wave, so a wave you fall back to looks the same.
+function rng(seed) { let x = seed * 2654435761 >>> 0 || 1; return () => ((x ^= x << 13, x ^= x >>> 17, x ^= x << 5) >>> 0) / 4294967296; }
+
+export function waveFoes(n) {
+  if (isBoss(n)) return [{ type: "warden" }, { type: "crawler" }, { type: "crawler" }];
+  const r = rng(n), count = Math.min(14, 6 + Math.floor(n / 4)), out = [];
+  const shellP = Math.min(.45, .05 + n * .012), swarmP = n > 3 ? .2 : 0;
+  while (out.length < count) {
+    const q = r();
+    if (q < shellP) out.push({ type: "shell" });
+    else if (q < shellP + swarmP) out.push({ type: "mite" }, { type: "mite" }, { type: "mite" });
+    else out.push({ type: "crawler" });
+  }
+  return out;
+}
+
+export function spawn(n) {
+  return waveFoes(n).map((f) => {
+    const F = FOES[f.type], hp = hpAt(n) * F.hp;
+    return { type: f.type, hp, max: hp, armour: armourAt(n) * F.armour, scrap: scrapAt(n) * F.scrap };
+  });
+}
+
+// Damage one hit does to a foe, after armour.
+export const hitOn = (dmg, foe, pierce) => Math.max(dmg * 0.12, dmg - foe.armour * (1 - pierce));
+
+// ---------- combat ----------
+// One wave in progress. The page calls step() every frame; offline progress and the
+// "clear time" readout run the same rules faster, with a seeded random source.
+export function newFight(n) { return { n, foes: spawn(n), t: timeFor(n), cd: 0.4, gained: 0, events: [] }; }
+
+function strike(f, st, rand, power = 1) {
+  const front = f.foes[0];
+  if (!front) return;
+  const crit = rand() < st.crit, dmg = st.dmg * power * (crit ? st.critX : 1);
+  const hit = (foe, d, main) => {
+    const dealt = hitOn(d, foe, st.pierce);
+    foe.hp -= dealt;
+    f.events.push({ k: "hit", foe, dealt, crit: crit && main, main });
+  };
+  hit(front, dmg, true);
+  for (let i = 1; i <= st.targets && i < f.foes.length; i++) hit(f.foes[i], dmg * st.cleave, false);
+  for (let i = f.foes.length - 1; i >= 0; i--) if (f.foes[i].hp <= 0) {
+    const foe = f.foes[i];
+    f.foes.splice(i, 1);
+    f.gained += foe.scrap * st.scrapX;
+    f.events.push({ k: "kill", foe, scrap: foe.scrap * st.scrapX });
+  }
+}
+
+// Advance a fight. Returns "won", "lost" or null while it runs.
+export function step(f, st, dt, rand = Math.random) {
+  if (!f.foes.length) return "won";
+  f.t -= dt; f.cd -= dt;
+  while (f.cd <= 0 && f.foes.length) { strike(f, st, rand); f.cd += 1 / st.rate; }
+  if (!f.foes.length) return "won";
+  return f.t <= 0 ? "lost" : null;
+}
+
+// A tap on the arena: an extra strike of `taps` power (Servo grips raise it).
+export const tap = (f, st, rand = Math.random) => strike(f, st, rand, st.taps);
+
+// Seconds the weapon needs for wave n with no tapping, or Infinity if it stalls.
+export function clearTime(s, n, st = stats(s)) {
+  const f = newFight(n), rand = rng(n * 7 + 1), dt = 0.05;
+  let el = 0;
+  for (;;) {
+    const r = step(f, st, dt, rand); el += dt; f.events.length = 0;
+    if (r === "won") return el;
+    if (r === "lost") return Infinity;
+  }
+}
+
+// Offline progress: farm the current wave for `secs` at 60% efficiency.
+export function offline(s, secs) {
+  secs = Math.min(secs, 8 * 3600);
+  if (secs < 30 || s.phase !== "fight") return null;
+  const st = stats(s), n = s.wave, ct = clearTime(s, n, st);
+  if (!(ct < timeFor(n))) return { secs, waves: 0, scrap: 0 };
+  const waves = Math.floor((secs * 0.6) / (ct + 1.5));
+  const total = waves * spawn(n).reduce((a, f) => a + f.scrap, 0) * st.scrapX;
+  s.scrap += total;
+  s.kills += waves * spawn(n).length;
+  return { secs, waves, scrap: Math.floor(total) };
+}
+
+export const marksFor = (best) => (best < RETIRE_WAVE ? 0 : Math.floor(Math.pow(best - RETIRE_WAVE + 6, 1.3) / 6) + 1);
+
+export function retire(s) {
+  const gain = marksFor(s.best);
+  if (!gain) return 0;
+  const h = headOf(s);
+  s.rack.unshift({ name: s.name?.name || "Unnamed", kind: h ? HEADS[h.id].kind : "", parts: s.build.map((m) => m.id), grade: s.peak, best: s.best, at: Date.now() });
+  s.rack = s.rack.slice(0, 24);
+  s.marks += gain;
+  newRun(s);
+  return gain;
+}
+
+export function buyPerk(s, id) {
+  const P = PERKS[id], n = s.perks[id];
+  if (n >= P.max || s.marks < P.cost(n)) return false;
+  s.marks -= P.cost(n); s.perks[id]++;
+  if (s.phase === "build") { // a perk bought at the workbench counts for this weapon too
+    if (id === "points") s.points += 3;
+  }
+  return true;
+}
+
+// Fallback name generator for when the local model is off.
+const A = ["Model", "Type", "Series", "Unit", "Form", "Line"];
+const B = ["Quiet", "Grey", "Even", "Plain", "Exact", "Still", "Level", "True", "Sober", "Clear"];
+const C = { Sword: ["Edge", "Rule", "Line", "Margin"], Gun: ["Signal", "Pulse", "Cadence", "Tick"], Spear: ["Needle", "Index", "Pointer", "Vector"], Hammer: ["Mass", "Ballast", "Weight", "Anvil"] };
+const E = ["a quiet tool", "the even hand", "made to be used", "no wasted motion", "measured twice", "plain and exact", "the patient instrument", "built to outlast"];
+export function fallbackName(s, rand = Math.random) {
+  const h = headOf(s), kind = HEADS[h ? h.id : "blade"].kind, pick = (a) => a[Math.floor(rand() * a.length)];
+  const name = rand() < .5 ? `${pick(B)} ${pick(C[kind])}` : `${pick(A)} ${String.fromCharCode(65 + Math.floor(rand() * 26))}${Math.floor(rand() * 90 + 10)}`;
+  const ids = Object.keys(TRAITS), trait = pick(ids), T = TRAITS[trait];
+  return { name, epithet: pick(E), lore: "", trait, value: T.lo + Math.floor(rand() * (T.hi - T.lo + 1)), source: "local" };
+}

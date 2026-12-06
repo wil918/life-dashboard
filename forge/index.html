@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forge</title>
+<link rel="stylesheet" href="forge.css">
+</head>
+<body>
+<header class="bar">
+  <h1><span class="power" aria-hidden="true"></span>Forge</h1>
+  <div class="readout">
+    <span class="lbl">Wave</span><b id="wave">1</b>
+    <span class="lbl">Best</span><b id="best">1</b>
+    <span class="lbl">Scrap</span><b id="scrap">0</b>
+    <span class="lbl">Grade</span><b id="grade">+0</b>
+    <span class="lbl" id="marksLbl" hidden>Marks</span><b id="marks" hidden>0</b>
+  </div>
+  <label class="switch" title="Move on to the next wave after each clear (P)">
+    <input type="checkbox" id="push" checked><span class="track"><span class="knob"></span></span><span>Advance</span>
+  </label>
+  <a class="back" id="back" href="../index.html" target="_top">Window</a>
+</header>
+
+<main class="deck">
+  <section class="arena-col">
+    <div class="arena-wrap">
+      <canvas id="arena" aria-label="Arena. Click or press Space to strike."></canvas>
+      <p class="banner" id="banner" hidden></p>
+    </div>
+    <div class="plate" id="plate">
+      <div class="plate-text">
+        <p class="kind" id="kind">Sword</p>
+        <h2 id="wname">Unnamed</h2>
+        <p class="epithet" id="epithet"></p>
+        <p class="lore" id="lore"></p>
+      </div>
+      <div class="plate-side">
+        <p class="trait" id="trait" hidden></p>
+        <button class="btn" id="nameBtn" type="button" title="Ask the local model to name this weapon">Name</button>
+        <p class="hint" id="nameNote"></p>
+      </div>
+    </div>
+  </section>
+
+  <aside class="bench" aria-label="Workbench">
+    <div id="bench"></div>
+    <dl class="stats" id="stats"></dl>
+    <div id="meta"></div>
+  </aside>
+</main>
+<p class="away" id="away" hidden></p>
+<script type="module" src="game.js"></script>
+</body>
+</html>

@@ -1,0 +1,610 @@
+// Forge: the page. Rules live in core.js; this file draws the arena, runs the
+// workbench and saves to localStorage ("dash.forge").
+// Light by design: one 2D canvas drawn at most 30 times a second, nothing runs
+// while the tab is hidden, and time away is settled in one step on return.
+// The local model is only asked when a weapon is named, never during play.
+import * as C from "./core.js";
+
+const KEY = "dash.forge";
+const $ = (id) => document.getElementById(id);
+const embedded = window.top !== window;
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ---------- state ----------
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY));
+    if (s && s.v === 3) return Object.assign(C.newState(), s);
+  } catch { /* start fresh */ }
+  return C.newState(); // first visit, or a save from an earlier version of the game
+}
+const s = load();
+let st = C.stats(s);
+function save() {
+  s.seen = Date.now();
+  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage full or blocked */ }
+}
+const restat = () => { st = C.stats(s); refresh(); };
+
+// ---------- numbers ----------
+const UNITS = ["", "k", "M", "B", "T", "Qa", "Qi"];
+function fmt(n) {
+  if (!isFinite(n)) return "∞";
+  if (n < 1000) return n < 10 && n % 1 ? n.toFixed(1) : String(Math.floor(n));
+  const e = Math.min(UNITS.length - 1, Math.floor(Math.log10(n) / 3));
+  if (e === UNITS.length - 1 && n >= 1e21) return n.toExponential(2).replace("+", "");
+  const v = n / Math.pow(1000, e);
+  return (v < 100 ? v.toFixed(v < 10 ? 2 : 1) : Math.floor(v)) + UNITS[e];
+}
+const pct = (x) => Math.round(x * 100) + "%";
+function dur(sec) {
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
+  return h ? `${h}h ${m}m` : `${m}m`;
+}
+const label = (id) => (C.HEADS[id] ? `${C.HEADS[id].label} · ${C.HEADS[id].kind}` : C.PARTS[id].label);
+
+// ---------- fight ----------
+let fight = null, pauseT = 0, view = [];
+function startWave() {
+  if (s.phase !== "fight") { fight = null; return; }
+  fight = C.newFight(s.wave);
+  view = fight.foes.map((foe, i) => ({ foe, x: null, i, flash: 0, bob: Math.random() * 6 }));
+}
+function onWon() {
+  if (s.push) { s.wave++; if (s.wave > s.best) s.best = s.wave; }
+  banner(s.push ? `Wave ${s.wave - 1} cleared` : `Wave ${s.wave} cleared. Holding here.`);
+  pauseT = 1.1; fight = null;
+}
+function onLost() {
+  const n = s.wave;
+  s.wave = Math.max(1, n - 1); s.push = false; $("push").checked = false;
+  banner(`Stalled at wave ${n}. Upgrade or enhance, then advance.`, true);
+  pauseT = 1.6; fight = null;
+}
+
+// ---------- canvas ----------
+const cv = $("arena"), cx = cv.getContext("2d");
+let W = 0, H = 0, dpr = 1;
+new ResizeObserver(() => {
+  dpr = Math.min(2, window.devicePixelRatio || 1);
+  W = cv.clientWidth; H = cv.clientHeight;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  draw(0);
+}).observe(cv);
+
+const COL = { panel: "#f4f3ef", hi: "#fbfaf7", line: "#d3d0c8", groove: "#dcd9d2", fg: "#262626", muted: "#86837b", accent: "#e2561c", dark: "#3b3a37", alu: "#c4c2bb", ok: "#3f8a4f" };
+const HEAD_LEN = { blade: 5.6, barrel: 4.6, point: 5.4, weight: 4.6 };
+const GRIP_LEN = { standard: 2.4, long: 3.4, servo: 2.4, damped: 2.6 };
+const CORE_W = 2.0, STUB = 1.6;
+const GROUND = 0.68;
+
+let swing = 0, swingDur = 0.15, floaters = [], puffs = [], tracer = 0, t0 = 0, glow = 0;
+
+function rr(x, y, w, h, r) { cx.beginPath(); cx.roundRect(x, y, w, h, r); }
+function dots(x, y, w, h, gap, r, col) {
+  cx.fillStyle = col;
+  for (let yy = y + gap / 2; yy < y + h; yy += gap) for (let xx = x + gap / 2; xx < x + w; xx += gap) { cx.beginPath(); cx.arc(xx, yy, r, 0, 7); cx.fill(); }
+}
+
+// Weapon layout: grips at the butt, then the instrument blocks, then the head.
+function layout(build) {
+  const grips = build.filter((m) => C.PARTS[m.id]?.look === "grip").map((m) => m.id);
+  const cores = build.filter((m) => C.PARTS[m.id]?.look === "core").map((m) => m.id);
+  const head = C.headOf(s)?.id || null;
+  const len = (grips.length ? grips.reduce((a, g) => a + GRIP_LEN[g], 0) : STUB) + cores.length * CORE_W + (head ? HEAD_LEN[head] : 0);
+  return { grips, cores, head, len };
+}
+
+function drawGrip(x, id, u) {
+  const gl = GRIP_LEN[id];
+  rr(x, -0.45 * u, gl * u, 0.9 * u, 0.22 * u); cx.fillStyle = COL.dark; cx.fill();
+  if (id === "damped") { cx.fillStyle = "#55534e"; for (let i = 0; i < 4; i++) cx.fillRect(x + (0.35 + i * 0.55) * u, -0.45 * u, 0.24 * u, 0.9 * u); }
+  else { cx.strokeStyle = "#55534e"; for (let xx = x + 0.4 * u; xx < x + (gl - 0.3) * u; xx += 0.42 * u) { cx.beginPath(); cx.moveTo(xx, -0.3 * u); cx.lineTo(xx, 0.3 * u); cx.stroke(); } }
+  if (id === "servo") { cx.fillStyle = COL.accent; cx.beginPath(); cx.arc(x + (gl - 0.55) * u, -0.45 * u, 0.16 * u, Math.PI, 0); cx.fill(); }
+  if (id === "long") { cx.fillStyle = COL.alu; cx.fillRect(x, -0.12 * u, 0.25 * u, 0.24 * u); }
+  return gl;
+}
+
+function drawCore(x1, id, u) {
+  const w = CORE_W * u, tall = id === "ballast" ? 1.2 : 0.95;
+  rr(x1, -tall * u, w, 2 * tall * u, 0.16 * u);
+  cx.fillStyle = id === "ballast" ? "#55534e" : COL.hi; cx.fill(); cx.strokeStyle = id === "ballast" ? COL.dark : "#c9c5bc"; cx.stroke();
+  const dx = x1 + w / 2, r = 0.5 * u;
+  switch (id) {
+    case "flywheel": {
+      cx.fillStyle = COL.groove; cx.beginPath(); cx.arc(dx, 0, r, 0, 7); cx.fill();
+      cx.strokeStyle = COL.dark; cx.lineWidth = Math.max(1, u * 0.07); const a = t0 * 3;
+      cx.beginPath(); cx.moveTo(dx, 0); cx.lineTo(dx + Math.cos(a) * r * 0.8, Math.sin(a) * r * 0.8); cx.stroke();
+      cx.fillStyle = COL.accent; cx.beginPath(); cx.arc(dx + Math.cos(a) * r * 0.8, Math.sin(a) * r * 0.8, 0.07 * u, 0, 7); cx.fill();
+      cx.lineWidth = Math.max(1, u * 0.05);
+      break;
+    }
+    case "capacitor":
+      cx.fillStyle = "#cfccc4"; for (let i = 0; i < 3; i++) { rr(x1 + (0.3 + i * 0.45) * u, -0.6 * u, 0.2 * u, 1.2 * u, 0.1 * u); cx.fill(); }
+      cx.fillStyle = (Math.floor(t0 * 2) % 2) ? COL.ok : "#6aa877"; cx.beginPath(); cx.arc(x1 + 1.7 * u, -0.6 * u, 0.09 * u, 0, 7); cx.fill();
+      break;
+    case "prism":
+      cx.beginPath(); cx.moveTo(dx - 0.6 * u, 0.5 * u); cx.lineTo(dx, -0.55 * u); cx.lineTo(dx + 0.6 * u, 0.5 * u); cx.closePath();
+      cx.fillStyle = "#c9d3d6"; cx.fill(); cx.strokeStyle = "#9fa8ab"; cx.stroke();
+      break;
+    case "coil":
+      cx.strokeStyle = "#b9b6ae"; for (let i = 0; i < 7; i++) { const y = (-0.7 + i * 0.23) * u; cx.beginPath(); cx.moveTo(x1 + 0.2 * u, y); cx.lineTo(x1 + 1.8 * u, y); cx.stroke(); }
+      cx.fillStyle = COL.accent; cx.beginPath(); cx.arc(x1 + 1.75 * u, 0.72 * u, 0.08 * u, 0, 7); cx.fill();
+      break;
+    case "ballast":
+      cx.strokeStyle = "#6c6a64"; for (let i = 1; i < 6; i++) { const y = (-1.2 + i * 0.4) * u; cx.beginPath(); cx.moveTo(x1 + 0.2 * u, y); cx.lineTo(x1 + 1.8 * u, y); cx.stroke(); }
+      cx.fillStyle = COL.accent; cx.fillRect(x1 + 0.2 * u, -1.0 * u, 0.3 * u, 0.08 * u);
+      break;
+    case "ratchet":
+      cx.fillStyle = COL.alu; cx.beginPath(); cx.moveTo(x1 + 0.2 * u, -0.95 * u);
+      for (let i = 0; i < 6; i++) { cx.lineTo(x1 + (0.2 + i * 0.27 + 0.13) * u, -1.25 * u); cx.lineTo(x1 + (0.2 + (i + 1) * 0.27) * u, -0.95 * u); }
+      cx.closePath(); cx.fill();
+      dots(x1 + 0.2 * u, -0.6 * u, 1.6 * u, 1.2 * u, 0.3 * u, 0.06 * u, "#b9b6ae");
+      break;
+    case "lens":
+      cx.fillStyle = "#c9d3d6"; cx.beginPath(); cx.arc(dx, 0, 0.7 * r, 0, 7); cx.fill();
+      cx.strokeStyle = COL.dark; cx.stroke();
+      cx.fillStyle = "rgba(255,255,255,.7)"; cx.beginPath(); cx.arc(dx - 0.12 * u, -0.12 * u, 0.09 * u, 0, 7); cx.fill();
+      break;
+    case "magnet":
+      cx.strokeStyle = COL.accent; cx.lineWidth = Math.max(2, u * 0.22); cx.beginPath();
+      cx.moveTo(dx - 0.45 * u, -0.6 * u); cx.lineTo(dx - 0.45 * u, 0.1 * u); cx.arc(dx, 0.1 * u, 0.45 * u, Math.PI, 0, true); cx.lineTo(dx + 0.45 * u, -0.6 * u); cx.stroke();
+      cx.lineWidth = Math.max(1, u * 0.05);
+      cx.fillStyle = COL.alu; cx.fillRect(dx - 0.56 * u, -0.75 * u, 0.22 * u, 0.2 * u); cx.fillRect(dx + 0.34 * u, -0.75 * u, 0.22 * u, 0.2 * u);
+      break;
+  }
+}
+
+function drawHead(hx, id, u) {
+  cx.strokeStyle = "#a9a69e";
+  switch (id) {
+    case "blade":
+      cx.beginPath(); cx.moveTo(hx, -0.5 * u); cx.lineTo(hx + 5 * u, -0.32 * u); cx.lineTo(hx + 5.7 * u, 0); cx.lineTo(hx + 5 * u, 0.32 * u); cx.lineTo(hx, 0.5 * u); cx.closePath();
+      cx.fillStyle = "#ecebe6"; cx.fill(); cx.stroke();
+      cx.strokeStyle = COL.line; cx.beginPath(); cx.moveTo(hx + 0.4 * u, 0); cx.lineTo(hx + 4.9 * u, 0); cx.stroke();
+      break;
+    case "barrel":
+      rr(hx, -0.46 * u, 4.6 * u, 0.92 * u, 0.12 * u); cx.fillStyle = "#d9d6cf"; cx.fill(); cx.stroke();
+      dots(hx + 0.4 * u, -0.3 * u, 3.2 * u, 0.6 * u, 0.3 * u, 0.07 * u, "#a9a69e");
+      cx.fillStyle = COL.dark; cx.fillRect(hx + 4.3 * u, -0.52 * u, 0.32 * u, 1.04 * u);
+      break;
+    case "point":
+      cx.fillStyle = COL.alu; cx.fillRect(hx, -0.16 * u, 4.1 * u, 0.32 * u);
+      cx.beginPath(); cx.moveTo(hx + 3.9 * u, -0.58 * u); cx.lineTo(hx + 5.5 * u, 0); cx.lineTo(hx + 3.9 * u, 0.58 * u); cx.closePath();
+      cx.fillStyle = "#ecebe6"; cx.fill(); cx.strokeStyle = COL.dark; cx.stroke();
+      break;
+    case "weight":
+      cx.fillStyle = COL.alu; cx.fillRect(hx, -0.18 * u, 2.6 * u, 0.36 * u);
+      rr(hx + 2.4 * u, -1.35 * u, 2.2 * u, 2.7 * u, 0.18 * u); cx.fillStyle = "#dcd9d2"; cx.fill(); cx.stroke();
+      cx.strokeStyle = "#b9b6ae"; for (let i = 1; i < 6; i++) { const y = (-1.35 + i * 0.45) * u; cx.beginPath(); cx.moveTo(hx + 2.6 * u, y); cx.lineTo(hx + 4.4 * u, y); cx.stroke(); }
+      cx.fillStyle = COL.accent; cx.fillRect(hx + 4.3 * u, -1.35 * u, 0.12 * u, 2.7 * u);
+      break;
+  }
+}
+
+// The weapon, drawn pointing right from the butt at (0,0). Returns its length in units.
+function drawWeapon(u, L, ghost = 0) {
+  cx.lineWidth = Math.max(1, u * 0.05);
+  let x = 0;
+  if (!L.grips.length) { rr(0, -0.35 * u, STUB * u, 0.7 * u, 0.2 * u); cx.fillStyle = "#6c6a64"; cx.fill(); x = STUB; }
+  else for (const g of L.grips) x += drawGrip(x * u, g, u);
+  const headX = x + L.cores.length * CORE_W - 0.1;
+  if (L.head) drawHead(headX * u, L.head, u);
+  for (const c of L.cores) { drawCore(x * u, c, u); x += CORE_W; }
+  // grade marks: one orange tick for every two grades the weapon has ever reached
+  const ticks = Math.min(15, Math.floor(s.peak / 2));
+  if (L.head && ticks) { cx.fillStyle = COL.accent; for (let i = 0; i < ticks; i++) cx.fillRect((headX + 0.35 + i * 0.26) * u, (L.head === "weight" ? 0.26 : 0.08) * u, 0.1 * u, 0.22 * u); }
+  if (glow > 0 && L.head) { cx.globalAlpha = glow; cx.fillStyle = COL.accent; cx.fillRect(headX * u, -0.06 * u, HEAD_LEN[L.head] * u, 0.12 * u); cx.globalAlpha = 1; }
+  if (ghost) {
+    cx.setLineDash([4, 4]); cx.strokeStyle = "#b9b6ae";
+    let gx = (L.head ? headX + HEAD_LEN[L.head] : x) + 0.6;
+    for (let i = 0; i < ghost; i++) { rr(gx * u, -0.95 * u, CORE_W * u, 1.9 * u, 0.16 * u); cx.stroke(); gx += CORE_W + 0.4; }
+    cx.setLineDash([]);
+  }
+  cx.lineWidth = 1;
+  return L.head ? headX + HEAD_LEN[L.head] : x;
+}
+
+function drawFoe(v, x, ground, k) {
+  const F = C.FOES[v.foe.type], r = F.r * k, bob = Math.sin(t0 * 6 + v.bob) * 1.2 * k;
+  cx.save(); cx.translate(x, ground);
+  switch (v.foe.type) {
+    case "crawler":
+      cx.strokeStyle = COL.dark; cx.lineWidth = 2 * k;
+      for (const lx of [-0.6, 0.6]) { cx.beginPath(); cx.moveTo(lx * r, -0.4 * r); cx.lineTo(lx * r * 1.2, 0); cx.stroke(); }
+      rr(-r, -1.7 * r + bob, 2 * r, 1.4 * r, 0.3 * r); cx.fillStyle = COL.dark; cx.fill();
+      cx.fillStyle = COL.accent; cx.beginPath(); cx.arc(-0.45 * r, -1.1 * r + bob, 0.16 * r, 0, 7); cx.fill();
+      break;
+    case "shell":
+      rr(-1.2 * r, -2 * r + bob * 0.5, 2.4 * r, 2 * r, 0.25 * r); cx.fillStyle = "#cfccc4"; cx.fill(); cx.strokeStyle = "#a9a69e"; cx.lineWidth = 1; cx.stroke();
+      cx.strokeStyle = "#b3b0a8"; for (let i = 1; i < 5; i++) { const y = -2 * r + i * 0.4 * r + bob * 0.5; cx.beginPath(); cx.moveTo(-0.95 * r, y); cx.lineTo(0.95 * r, y); cx.stroke(); }
+      cx.fillStyle = COL.dark; cx.fillRect(-0.9 * r, -1.45 * r + bob * 0.5, 0.6 * r, 0.12 * r);
+      break;
+    case "mite":
+      cx.fillStyle = "#5a5853"; cx.beginPath(); cx.arc(0, -r + bob, r, 0, 7); cx.fill();
+      cx.fillStyle = COL.hi; cx.beginPath(); cx.arc(-0.35 * r, -1.2 * r + bob, 0.22 * r, 0, 7); cx.fill();
+      break;
+    case "warden":
+      rr(-1.1 * r, -2.4 * r, 2.2 * r, 2.4 * r, 0.12 * r); cx.fillStyle = "#dcd9d2"; cx.fill(); cx.strokeStyle = "#a9a69e"; cx.stroke();
+      dots(-0.95 * r, -2.25 * r, 1.9 * r, 1.1 * r, 0.16 * r, 0.035 * r, "#a9a69e");
+      cx.strokeStyle = COL.accent; cx.lineWidth = 0.09 * r; cx.beginPath(); cx.arc(-0.4 * r, -0.75 * r, 0.28 * r, 0, 7); cx.stroke();
+      cx.fillStyle = COL.dark; cx.fillRect(-1.1 * r, -0.12 * r, 2.2 * r, 0.12 * r);
+      cx.lineWidth = 1;
+      break;
+  }
+  if (v.flash > 0) { cx.globalAlpha = v.flash * 2.5; cx.fillStyle = "#fff"; const h = v.foe.type === "warden" ? 2.4 : 2; cx.fillRect(-1.25 * r, -h * r - 2, 2.5 * r, h * r + 2); cx.globalAlpha = 1; }
+  const hw = Math.max(18, 2 * r), top = (v.foe.type === "warden" ? -2.4 : -2.1) * r - 9 * k;
+  cx.fillStyle = COL.groove; cx.fillRect(-hw / 2, top, hw, 2);
+  cx.fillStyle = v.foe.type === "warden" ? COL.accent : COL.dark; cx.fillRect(-hw / 2, top, hw * Math.max(0, v.foe.hp / v.foe.max), 2);
+  cx.restore();
+}
+
+function draw(dt) {
+  if (!W) return;
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cx.clearRect(0, 0, W, H);
+  const k = Math.max(0.8, Math.min(2.4, H / 260));
+  const ground = Math.round(H * GROUND);
+  dots(0, ground + 8, W, H - ground - 8, 22, 0.9, "#dedbd4");
+  cx.fillStyle = COL.line; cx.fillRect(0, ground, W, 1);
+  cx.font = `500 11px "Helvetica Neue", Helvetica, Arial, sans-serif`; cx.textBaseline = "top"; cx.fillStyle = COL.muted;
+
+  const L = layout(s.build);
+  if (s.phase === "build") {
+    const free = C.slotsOf(s) - s.build.length;
+    const total = L.len + free * (CORE_W + 0.4) + 0.6;
+    const u = Math.min(46, (W * 0.8) / Math.max(8, total));
+    cx.fillText(`THE WORKBENCH  ·  ${s.build.length} OF ${C.slotsOf(s)} SLOTS  ·  ${s.points} POINTS LEFT`, 16, 16);
+    cx.save(); cx.translate((W - total * u) / 2, ground - 2.4 * u);
+    drawWeapon(u, L, free);
+    cx.restore();
+    if (!L.head) { const m = "Every weapon needs a head. Pick one from the shop."; cx.fillText(m, (W - cx.measureText(m).width) / 2, ground + 24); }
+    return;
+  }
+
+  if (fight) {
+    const f = Math.max(0, fight.t / C.timeFor(fight.n));
+    cx.fillStyle = COL.groove; cx.fillRect(0, 0, W, 3);
+    cx.fillStyle = f < 0.25 ? COL.accent : COL.dark; cx.fillRect(0, 0, W * f, 3);
+    cx.fillStyle = COL.muted;
+  }
+  const lab = fight ? (C.isBoss(fight.n) ? `WAVE ${fight.n}  ·  WARDEN` : `WAVE ${fight.n}  ·  ${fight.foes.length} LEFT`) : `WAVE ${s.wave}`;
+  cx.fillText(lab, 16, 16);
+  if (fight) { const tt = Math.max(0, fight.t).toFixed(1) + " s"; cx.fillText(tt, W - 16 - cx.measureText(tt).width, 16); }
+
+  const u = Math.min(42, (W * 0.48) / L.len);
+  const px = Math.max(24, W * 0.04), py = ground - 1.7 * u;
+  const melee = L.head !== "barrel";
+  const p = swing > 0 ? 1 - swing / swingDur : 1;
+  if (s.grade) { cx.fillStyle = COL.fg; cx.font = `500 ${Math.round(Math.max(13, u * 0.6))}px "Helvetica Neue", Helvetica, Arial, sans-serif`; cx.fillText("+" + s.grade, px, py - 2.2 * u); cx.font = `500 11px "Helvetica Neue", Helvetica, Arial, sans-serif`; }
+  cx.save(); cx.translate(px, py);
+  if (L.head === "point") cx.translate(Math.sin(p * Math.PI) * 1.1 * u, 0);
+  else if (melee) { const raise = L.head === "weight" ? -0.5 : -0.32; cx.rotate(swing > 0 ? raise + (0.1 - raise) * Math.sin(p * Math.PI * 0.5) : raise * 0.6 + Math.sin(t0 * 1.5) * 0.02); }
+  else cx.translate(-Math.sin(p * Math.PI) * 0.35 * u, 0);
+  const reach = drawWeapon(u, L);
+  if (!melee && tracer > 0) { cx.fillStyle = COL.accent; cx.globalAlpha = tracer * 8; cx.fillRect(reach * u, -0.12 * u, 0.5 * u, 0.24 * u); cx.globalAlpha = 1; }
+  cx.restore();
+
+  const front = px + reach * u + 14 * k;
+  let x = front;
+  for (const v of view) {
+    if (v.foe.hp <= 0) continue;
+    const r = C.FOES[v.foe.type].r * k;
+    const target = x + r * 1.2;
+    v.x = v.x == null ? W + 60 + v.i * 40 : v.x + (target - v.x) * Math.min(1, dt * 5);
+    x += r * 2.6 + 6 * k;
+    v.flash = Math.max(0, v.flash - dt);
+  }
+  for (let i = view.length - 1; i >= 0; i--) { const v = view[i]; if (v.foe.hp > 0 && v.x < W + 80) drawFoe(v, v.x, ground, k); }
+  if (!melee && tracer > 0) { const tv = view.find((v) => v.foe.hp > 0); cx.strokeStyle = COL.accent; cx.globalAlpha = tracer * 6; cx.beginPath(); cx.moveTo(px + reach * u, py); cx.lineTo(tv?.x ?? front, py); cx.stroke(); cx.globalAlpha = 1; }
+
+  for (const q of puffs) { cx.globalAlpha = Math.max(0, q.life / 0.6); cx.fillStyle = q.c; cx.fillRect(q.x, q.y, q.s, q.s); }
+  cx.globalAlpha = 1;
+  cx.textBaseline = "alphabetic";
+  for (const f of floaters) {
+    cx.globalAlpha = Math.min(1, f.life * 2);
+    cx.fillStyle = f.crit ? COL.accent : f.scrap ? COL.ok : COL.muted;
+    cx.font = `${f.crit ? 600 : 500} ${Math.round((f.crit ? 15 : 12) * Math.max(0.9, k))}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+    cx.fillText(f.text, f.x, f.y);
+  }
+  cx.globalAlpha = 1;
+}
+
+function fx(dt) {
+  swing = Math.max(0, swing - dt); tracer = Math.max(0, tracer - dt); glow = Math.max(0, glow - dt * 1.5);
+  for (const f of floaters) { f.life -= dt; f.y -= 28 * dt; }
+  floaters = floaters.filter((f) => f.life > 0);
+  for (const q of puffs) { q.life -= dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 300 * dt; }
+  puffs = puffs.filter((q) => q.life > 0);
+}
+
+function absorbEvents() {
+  if (!fight) return;
+  let struck = false;
+  for (const e of fight.events) {
+    const v = view.find((v) => v.foe === e.foe);
+    if (e.k === "hit") {
+      if (e.main) struck = true;
+      if (v) v.flash = 0.12;
+      if (v && e.main && floaters.length < 8) floaters.push({ text: fmt(e.dealt), crit: e.crit, x: v.x - 30 + Math.random() * 50, y: H * GROUND - 90 * Math.min(2, H / 300) - (floaters.length % 4) * 18, life: 0.8 });
+    } else if (e.k === "kill") {
+      s.kills++;
+      s.scrap += e.scrap;
+      if (v) {
+        for (let i = 0; i < 6 && puffs.length < 60; i++) puffs.push({ x: v.x, y: H * GROUND - 14, vx: (Math.random() - 0.3) * 160, vy: -80 - Math.random() * 120, s: 3 + Math.random() * 3, c: i % 3 ? "#5a5853" : COL.accent, life: 0.6 });
+        floaters.push({ text: "+" + fmt(e.scrap), scrap: true, x: v.x - 10, y: H * GROUND - 50 * Math.min(2, H / 300), life: 0.9 });
+      }
+    }
+  }
+  fight.events.length = 0;
+  if (struck) { swingDur = Math.min(0.18, 0.8 / st.rate); swing = swingDur; tracer = 0.06; }
+}
+
+// ---------- loop ----------
+let raf = 0, last = 0, drawAcc = 0, uiAcc = 0, saveAcc = 0;
+function frame(now) {
+  raf = requestAnimationFrame(frame);
+  const dt = Math.min(0.1, (now - last) / 1000 || 0); last = now; t0 += dt;
+  if (s.phase === "fight") {
+    if (pauseT > 0) { pauseT -= dt; if (pauseT <= 0) startWave(); }
+    else if (fight) {
+      const r = C.step(fight, st, dt);
+      absorbEvents();
+      if (r === "won") onWon(); else if (r === "lost") onLost();
+    } else startWave();
+  }
+  fx(dt);
+  drawAcc += dt; uiAcc += dt; saveAcc += dt;
+  if (drawAcc >= 1 / 30) { draw(drawAcc); drawAcc = 0; }
+  if (uiAcc >= 0.25) { refresh(); uiAcc = 0; }
+  if (saveAcc >= 5) { save(); saveAcc = 0; }
+}
+function run() { if (!raf && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(frame); } }
+function stop() { cancelAnimationFrame(raf); raf = 0; save(); }
+
+function settleAway() {
+  const res = C.offline(s, (Date.now() - s.seen) / 1000);
+  if (res) {
+    const msg = res.waves
+      ? `Away ${dur(res.secs)}: wave ${s.wave} cleared ${fmt(res.waves)} times, +${fmt(res.scrap)} scrap.`
+      : `Away ${dur(res.secs)}: the weapon could not clear wave ${s.wave}, so nothing was gained.`;
+    const el = $("away"); el.textContent = msg; el.hidden = false;
+    clearTimeout(settleAway.t); settleAway.t = setTimeout(() => (el.hidden = true), 6000);
+  }
+  save();
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) stop();
+  else { settleAway(); refresh(); startWave(); run(); }
+});
+addEventListener("pagehide", save);
+
+// ---------- input ----------
+function strikeTap() {
+  if (!fight) return;
+  C.tap(fight, st);
+  absorbEvents();
+  if (!fight.foes.length) onWon();
+}
+cv.addEventListener("pointerdown", (e) => { e.preventDefault(); strikeTap(); });
+addEventListener("keydown", (e) => {
+  if (e.target.closest?.("input, textarea")) return;
+  if (e.key === " " && !e.repeat) { e.preventDefault(); strikeTap(); }
+  else if (/^[1-9]$/.test(e.key) && s.phase === "fight") act("up", +e.key - 1);
+  else if ((e.key === "e" || e.key === "E") && s.phase === "fight" && !e.repeat) act("enhance");
+  else if (e.key === "p" || e.key === "P") setPush(!s.push);
+  else if (e.key === "Escape" && embedded) window.parent.postMessage({ type: "dash:home" }, location.origin);
+});
+$("back").addEventListener("click", (e) => { if (embedded) { e.preventDefault(); window.parent.postMessage({ type: "dash:home" }, location.origin); } });
+$("push").addEventListener("change", (e) => setPush(e.target.checked));
+function setPush(on) { s.push = on; $("push").checked = on; if (on) $("banner").hidden = true; }
+
+// ---------- workbench ----------
+// The bench is rebuilt from a string and only written when that string changes,
+// so hover and focus survive the 4-per-second refresh.
+let armed = null, lastRoll = null;
+const ROLL = {
+  fine: (r) => [`Enhanced to +${r.to}`, false],
+  great: (r) => [`Exceptional: +${r.from} to +${r.to}`, false],
+  hold: (r) => [`No change. Still +${r.to}`, false],
+  slip: (r) => [`Slipped back to +${r.to}`, true],
+  crack: (r) => [`Cracked: +${r.from} down to +${r.to}`, true],
+};
+function act(what, arg) {
+  switch (what) {
+    case "add": if (C.add(s, arg)) { if (s.phase === "fight") setPush(true); restat(); save(); } break;
+    case "remove": if (C.remove(s, +arg)) restat(); break;
+    case "up": if (C.upgrade(s, +arg)) { setPush(true); restat(); } break;
+    case "enhance": {
+      const r = C.enhance(s); if (!r) return;
+      lastRoll = r; const [text, bad] = ROLL[r.out](r);
+      banner(text, bad);
+      if (r.to > r.from) { glow = 1; setPush(true); }
+      restat(); save();
+      break;
+    }
+    case "forge":
+      if (!C.ready(s)) return;
+      s.phase = "fight"; s.wave = 1; startWave(); restat(); save();
+      if (!s.name) nameWeapon(true);
+      break;
+    case "perk": if (C.buyPerk(s, arg)) { restat(); save(); } break;
+    case "retire": {
+      const gain = C.marksFor(s.best); if (!gain) return;
+      if (armed !== "retire") { armed = "retire"; refresh(); setTimeout(() => { armed = null; refresh(); }, 3000); return; }
+      armed = null; C.retire(s); fight = null; lastRoll = null;
+      restat(); save();
+      banner(`+${gain} marks. Build your next weapon.`);
+      break;
+    }
+    case "name": nameWeapon(false); break;
+  }
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]");
+  if (b && !b.disabled) act(b.dataset.act, b.dataset.arg);
+});
+
+function shopHTML(onlyAffordable) {
+  const row = (id) => {
+    const why = C.canAdd(s, id), cost = C.partCost(id);
+    if (onlyAffordable && why) return "";
+    return `<li class="item${why ? " off" : ""}"><div><b>${esc(label(id))}</b><small>${esc(C.describe(id))}</small></div>
+      <button class="btn" data-act="add" data-arg="${id}" ${why ? `disabled title="${esc(why)}"` : ""}>${cost} pt</button></li>`;
+  };
+  const heads = C.headOf(s) ? "" : `<h4>Heads</h4><ul class="shop">${Object.keys(C.HEADS).map(row).join("")}</ul>`;
+  const parts = Object.keys(C.PARTS).map(row).join("");
+  return heads + (parts ? `<h4>Modules</h4><ul class="shop">${parts}</ul>` : "");
+}
+
+function benchHTML() {
+  const slots = C.slotsOf(s), free = slots - s.build.length;
+  if (s.phase === "build") {
+    const fitted = s.build.map((m, i) => `<li class="fit"><div><b>${esc(label(m.id))}</b><small>${esc(C.describe(m.id))}</small></div>
+      <button class="x" data-act="remove" data-arg="${i}" title="Take it off (full refund)" aria-label="Remove ${esc(label(m.id))}">×</button></li>`).join("");
+    return `<section class="panel">
+      <div class="panel-head"><h3>Workbench</h3><span class="count"><b>${s.points}</b> points · <b>${s.build.length}/${slots}</b> slots</span></div>
+      <p class="hint">Spend build points on modules: one head, then anything else. The build locks when you forge it; after that, upgrades cost scrap.</p>
+      ${fitted ? `<ul class="fitted">${fitted}</ul>` : ""}
+      <button class="btn go wide" data-act="forge" ${C.ready(s) ? "" : "disabled"}>${C.ready(s) ? "Forge it and fight" : "Pick a head first"}</button>
+    </section>
+    <section class="panel">${shopHTML(false)}</section>`;
+  }
+  const g = s.grade, o = C.odds(g), ec = C.enhanceCost(g), maxed = g >= C.GRADE_MAX;
+  const oddsRow = [["+1", o.fine], ["+2", o.great], ["Same", o.hold], ["−1", o.slip], ["Crack", o.crack]]
+    .map(([k, v]) => `<span class="${(k === "−1" || k === "Crack") && v ? "bad" : ""}"><small>${k}</small>${v ? pct(v) : "—"}</span>`).join("");
+  const lr = lastRoll ? ROLL[lastRoll.out](lastRoll) : null;
+  const rows = s.build.map((m, i) => {
+    const c = C.upCost(m);
+    const what = C.HEADS[m.id] ? `${fmt(st.dmg)} damage · ${st.rate.toFixed(2)}/s` : C.describe(m.id, m.lvl);
+    return `<li class="mod"><div class="mod-top"><span class="key">${i + 1}</span><b>${esc(label(m.id))}</b><span class="lvl">Lv ${m.lvl}</span>
+      <button class="btn" data-act="up" data-arg="${i}" ${s.scrap < c ? "disabled" : ""} title="Upgrade (${i + 1})">Upgrade · ${fmt(c)}</button></div>
+      <small>${esc(what)}</small></li>`;
+  }).join("");
+  const add = free > 0 && s.points > 0 ? shopHTML(true) : "";
+  return `<section class="panel enhance">
+    <div class="panel-head"><h3>Enhance</h3><span class="count">Best <b>+${s.peak}</b></span></div>
+    <div class="grade-row"><div class="grade">+${g}<small>×${C.gradeMult(g).toFixed(2)} damage</small></div>
+      <button class="btn go" data-act="enhance" ${maxed || s.scrap < ec ? "disabled" : ""} title="Enhance (E)">${maxed ? "Max grade" : "Enhance · " + fmt(ec)}</button></div>
+    <div class="odds" aria-label="Odds for the next attempt">${oddsRow}</div>
+    <p class="hint">${lr ? `<span class="${lr[1] ? "bad" : ""}">Last: ${esc(lr[0])}.</span> ` : ""}Each attempt risks scrap on the whole weapon. Above +2 it can slip back; from +10 it can crack to half.</p>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h3>Modules</h3><span class="count"><b>${s.build.length}/${slots}</b> slots${s.points ? ` · <b>${s.points}</b> points` : ""}</span></div>
+    <ul class="mods-list">${rows}</ul>
+    ${add ? `<details class="addmore"><summary>Add a module to a free slot</summary>${add}</details>` : ""}
+  </section>`;
+}
+
+function metaHTML() {
+  const gain = C.marksFor(s.best);
+  const perks = Object.entries(C.PERKS).map(([id, P]) => {
+    const n = s.perks[id], max = n >= P.max, cost = max ? 0 : P.cost(n);
+    return `<li class="item${!max && s.marks >= cost ? "" : " off"}"><div><b>${P.label}</b> <span class="lvl">${n}${P.max < 99 ? "/" + P.max : ""}</span><small>${P.note}</small></div>
+      <button class="btn" data-act="perk" data-arg="${id}" ${max || s.marks < cost ? "disabled" : ""}>${max ? "Max" : cost + " mk"}</button></li>`;
+  }).join("");
+  const rack = s.rack.map((r) => `<li>${esc(r.name)}<span>${esc(r.kind)} +${r.grade ?? 0} · wave ${r.best}</span></li>`).join("");
+  const note = s.phase === "build" ? `Forge a weapon and reach wave ${C.RETIRE_WAVE} to retire it for marks.`
+    : gain ? `Hang this weapon on the rack for <b>+${gain}</b> mark${gain > 1 ? "s" : ""}. Scrap, modules and grade reset; marks and perks stay.`
+    : `Reach wave ${C.RETIRE_WAVE} to retire this weapon for marks.`;
+  return `<section class="panel">
+    <div class="panel-head"><h3>Rack</h3><span class="count"><b>${s.marks}</b> marks</span></div>
+    <div class="row"><p class="hint">${note}</p>
+      <button class="btn${armed === "retire" ? " go" : ""}" data-act="retire" ${gain && s.phase === "fight" && !naming ? "" : "disabled"}>${armed === "retire" ? `Retire for +${gain}?` : "Retire"}</button></div>
+    <h4>Perks</h4><ul class="shop">${perks}</ul>
+    ${rack ? `<h4>Retired</h4><ol class="rack">${rack}</ol>` : ""}
+  </section>`;
+}
+
+let clearKey = "", clearSec = 0, lastBench = "", lastMeta = "";
+function refresh() {
+  $("scrap").textContent = fmt(s.scrap);
+  $("best").textContent = s.best;
+  $("wave").textContent = fight ? fight.n : s.wave;
+  $("grade").textContent = "+" + s.grade;
+  $("marks").hidden = $("marksLbl").hidden = !s.marks && !s.rack.length;
+  $("marks").textContent = s.marks;
+  const b = benchHTML();
+  if (b !== lastBench) {
+    const open = $("bench").querySelector("details")?.open;
+    $("bench").innerHTML = b; lastBench = b;
+    const d = $("bench").querySelector("details"); if (d && open) d.open = true;
+  }
+  const m = metaHTML(); if (m !== lastMeta) { $("meta").innerHTML = m; lastMeta = m; }
+
+  const key = JSON.stringify([s.wave, s.build, s.grade, s.perks, s.name?.trait, s.name?.value]);
+  if (key !== clearKey) { clearKey = key; clearSec = C.ready(s) ? C.clearTime(s, s.wave, st) : NaN; }
+  const rows = [
+    ["Damage", fmt(st.dmg)], ["Rate", st.rate.toFixed(2) + "/s"], ["Crit", `${pct(st.crit)} · ${st.critX.toFixed(1)}×`],
+    ["Pierce", pct(st.pierce)], ["Cleave", st.targets ? `${st.targets} · ${pct(st.cleave)}` : "—"],
+    ["Clear", isNaN(clearSec) ? "—" : isFinite(clearSec) ? clearSec.toFixed(1) + " s" : "stalls"],
+  ];
+  const sb = $("stats");
+  if (!sb.children.length) sb.innerHTML = rows.map(() => "<div><dt></dt><dd></dd></div>").join("");
+  rows.forEach(([a, v], i) => { const d = sb.children[i]; d.firstChild.textContent = a; d.lastChild.textContent = v; });
+  sb.lastChild.title = `Time to clear wave ${s.wave} without tapping. Limit ${C.timeFor(s.wave)} s.`;
+  plate();
+}
+
+// ---------- naming (local model, with an offline fallback) ----------
+let naming = false;
+const renameCost = () => { const h = C.headOf(s); return h ? C.upCost(h) : 0; };
+function plate() {
+  const h = C.headOf(s);
+  const parts = s.build.filter((m) => !C.HEADS[m.id]).map((m) => C.PARTS[m.id].label);
+  $("kind").textContent = [h ? C.HEADS[h.id].kind : "No head yet", ...parts].join(" · ");
+  const building = s.phase === "build";
+  $("wname").textContent = building ? "On the workbench" : (s.name?.name || "Unnamed") + (s.grade ? ` +${s.grade}` : "");
+  $("epithet").textContent = building ? "It gets its name when you forge it." : s.name?.epithet || "";
+  $("lore").textContent = building ? "" : s.name?.lore || "";
+  const t = !building && s.name && C.TRAITS[s.name.trait];
+  $("trait").hidden = !t;
+  if (t) $("trait").innerHTML = `${t.label} · <b>+${s.name.value}%</b> ${t.stat}`;
+  const nb = $("nameBtn");
+  nb.hidden = building;
+  nb.textContent = naming ? "Naming…" : s.name ? `Rename · ${fmt(renameCost())}` : "Name";
+  nb.disabled = naming || (s.name && s.scrap < renameCost());
+  nb.title = s.name ? "Ask the local model for a new name and temper trait. Costs scrap." : "Ask the local model to name this weapon";
+  if (building) $("nameNote").textContent = "";
+}
+$("nameBtn").dataset.act = "name";
+async function nameWeapon(auto = false) {
+  if (naming || !C.headOf(s)) return;
+  if (s.name && !auto) { if (s.scrap < renameCost()) return; s.scrap -= renameCost(); }
+  naming = true; plate(); $("nameNote").textContent = "Asking the local model…";
+  const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 50000);
+  try {
+    if (location.protocol === "file:") throw new Error("no server");
+    const r = await fetch("../api/forge/name", {
+      method: "POST", headers: { "Content-Type": "application/json" }, signal: ctrl.signal,
+      body: JSON.stringify({ head: C.headOf(s).id, modules: s.build.filter((m) => !C.HEADS[m.id]).map((m) => m.id), wave: s.best, stats: { dmg: st.dmg, rate: st.rate, crit: st.crit } }),
+    });
+    if (!r.ok) throw new Error("model " + r.status);
+    const n = await r.json();
+    const T = C.TRAITS[n.trait];
+    if (!T) throw new Error("bad trait");
+    n.value = Math.max(T.lo, Math.min(T.hi, Math.round(n.value)));
+    s.name = n;
+    $("nameNote").textContent = "Named by the local model.";
+  } catch {
+    s.name = C.fallbackName(s);
+    $("nameNote").textContent = "Local model is off, so the game named it.";
+  } finally {
+    clearTimeout(timer); naming = false;
+    restat(); save();
+  }
+}
+
+// ---------- banner ----------
+function banner(text, stall = false) {
+  const b = $("banner"); b.textContent = text; b.className = "banner" + (stall ? " stall" : ""); b.hidden = false;
+  clearTimeout(banner.t); banner.t = setTimeout(() => (b.hidden = true), stall ? 4000 : 1400);
+}
+
+// ---------- start ----------
+$("push").checked = s.push;
+settleAway();
+restat();
+startWave();
+run();
+if (s.phase === "fight" && !s.name) nameWeapon(true);
