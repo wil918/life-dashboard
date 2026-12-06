@@ -3,6 +3,8 @@
 //        const r = MailReader.open(el, message, { onClose });   // message from /api/mail/recent
 //        r.close();
 // The email is fetched live from /api/mail/message (stays unread on the server, nothing saved).
+// "Draft reply" asks the local model for a suggestion, lets you edit it, and saves it to that
+// inbox's Drafts folder (never sent). Pass { allowDraft: false } to hide it.
 // HTML mail runs in a sandboxed iframe: no scripts, and no remote images until the user asks,
 // because remote images tell the sender the mail was opened.
 (function () {
@@ -21,7 +23,8 @@
 
   function open(el, m, opts = {}) {
     let msg = null, remoteImages = false, plain = false, closed = false;
-    const label = m.account_label || m.account;
+    let draft = null;   // null, or { text, busy, note } while the reply box is open
+    let label = m.account_label || m.account;
     el.classList.add("mail-reader");
 
     function render() {
@@ -35,11 +38,61 @@
         `<div class="reader-tools">` +
         (hasHtml && msg.text ? `<button type="button" data-act="plain">${usePlain ? "Show formatted" : "Show plain text"}</button>` : "") +
         (hasHtml && !usePlain && !remoteImages ? `<button type="button" data-act="images">Load remote images</button>` : "") +
+        (opts.allowDraft === false || draft ? "" : `<button type="button" data-act="draft">Draft reply</button>`) +
         (opts.hideClose ? "" : `<button type="button" data-act="close">Close</button>`) + `</div>` +
+        (draft ? draftBox() : "") +
         (usePlain ? `<pre class="reader-body-text">${esc(msg.text || "(no text)")}</pre>`
                   : `<iframe class="reader-frame" title="Email content" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>`);
       const frame = el.querySelector("iframe");
       if (frame) frame.srcdoc = frameDoc(msg.html, remoteImages);
+    }
+
+    const q = () => `account=${encodeURIComponent(m.account)}&uidvalidity=${m.uidvalidity}&uid=${m.uid}`;
+
+    function draftBox() {
+      return `<div class="reader-draft"><textarea rows="8" aria-label="Your reply" ${draft.busy ? "disabled" : ""}>${esc(draft.text)}</textarea>` +
+        `<div class="reader-tools"><button type="button" data-act="save-draft" ${draft.busy || !draft.text.trim() ? "disabled" : ""}>Save to Drafts</button>` +
+        `<button type="button" data-act="cancel-draft">Cancel</button><span class="reader-note">${esc(draft.note || "")}</span></div></div>`;
+    }
+
+    function keepText() {
+      const ta = el.querySelector(".reader-draft textarea");
+      if (ta && draft) draft.text = ta.value;
+    }
+
+    async function post(path, body) {
+      const r = await fetch(`/api/mail/${path}?${q()}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+      const out = await r.json();
+      if (!r.ok) throw new Error(out.error || r.statusText);
+      return out;
+    }
+
+    async function startDraft() {
+      draft = { text: "", busy: true, note: "Writing a suggestion with the model on your Mac…" };
+      render();
+      try {
+        const out = await post("draft/suggest");
+        if (closed || !draft) return;
+        draft = { text: out.text, busy: false, note: "Edit it, then save. Nothing is sent." };
+      } catch (e) {
+        if (closed || !draft) return;
+        draft = { text: "", busy: false, note: "No suggestion (" + e.message + "). You can type your own." };
+      }
+      render();
+      const ta = el.querySelector(".reader-draft textarea");
+      if (ta) ta.focus();
+    }
+
+    async function saveDraft() {
+      keepText();
+      draft.busy = true; draft.note = "Saving…"; render();
+      try {
+        const out = await post("draft/save", { text: draft.text });
+        draft = { text: draft.text, busy: true, note: `Saved to ${out.folder || "Drafts"} in ${label}. Send it from your mail app.` };
+      } catch (e) {
+        draft.busy = false; draft.note = "Not saved: " + e.message;
+      }
+      render();
     }
 
     function close() {
@@ -53,8 +106,11 @@
     function onClick(e) {
       const act = e.target.dataset && e.target.dataset.act;
       if (act === "close") close();
-      if (act === "plain") { plain = !plain; render(); }
-      if (act === "images") { remoteImages = true; render(); }
+      if (act === "plain") { keepText(); plain = !plain; render(); }
+      if (act === "draft") startDraft();
+      if (act === "save-draft") saveDraft();
+      if (act === "cancel-draft") { draft = null; render(); }
+      if (act === "images") { keepText(); remoteImages = true; render(); }
     }
     el.addEventListener("click", onClick);
 
@@ -66,6 +122,7 @@
           ? "the dashboard server is running old code; restart server.py" : (body.error || r.statusText));
         if (closed) return;
         msg = body;
+        if (!m.account_label && body.account_label) label = body.account_label;
         render();
       })
       .catch((e) => {

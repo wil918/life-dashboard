@@ -62,3 +62,7 @@ body.mail-page { margin: 0; min-height: 100vh; background: var(--bg-grad); color
 .md-empty { color: var(--muted); font-size: .85rem; padding: 4px 0; }
 .md-counts { color: var(--muted); font-size: .78rem; margin: 10px 0 0; }
 .md-problem { color: var(--accent); font-size: .8rem; margin: 6px 0 0; }
+.reader-draft { margin: 10px 0; }
+.reader-draft textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: .92rem; line-height: 1.5; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--fg); resize: vertical; }
+.reader-note { color: var(--muted); font-size: .8rem; align-self: center; }
+.reader-tools button:disabled { opacity: .5; cursor: default; }

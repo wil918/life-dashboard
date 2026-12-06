@@ -43,6 +43,7 @@ KEYCHAIN_SERVICE = "life-dashboard-mail"
 PROVIDERS = {
     "gmail": {"host": "imap.gmail.com", "port": 993, "label": "Gmail"},
     "icloud": {"host": "imap.mail.me.com", "port": 993, "label": "iCloud"},
+    "outlook": {"host": None, "port": None, "label": "Outlook"},   # Microsoft Graph, see outlook.py
 }
 
 FIRST_SYNC_DAYS = 14      # how far back the first sync of an account looks
@@ -268,6 +269,10 @@ def sync_all(conn_factory=_connect):
     with _sync_lock:
         for acct in load_accounts():
             try:
+                if acct["provider"] == "outlook":
+                    import outlook
+                    results[acct["id"]] = {"ok": True, "new": outlook.sync_account(acct)}
+                    continue
                 results[acct["id"]] = {"ok": True, "new": sync_account(acct, conn_factory)}
             except Exception as e:
                 results[acct["id"]] = {"ok": False, "error": friendly_error(e)}
@@ -367,6 +372,9 @@ def fetch_message(account_id, uidvalidity, uid, conn_factory=None):
     acct = next((a for a in load_accounts() if a["id"] == account_id), None)
     if not acct:
         raise LookupError("unknown account")
+    if acct["provider"] == "outlook":
+        import outlook
+        return outlook.fetch_message(acct, uid)
     imap = conn_factory(acct)
     try:
         typ, _ = imap.select("INBOX", readonly=True)
@@ -434,7 +442,7 @@ def recent(limit=30, include_bulk=False):
         store.close()
 
 
-def handle_api(method, path, query):
+def handle_api(method, path, query, body=b""):
     """Route /api/mail/* requests. Returns (status, dict) or None if not ours."""
     if not path.startswith("/api/mail/"):
         return None
@@ -450,13 +458,20 @@ def handle_api(method, path, query):
         return 200, recent(limit, bulk)
     if method == "GET" and route == "message":
         try:
-            return 200, fetch_message(query.get("account", [""])[0],
-                                      int(query.get("uidvalidity", ["0"])[0]),
-                                      int(query.get("uid", ["0"])[0]))
+            aid = query.get("account", [""])[0]
+            out = fetch_message(aid, int(query.get("uidvalidity", ["0"])[0]), int(query.get("uid", ["0"])[0]))
+            acct = next((a for a in load_accounts() if a["id"] == aid), {})
+            out["account_label"] = acct.get("label") or acct.get("address") or aid
+            return 200, out
         except (LookupError, ValueError) as e:
             return 404, {"error": str(e)}
         except Exception as e:
             return 502, {"error": friendly_error(e)}
+    if route.startswith("draft/"):
+        import drafts
+        res = drafts.handle_api(method, route, query, body)
+        if res is not None:
+            return res
     if route.startswith("digest"):
         import digest
         res = digest.handle_api(method, route, query)
@@ -489,13 +504,32 @@ def start_background_sync(interval_minutes=15):
 
 # ---------------------------------------------------------------- CLI
 
+def add_outlook(accounts):
+    import outlook
+    print("Outlook needs a free app registration first; see the top of mail/outlook.py.")
+    client_id = input("Application (client) ID: ").strip()
+    label = input("Short label for the dashboard (e.g. Outlook) [address]: ").strip()
+    address, refresh, _ = outlook.device_sign_in(client_id)
+    outlook._keychain_set(address, refresh)
+    acct = {"id": account_id_for(address), "provider": "outlook", "address": address,
+            "label": label or address, "client_id": client_id}
+    save_accounts([a for a in accounts if a["id"] != acct["id"]] + [acct])
+    print("Signed in as %s. Checking mail..." % address)
+    try:
+        print("Connected. Fetched %d message headers." % outlook.sync_account(acct))
+    except Exception as e:
+        print("Saved, but the first sync failed: " + friendly_error(e))
+
+
 def cli(argv):
     cmd = argv[0] if argv else "help"
     accounts = load_accounts()
     if cmd == "add":
-        provider = input("Provider (gmail / icloud): ").strip().lower()
+        provider = input("Provider (gmail / icloud / outlook): ").strip().lower()
         if provider not in PROVIDERS:
-            sys.exit("Provider must be gmail or icloud (Outlook comes in a later step).")
+            sys.exit("Provider must be gmail, icloud or outlook.")
+        if provider == "outlook":
+            return add_outlook(accounts)
         address = input("Email address: ").strip()
         label = input("Short label for the dashboard (e.g. Uni Gmail) [address]: ").strip()
         print("Paste the app password (not your normal password). It goes to the macOS Keychain.")
@@ -525,6 +559,11 @@ def cli(argv):
         aid = account_id_for(argv[1])
         save_accounts([a for a in accounts if a["id"] != aid])
         delete_password(argv[1])
+        try:
+            import outlook
+            outlook.delete_token(argv[1])
+        except Exception:
+            pass
         store = db()
         store.execute("DELETE FROM messages WHERE account_id=?", (aid,))
         store.execute("DELETE FROM sync_state WHERE account_id=?", (aid,))

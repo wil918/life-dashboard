@@ -24,7 +24,16 @@ sky lightmap is tinted by the live sky colour and the lamps fade in at dusk, whi
 the sky, clouds and holograms stay live. To change the room, edit the script and re-run it:
 `pip install bpy numpy pillow pyoidn` then `python tools/build_room.py assets/room --samples 512` (about 30 minutes on 4 CPU cores).
 
-Scene code lives in `scene/`: `sun.js` (sun/moon maths and sky colours), `sky.js`, `clouds.js`, `city.js`, `bakedRoom.js` (loads the baked room), `room.js` (simple fallback room), `main.js`.
+To review model changes before the slow bake, render quick previews instead:
+`python tools/build_room.py /tmp/out --models [--night] [--shots mail,trackers,hifi,left-wide,right-wide]`.
+
+The side walls hold the sub-pages. Links on the glass ("Open to-dos", "Open mail") fly the camera to them:
+trackers on the steel pinboard (left wall), mail on a module of the Braun style hi-fi unit (right wall).
+The page is loaded with `?wall=pinboard` or `?wall=braun`, drops its own background and is drawn straight onto
+the lit surface (styles at the end of `shared/rams.css`, positions in `scene/walls.js`). Press Esc or "Window" to go back.
+An email opened from the Digest or Inbox panel on the glass replaces the clock in the centre; the × or Esc closes it.
+
+Scene code lives in `scene/`: `sun.js` (sun/moon maths and sky colours), `sky.js`, `clouds.js`, `city.js`, `bakedRoom.js` (loads the baked room), `walls.js` (wall pages and clock), `room.js` (simple fallback room), `main.js`.
 
 ## Layout
 - `index.html`, `app.css`, `app.js`: homepage UI (clock, site tiles, embedded viewer)
@@ -58,3 +67,9 @@ A model running on this Mac sorts new mail into Needs a reply, Dates and deadlin
 - Card: `mail/digest.js`, `MailDigest.mount(element, { onOpen })`. API: `GET /api/mail/digest`, `POST /api/mail/digest/run`, `POST /api/mail/digest/dismiss?account=&uidvalidity=&uid=`.
 - Different model or Ollama address: create `mail/digest.json` with `{"model": "...", "ollama_url": "http://127.0.0.1:11434"}`.
 - Tests: `python3 -m unittest mail/test_digest.py`
+
+## Outlook and draft replies (steps 3 and 6)
+- Outlook signs in with Microsoft (no password). One-time app registration: see the top of `mail/outlook.py`, then `python3 mail/mailsvc.py add` and choose `outlook`.
+- "Draft reply" on any open email: the local model suggests a reply, you edit it, and "Save to Drafts" puts it in that inbox's Drafts folder. Nothing is ever sent from the dashboard.
+- Optional in `mail/digest.json`: `"my_name": "..."` (sign-off) and `"reply_tone": "friendly, brief"`.
+- Tests: `python3 -m unittest mail/test_outlook_drafts.py`

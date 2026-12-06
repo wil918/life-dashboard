@@ -79,7 +79,14 @@ class Handler(SimpleHTTPRequestHandler):
         if method == "POST" and self.headers.get("Origin") not in (None, f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}"):
             self._send_json(403, {"error": "cross-origin request refused"})
             return True
-        res = mailsvc.handle_api(method, parsed.path, urllib.parse.parse_qs(parsed.query))
+        body = b""
+        if method == "POST" and parsed.path.startswith("/api/mail/"):
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > 200_000:
+                self._send_json(413, {"error": "request too large"})
+                return True
+            body = self.rfile.read(length) if length else b""
+        res = mailsvc.handle_api(method, parsed.path, urllib.parse.parse_qs(parsed.query), body)
         if res is None:
             return False
         self._send_json(*res)
