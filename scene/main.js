@@ -149,6 +149,57 @@ function checkIdle() {
   startFlight();
 }
 
+// ---------- CSS layer: hide panels behind the camera ----------
+// Some browsers draw a CSS 3D element that is wholly behind the viewer mirrored across the
+// screen, where it catches clicks and text selection when you look round to the back.
+const camFwd = new THREE.Vector3(), objPos = new THREE.Vector3();
+function hideBehind() {
+  camera.getWorldDirection(camFwd);
+  for (const o of cssScene.children) {
+    if (!o.element) continue;
+    const r = (Math.max(o.element.offsetWidth, o.element.offsetHeight) * o.scale.x) / S / 2;
+    o.getWorldPosition(objPos).divideScalar(S).sub(camera.position);
+    const behind = objPos.dot(camFwd) < -r * 0.25; // wholly (or almost wholly) behind the viewer
+    const v = behind ? "hidden" : "";
+    if (o.element.style.visibility !== v) o.element.style.visibility = v;
+  }
+}
+
+// ---------- quick links above each page while you look around ----------
+const navMarks = document.getElementById("navMarks");
+const NAV = [
+  { id: "trackers", at: new THREE.Vector3(-6.8, 2.42, 4.0) },
+  { id: "mail", at: new THREE.Vector3(6.78, 2.72, 4.6) },
+  { id: "fashion", at: new THREE.Vector3(0, 3.02, 9.1) },
+  { id: "stocks", at: new THREE.Vector3(-4.4, 2.45, 9.1) },
+  { id: "moodboard", at: new THREE.Vector3(4.4, 2.05, 8.95) },
+];
+for (const n of NAV) {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "nav-mark"; b.dataset.station = n.id;
+  b.innerHTML = `<span class="dot"></span><span>${STATIONS[n.id].label}</span><span class="arr">→</span>`;
+  b.addEventListener("click", () => goTo(n.id, n.id === "fashion" ? "#archive" : ""));
+  navMarks?.append(b);
+  n.el = b;
+}
+const ndcTmp = new THREE.Vector3();
+function updateNavMarks() {
+  if (!navMarks) return;
+  const yawOff = Math.abs(Math.atan2(Math.sin(look.yaw), Math.cos(look.yaw)));
+  const show = !flight.active && !cam.at && !cam.fly && viewer.hidden && !sleepMode.on && (yawOff > 0.5 || !!drag);
+  navMarks.classList.toggle("show", show);
+  if (!show) return;
+  if (board.active) NAV[4].at.set(board.active.x, board.active.h * Math.cos(0.14) + 0.16, 8.95);
+  camera.getWorldDirection(camFwd);
+  for (const n of NAV) {
+    objPos.copy(n.at).sub(camera.position);
+    ndcTmp.copy(n.at).project(camera);
+    const on = objPos.dot(camFwd) > 0.3 && Math.abs(ndcTmp.x) < 0.95 && Math.abs(ndcTmp.y) < 0.95;
+    n.el.classList.toggle("on", on);
+    if (on) n.el.style.transform = `translate(${((ndcTmp.x + 1) / 2) * innerWidth}px, ${((1 - ndcTmp.y) / 2) * innerHeight}px) translate(-50%, -100%)`;
+  }
+}
+
 // ---------- the light switch by the door ----------
 // The plate is baked; the rocker is live so it can flip. A larger invisible box takes clicks.
 const switchParts = { rocker: null, hit: null, led: null };
@@ -339,10 +390,16 @@ const LIMIT = { up: 0.38, down: -0.5 };
 // the nearest angle to `from` that points the same way as `a` (so turns take the short way round)
 const nearAngle = (a, from) => a + Math.PI * 2 * Math.round((from - a) / (Math.PI * 2));
 const isUi = (t) => t.closest?.(".holo, .topbar, .viewer, dialog, .toast, .wall-screen.active, .wall-back, .board-pick");
+// Things you can click or select. Anywhere else (including the plain parts of the holograms)
+// starts a drag to look around.
+const isInteractive = (t) => t.closest?.("a, button, input, textarea, select, label, [contenteditable], .holo-email, .holo-ask, .tile, li[data-i], .mw-list, .viewer, dialog, .toast, .topbar, .menu, .wall-screen.active, .wall-back, .board-pick, .nav-mark");
 let drag = null;
 addEventListener("pointerdown", (e) => {
-  if (e.button !== 0 || isUi(e.target) || !viewer.hidden || cam.at || cam.fly) return;
+  if (e.button !== 0 || isInteractive(e.target) || !viewer.hidden || cam.at || cam.fly || flight.active) return;
   drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
+  e.preventDefault(); // no text selection while dragging across the holograms
+  // keep receiving moves wherever the pointer goes (over pages, outside the window)
+  try { document.documentElement.setPointerCapture(e.pointerId); } catch {}
   document.body.classList.add("dragging-look");
 });
 addEventListener("pointermove", (e) => {
@@ -355,7 +412,7 @@ addEventListener("pointermove", (e) => {
   drag.x = e.clientX; drag.y = e.clientY;
   document.getElementById("lookHint").classList.add("gone");
 });
-const endDrag = () => { drag = null; document.body.classList.remove("dragging-look"); };
+const endDrag = () => { drag = null; document.body.classList.remove("dragging-look"); window.getSelection?.().removeAllRanges?.(); };
 addEventListener("pointerup", endDrag);
 // clicking the light switch (a click, not the end of a drag)
 let downAt = null;
@@ -550,6 +607,9 @@ function frame() {
     switchParts.led.visible = !on && p.night > 0.3;
   }
   grade.uniforms.uTime.value = elapsed;
+  // sunlit walls are far brighter than the lamps' glow: bloom only the truly bright by day
+  bloom.threshold = 0.92 + 1.5 * p.daylight;
+  bloom.strength = 0.55 - 0.2 * p.daylight;
   sleepMode.exposure += ((sleepMode.on ? 0.45 : 1) - sleepMode.exposure) * Math.min(1, dt * 1.5);
   renderer.toneMappingExposure = sleepMode.exposure;
   for (const el of panels) { el.style.setProperty("--holo-alpha", (0.1 + 0.26 * p.daylight).toFixed(3)); el.style.setProperty("--email-bright", (1 - 0.25 * p.night).toFixed(3)); }
@@ -601,7 +661,9 @@ function frame() {
   checkIdle();
   wallClock.update();
 
+  updateNavMarks();
   composer.render(dt);
+  hideBehind();
   cssCamera.copy(camera); cssCamera.position.multiplyScalar(S);
   cssCamera.near = camera.near * S; cssCamera.far = camera.far * S; cssCamera.updateProjectionMatrix();
   cssRenderer.render(cssScene, cssCamera);
