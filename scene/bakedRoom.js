@@ -113,23 +113,50 @@ vec3 boxProject( vec3 v ) {
     new THREE.MeshPhysicalMaterial({ color: 0xbfd6ff, roughness: 0.04, transparent: true, opacity: 0.07, envMapIntensity: 1.2, depthWrite: false }),
   );
   glass.position.set(0, 2.0, -2.06);
-  group.add(sun, sun.target, holoSpill, glass);
+  glass.scale.x = 13 / 12; glass.position.x = -0.5; // runs to the front-left corner
+  // the glass that wraps round the corner along the left wall (build_room.py ZW)
+  const sideGlass = new THREE.Mesh(new THREE.PlaneGeometry(4.15, 3.0), glass.material);
+  sideGlass.rotation.y = Math.PI / 2;
+  sideGlass.position.set(-6.94, 1.95, 0.075);
+  sideGlass.userData.noReflect = true;
+  group.add(sun, sun.target, holoSpill, glass, sideGlass);
 
   const tmp = new THREE.Vector3(), tint = new THREE.Color();
+  // The light switch by the door: it overrides the automatic lamps (on after dusk) until the
+  // automatic state next changes, so the lamps still come on by themselves the next evening.
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem("dash.lights")); } catch {}
+  const lights = { override: saved?.override ?? null, autoWas: saved?.autoWas ?? null, level: null, auto: 0, lastT: null };
+  const saveLights = () => localStorage.setItem("dash.lights", JSON.stringify({ override: lights.override, autoWas: lights.autoWas }));
+  function toggleLights() {
+    const on = (lights.override ?? (lights.auto > 0.5 ? 1 : 0)) > 0.5;
+    lights.override = on ? 0 : 1;
+    lights.autoWas = lights.auto > 0.5;
+    saveLights();
+    return !on;
+  }
+  const lightsOn = () => (lights.override ?? (lights.auto > 0.5 ? 1 : 0)) > 0.5;
   function update(t, sunDir, moonDir, p, moonLight) {
     // Average sky colour seen through the window, plus light bounced up off the clouds.
     tint.copy(p.horizon).multiplyScalar(0.55);
     tint.r += p.zenith.r * 0.3 + p.lit.r * 0.25; tint.g += p.zenith.g * 0.3 + p.lit.g * 0.25; tint.b += p.zenith.b * 0.3 + p.lit.b * 0.25;
     shared.uSkyTint.value.copy(tint).multiplyScalar(SKY_GAIN);
     const n = p.night;
-    shared.uLampI.value = THREE.MathUtils.smoothstep(n, 0.0, 0.6) * LAMP_GAIN + 0.05;
+    lights.auto = THREE.MathUtils.smoothstep(n, 0.0, 0.6);
+    if (lights.override != null && (lights.auto > 0.5) !== lights.autoWas) { lights.override = null; saveLights(); }
+    const target = lights.override ?? lights.auto;
+    const dt = lights.lastT == null ? 1 : Math.min(1, Math.max(0, t - lights.lastT));
+    lights.lastT = t;
+    lights.level = lights.level == null ? target : lights.level + (target - lights.level) * Math.min(1, dt * 7);
+    const lv = lights.level;
+    shared.uLampI.value = lv * LAMP_GAIN + 0.05;
 
     const sunUp = THREE.MathUtils.smoothstep(sunDir.y, -0.02, 0.06);
     if (sunUp > 0.001) { sun.color.copy(p.sun); sun.intensity = 4.0 * sunUp; tmp.copy(sunDir); }
     else { sun.color.setHex(0x9fb4e6); sun.intensity = 0.5 * moonLight * THREE.MathUtils.smoothstep(moonDir.y, 0, 0.1); tmp.copy(moonDir); }
     sun.position.copy(sun.target.position).addScaledVector(tmp, 40);
 
-    const lampsOn = 0.02 + 0.98 * THREE.MathUtils.smoothstep(n, 0.0, 0.6);
+    const lampsOn = 0.02 + 0.98 * lv;
     for (const m of emissive.strip) m.emissiveIntensity = m.userData.emissiveBase * lampsOn;
     for (const m of emissive.dome) m.emissiveIntensity = m.userData.emissiveBase * lampsOn;
     for (const m of emissive.globe) m.emissiveIntensity = m.userData.emissiveBase * lampsOn;
@@ -154,5 +181,5 @@ vec3 boxProject( vec3 v ) {
     env?.dispose(); env = next;
   }
   glass.userData.noReflect = true;
-  return { group, update, updateReflections };
+  return { group, update, updateReflections, toggleLights, lightsOn, lampLevel: () => lights.level ?? 0 };
 }

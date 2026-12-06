@@ -378,3 +378,17 @@ body.at-wall .look-hint { display: none; }
 /* the gallery board sits far from the window: give it a faint coat of its own satin colour
    so the prints and text read in daylight too (it dims with the room at night) */
 .wall-screen.wall-fashion { background: rgba(206,206,200,.5); }
+
+/* ---------- moodboard project picker (shown at the steel sheet) and the light switch ---------- */
+.board-pick {
+  position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 10px;
+  padding: 6px 8px 6px 14px; border-radius: 3px; border: 1px solid #cfccc4; background: #f4f3ef; color: #262626;
+  font: 500 11px "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: .14em; text-transform: uppercase;
+  box-shadow: inset 0 -2px 0 rgba(0,0,0,.07), 0 8px 24px rgba(0,0,0,.25);
+}
+.board-pick[hidden] { display: none; }
+.board-pick select {
+  font: 500 13px "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: 0; text-transform: none;
+  border: 1px solid #d8d5cd; border-radius: 2px; background: #fff; color: #262626; padding: 5px 8px; max-width: 46vw;
+}
+body.over-switch, body.over-switch canvas { cursor: pointer; }

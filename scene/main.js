@@ -13,7 +13,7 @@ import { createClouds } from "./clouds.js";
 import { createCity } from "./city.js";
 import { createRoom, WINDOW } from "./room.js";
 import { createBakedRoom } from "./bakedRoom.js";
-import { STATIONS, createWallScreens, createWallClock } from "./walls.js";
+import { STATIONS, SHEETS, sheetPose, sheetView, SWITCH, createWallScreens, createWallClock } from "./walls.js";
 
 const params = new URLSearchParams(location.search);
 if (params.has("flat") || !hasWebGL()) throw new Error("3D scene disabled; showing the flat page");
@@ -44,8 +44,88 @@ const city = createCity();
 // only used if the baked files are missing.
 let room = { update() {} };
 scene.add(sky.mesh, clouds.group, city.group);
-createBakedRoom().then((r) => { room = r; scene.add(r.group); lastEnv = -1e9; })
+createBakedRoom().then((r) => { room = r; scene.add(r.group); lastEnv = -1e9; addSwitch(); addMoodboard(); })
   .catch((err) => { console.warn("Baked room unavailable, using the simple room:", err); room = createRoom(); scene.add(room.group); });
+
+// ---------- the light switch by the door ----------
+// The plate is baked; the rocker is live so it can flip. A larger invisible box takes clicks.
+const switchParts = { rocker: null, hit: null, led: null };
+function addSwitch() {
+  if (!room.toggleLights) return;
+  const rocker = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.05, 0.05), new THREE.MeshStandardMaterial({ color: 0xefede8, roughness: 0.5, emissive: 0xefede8, emissiveIntensity: 0 }));
+  // a small orange locator light on the rocker, lit while the lamps are off
+  const led = new THREE.Mesh(new THREE.BoxGeometry(0.002, 0.004, 0.01), new THREE.MeshBasicMaterial({ color: 0xff7a2e }));
+  led.position.set(-0.005, -0.016, 0);
+  rocker.add(led);
+  rocker.position.set(SWITCH.x - 0.012, SWITCH.y, SWITCH.z);
+  rocker.castShadow = false; rocker.receiveShadow = true;
+  const hit = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.3, 0.26), new THREE.MeshBasicMaterial({ visible: false }));
+  hit.position.set(SWITCH.x - 0.03, SWITCH.y, SWITCH.z);
+  scene.add(rocker, hit);
+  Object.assign(switchParts, { rocker, hit, led });
+}
+function flipSwitch() {
+  const on = room.toggleLights();
+  toast(on ? "Lights on" : "Lights off");
+  setTimeout(() => { lastEnv = -1e9; }, 700); // refresh reflections once the lamps have faded
+}
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function overSwitch(e) {
+  if (!switchParts.hit) return false;
+  ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  return ray.intersectObject(switchParts.hit, false).length > 0;
+}
+
+// ---------- the moodboard: real paper on steel sheets ----------
+// Three baked sheets of different sizes. fashion/paper-board.js puts each project on the
+// smallest sheet its pieces stay readable on; we move the paper onto that sheet's face.
+const board = { api: null, anchors: {}, active: null, spot: null };
+async function addMoodboard() {
+  let mod;
+  try { mod = await import("../fashion/paper-board.js"); } catch (err) { console.warn("Moodboard unavailable:", err); return; }
+  for (const sh of SHEETS) {
+    const anchor = new THREE.Group();
+    anchor.matrixAutoUpdate = false;
+    anchor.matrix.copy(sheetPose(sh));
+    scene.add(anchor);
+    board.anchors[sh.id] = anchor;
+  }
+  // a warm light from the ceiling onto the sheet in use: the paper is live, so it is not in
+  // the baked lamp light. It follows the room lamps (and the switch).
+  const spot = new THREE.SpotLight(0xffd6a8, 0, 0, 0.5, 0.6, 2);
+  spot.castShadow = true;
+  spot.shadow.mapSize.set(1024, 1024);
+  spot.shadow.bias = -0.00005; spot.shadow.normalBias = 0.002;
+  scene.add(spot, spot.target);
+  board.spot = spot;
+  const api = mod.createPaperBoard({ sheets: SHEETS.map((s) => ({ id: s.id, width: s.w, height: s.h })), renderer });
+  api.group.position.z = 0.001;
+  board.api = api;
+  api.onChange = () => {
+    const sheet = SHEETS.find((s) => s.id === api.sheet?.id) || SHEETS[1];
+    board.anchors[sheet.id].add(api.group);
+    const moved = board.active !== sheet;
+    board.active = sheet;
+    spot.position.set(sheet.x, 3.85, 9.175 - 1.6);
+    spot.target.position.set(sheet.x, sheet.h * 0.5, 9.1);
+    const view = sheetView(sheet);
+    STATIONS.moodboard.eye.copy(view.eye); STATIONS.moodboard.pitch = view.pitch;
+    fillBoardPick();
+    if (moved && cam.at === "moodboard") goTo("moodboard");
+  };
+  try { await api.init(); } catch (err) { console.warn("Moodboard projects unavailable:", err); }
+  fillBoardPick();
+}
+const boardPick = document.getElementById("boardPick");
+function fillBoardPick() {
+  const sel = boardPick?.querySelector("select");
+  const api = board.api;
+  if (!sel || !api) return;
+  if (sel.options.length !== api.projects.length) sel.replaceChildren(...api.projects.map((p) => new Option(p.title, p.id)));
+  sel.value = api.current ?? "";
+}
+boardPick?.querySelector("select")?.addEventListener("change", (e) => board.api?.setProject(e.target.value));
 
 // Environment (reflections) rendered from the sky and clouds only.
 const envScene = new THREE.Scene();
@@ -130,9 +210,10 @@ function goTo(id, hash = "") {
   if (!st) return;
   walls.load(id, hash);
   const from = currentPose();
-  cam.fly = { from, to: { pos: st.eye.clone(), yaw: nearAngle(st.yaw, from.yaw), pitch: 0, fov: 52 }, t: 0, dur: 1.5, then: id };
+  cam.fly = { from, to: { pos: st.eye.clone(), yaw: nearAngle(st.yaw, from.yaw), pitch: st.pitch || 0, fov: 52 }, t: 0, dur: 1.5, then: id };
   cam.at = null;
   walls.setActive(null);
+  if (boardPick) boardPick.hidden = true;
   document.body.classList.add("at-wall");
   document.getElementById("wallBack").hidden = false;
 }
@@ -143,6 +224,7 @@ function goHome() {
   cam.fly = { from, to: { pos: EYE.clone(), yaw: nearAngle(0, from.yaw), pitch: 0.02, fov: look.base || 52 }, t: 0, dur: 1.3, then: null };
   cam.at = null;
   walls.setActive(null);
+  if (boardPick) boardPick.hidden = true;
   document.getElementById("wallBack").hidden = true;
 }
 document.addEventListener("dash:goto", (e) => goTo(e.detail.station, e.detail.hash || ""));
@@ -154,7 +236,7 @@ const look = { yaw: 0, pitch: 0.02, yawT: 0, pitchT: 0.02, px: 0, py: 0, fov: 52
 const LIMIT = { up: 0.38, down: -0.5 };
 // the nearest angle to `from` that points the same way as `a` (so turns take the short way round)
 const nearAngle = (a, from) => a + Math.PI * 2 * Math.round((from - a) / (Math.PI * 2));
-const isUi = (t) => t.closest?.(".holo, .topbar, .viewer, dialog, .toast, .wall-screen.active, .wall-back");
+const isUi = (t) => t.closest?.(".holo, .topbar, .viewer, dialog, .toast, .wall-screen.active, .wall-back, .board-pick");
 let drag = null;
 addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || isUi(e.target) || !viewer.hidden || cam.at || cam.fly) return;
@@ -173,6 +255,19 @@ addEventListener("pointermove", (e) => {
 });
 const endDrag = () => { drag = null; document.body.classList.remove("dragging-look"); };
 addEventListener("pointerup", endDrag);
+// clicking the light switch (a click, not the end of a drag)
+let downAt = null;
+addEventListener("pointerdown", (e) => { downAt = { x: e.clientX, y: e.clientY }; }, true);
+addEventListener("click", (e) => {
+  if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) return;
+  if (isUi(e.target) || !viewer.hidden || cam.fly || e.target.closest?.("a, button, input, select, .wall-screen")) return;
+  if (overSwitch(e)) flipSwitch();
+});
+addEventListener("pointermove", (e) => {
+  if (drag || cam.fly) return;
+  const on = !isUi(e.target) && overSwitch(e);
+  document.body.classList.toggle("over-switch", on);
+});
 addEventListener("pointercancel", endDrag);
 addEventListener("wheel", (e) => {
   if (isUi(e.target) || !viewer.hidden || cam.at || cam.fly) return;
@@ -338,10 +433,18 @@ function frame() {
   scene.fog.color.copy(p.horizon);
   city.update(elapsed, dt, p);
   room.update(elapsed, sunDir, moonDir, p, moonLight);
+  if (board.spot) board.spot.intensity = board.active ? 9 * (room.lampLevel ? room.lampLevel() : 0) : 0;
+  if (switchParts.rocker) {
+    const on = room.lightsOn(), lv = room.lampLevel();
+    switchParts.rocker.rotation.z = on ? -0.12 : 0.12;
+    // the plate is baked; the live rocker borrows some of the lamp light so it matches it
+    switchParts.rocker.material.emissiveIntensity = 0.03 + 0.3 * lv * p.night;
+    switchParts.led.visible = !on && p.night > 0.3;
+  }
   grade.uniforms.uTime.value = elapsed;
   for (const el of panels) { el.style.setProperty("--holo-alpha", (0.1 + 0.26 * p.daylight).toFixed(3)); el.style.setProperty("--email-bright", (1 - 0.25 * p.night).toFixed(3)); }
   // pages drawn on the walls take the room's light: dimmer and warmer at night
-  for (const s of Object.values(walls.screens)) { s.el.style.setProperty("--wall-light", (1 - 0.25 * p.night).toFixed(3)); s.el.style.setProperty("--wall-warm", (0.2 * p.night).toFixed(3)); }
+  for (const s of Object.values(walls.screens)) { s.el.style.setProperty("--wall-light", (1 - 0.25 * p.night - 0.45 * p.night * (1 - (room.lampLevel ? room.lampLevel() : 1))).toFixed(3)); s.el.style.setProperty("--wall-warm", (0.2 * p.night).toFixed(3)); }
 
   if (elapsed - lastEnv > (timelapse ? 0.5 : 20)) { updateEnvironment(); lastEnv = elapsed; }
   if (elapsed - lastReadout > 1) { updateReadout(now, altDeg); lastReadout = elapsed; }
@@ -365,13 +468,14 @@ function frame() {
     if (f.t >= 1) {
       cam.fly = null; cam.at = f.then;
       walls.setActive(cam.at);
+      if (boardPick) boardPick.hidden = cam.at !== "moodboard";
       if (!cam.at) { document.body.classList.remove("at-wall"); look.fov = camera.fov; }
     }
   } else if (cam.at) {
     // settled in front of a wall screen: hold still, with a very slight breathing sway
     const st = STATIONS[cam.at];
     camera.position.copy(st.eye);
-    camera.rotation.set(Math.sin(elapsed * 0.4) * 0.002, st.yaw + Math.sin(elapsed * 0.3) * 0.002, 0, "YXZ");
+    camera.rotation.set((st.pitch || 0) + Math.sin(elapsed * 0.4) * 0.002, st.yaw + Math.sin(elapsed * 0.3) * 0.002, 0, "YXZ");
   } else {
     const par = drag ? 0 : 1;
     const yaw = look.yaw - look.px * 0.035 * par, pitch = look.pitch - look.py * 0.02 * par;

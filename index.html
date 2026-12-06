@@ -55,7 +55,7 @@
         <button class="ask-btn" id="askBtn" type="button" title="Ask the local assistant">Ask</button>
       </form>
       <ol class="grid" id="grid" aria-label="Sites"></ol>
-      <nav class="holo-rooms" aria-label="Rooms"><a class="holo-link" href="fashion/index.html#archive" data-station="fashion" data-hash="#archive">References →</a><a class="holo-link" href="stocks/index.html" data-station="stocks">Markets →</a><a class="holo-link" href="forge/index.html" data-forge>Forge →</a></nav>
+      <nav class="holo-rooms" aria-label="Rooms"><a class="holo-link" href="fashion/index.html#archive" data-station="fashion" data-hash="#archive">References →</a><a class="holo-link" href="stocks/index.html" data-station="stocks">Markets →</a><a class="holo-link" href="fashion/board.html" data-station="moodboard">Moodboard →</a><a class="holo-link" href="forge/index.html" data-forge>Forge →</a></nav>
       <p class="edit-hint" id="editHint" hidden>Drag tiles to reorder · click to edit · <kbd>E</kbd> when done</p>
       </div>
       <!-- A full email replaces the clock and tiles while it is open (mail/reader.js) -->
@@ -92,6 +92,7 @@
   </main>
 
   <p class="look-hint" id="lookHint">Drag to look around</p>
+  <label class="board-pick" id="boardPick" hidden><span>Project</span><select aria-label="Moodboard project"></select></label>
   <button class="wall-back" id="wallBack" type="button" hidden title="Back to the window (Esc)"><span class="dot"></span>Window</button>
 
   <!-- VIEWER -->

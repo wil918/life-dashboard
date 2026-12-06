@@ -204,6 +204,10 @@ def tube(name, pts, radius, mat, res=24):
 X0, X1, H, R = -7.0, 7.0, 4.0, 0.55
 Z0, Z1 = -2.0, 9.3
 WIN = dict(left=-6.0, right=6.0, bottom=0.45, top=3.55)
+# the window wraps round the front-left corner and runs along the left wall to ZW,
+# stopping short of the arched floor lamp; its top there is where the ceiling curve starts
+ZW = 2.15
+WIN_SIDE_TOP = 3.45
 
 
 def profile(n=10):
@@ -222,9 +226,11 @@ def profile(n=10):
 prof = profile()
 me = bpy.data.meshes.new("Shell")
 bm = bmesh.new()
-front = [bm.verts.new(T(x, y, Z0 - 0.2)) for x, y in prof]
-back = [bm.verts.new(T(x, y, Z1)) for x, y in prof]
-for i in range(len(prof) - 1):
+# the straight part of the left wall is left out here and built round the window below
+sprof = prof[:-1]
+front = [bm.verts.new(T(x, y, Z0 - 0.2)) for x, y in sprof]
+back = [bm.verts.new(T(x, y, Z1)) for x, y in sprof]
+for i in range(len(sprof) - 1):
     bm.faces.new([front[i], front[i + 1], back[i + 1], back[i]])
 bm.normal_update()
 bm.to_mesh(me)
@@ -239,6 +245,10 @@ for poly in shell.data.polygons:
     if poly.center.z > H - R - 0.01:
         poly.material_index = 1
 
+# left wall: solid behind the window, and a low wall under it
+box("LeftWall", 0.25, H - R, Z1 - ZW, X0, (H - R) / 2, (ZW + Z1) / 2, M["wall"])
+box("LeftSillWall", 0.25, WIN["bottom"], ZW - (Z0 - 0.2), X0, WIN["bottom"] / 2, (ZW + Z0 - 0.2) / 2, M["wall"])
+
 # back wall
 polyface("BackWall", [T(x, y, Z1) for x, y in reversed(prof)], M["wall"], 0.25)
 
@@ -248,7 +258,6 @@ def wall_piece(name, x0, x1, y0, y1):
 
 
 wall_piece("SillWall", X0, X1, 0.0, WIN["bottom"])
-wall_piece("SideL", X0, WIN["left"], WIN["bottom"], WIN["top"])
 wall_piece("SideR", WIN["right"], X1, WIN["bottom"], WIN["top"])
 # above the window: follows the rounded profile
 head = [(x, y) for x, y in prof if y >= WIN["top"] - 1e-6]
@@ -260,7 +269,19 @@ for i, x in enumerate([-6, -2.62, 2.62, 6]):
     box(f"Mullion{i}", 0.16, WIN["top"] - WIN["bottom"], 0.34, x, (WIN["top"] + WIN["bottom"]) / 2, Z0, M["frame"], 0.02)
 box("HeadRail", 12.3, 0.14, 0.34, 0, WIN["top"], Z0, M["frame"], 0.02)
 box("SillRail", 12.3, 0.1, 0.34, 0, WIN["bottom"], Z0, M["frame"], 0.02)
-box("Ledge", 13.2, 0.08, 0.55, 0, WIN["bottom"] - 0.04, Z0 + 0.3, M["step"], 0.03)
+# the ledge stops at x = -6.3, where the ledge along the left window takes over
+box("Ledge", 12.9, 0.08, 0.55, 0.15, WIN["bottom"] - 0.04, Z0 + 0.3, M["step"], 0.03)
+# round the corner: rails continue to a corner post, then along the left wall to ZW
+box("HeadRailC", 0.85, 0.14, 0.34, X0 + 0.425, WIN["top"], Z0, M["frame"], 0.02)
+box("SillRailC", 0.85, 0.1, 0.34, X0 + 0.425, WIN["bottom"], Z0, M["frame"], 0.02)
+box("CornerPost", 0.2, WIN["top"] + 0.07 - (WIN["bottom"] - 0.05), 0.2, X0 + 0.07, (WIN["top"] + 0.07 + WIN["bottom"] - 0.05) / 2, Z0 + 0.0, M["frame"], 0.02)
+XLi = X0 + 0.125  # inside face of the left wall
+sl = ZW - Z0
+box("HeadRailS", 0.34, 0.16, sl, XLi, WIN_SIDE_TOP + 0.05, (Z0 + ZW) / 2, M["frame"], 0.02)
+box("SillRailS", 0.34, 0.1, sl, XLi, WIN["bottom"], (Z0 + ZW) / 2, M["frame"], 0.02)
+for i, z in enumerate([(Z0 + ZW) / 2, ZW]):
+    box(f"MullionS{i}", 0.34, WIN_SIDE_TOP - WIN["bottom"], 0.16, XLi, (WIN_SIDE_TOP + WIN["bottom"]) / 2, z, M["frame"], 0.02)
+box("LedgeS", 0.55, 0.08, ZW + 0.1 - (Z0 + 0.025), XLi + 0.3 - 0.025, WIN["bottom"] - 0.04, (ZW + 0.1 + Z0 + 0.025) / 2, M["step"], 0.03)
 
 # ---------------------------------------------------------------- floor with a sunken lounge
 PIT = dict(x0=-4.6, x1=4.6, z0=-1.3, z1=2.25, depth=0.42)
@@ -317,7 +338,7 @@ tbl.scale = (1.6, 0.6, 1)
 cylinder("TableStem", 0.12, 0.35, 0.34, 0, pf + 0.18, 0.45, M["chrome"], 32)
 
 # ---------------------------------------------------------------- left wall: tall doors, seams, console
-for z in (-1.4, 0.1, 1.6, 3.1, 4.6, 6.1, 7.6):
+for z in (3.1, 4.6, 6.1, 7.6):
     box(f"SeamL{z}", 0.02, H - R - 0.1, 0.035, X0 + 0.005, (H - R) / 2, z, M["seam"])
 for z in (6.5, 7.65):
     box(f"Door{z}", 0.06, 3.0, 1.12, X0 + 0.04, 1.5, z, M["wall"], 0.01)
@@ -589,6 +610,37 @@ for i in range(4):
                  M["ramsOrange"] if (i, j) == (0, 3) else M["braunGrille"], 12)
 on_back("PocketRadio", 0.16, 0.1, 0.045, SX + 0.35, 0.88, 0.1, M["ramsWhite"], 0.006)
 
+# ---------------------------------------------------------------- back wall, right: steel sheets leant on the wall
+# for the moodboard, in three sizes (the paper on them is drawn live by fashion/paper-board.js,
+# on whichever sheet the project fits). Mirrored in scene/walls.js (SHEETS).
+SHEETS = [dict(x=2.85, w=1.6, h=1.3), dict(x=4.4, w=1.0, h=1.9), dict(x=5.75, w=0.8, h=1.1)]
+SHEET_T, SHEET_LEAN = 0.008, math.radians(8)
+M["sheet"] = material("SteelSheet", "#86857f", 0.45)
+for k, sh in enumerate(SHEETS):
+    _sy = sh["h"] / 2 * math.cos(SHEET_LEAN)
+    _sz = ZB - sh["h"] / 2 * math.sin(SHEET_LEAN) - SHEET_T / 2 / math.cos(SHEET_LEAN) - 0.004
+    box(f"MoodSheet{k}", sh["w"], sh["h"], SHEET_T, sh["x"], _sy, _sz, M["sheet"], 0.002, rot=(SHEET_LEAN, 0, 0))
+
+# ---------------------------------------------------------------- right wall: a closed door towards the back
+DZ, DW, DH = 7.9, 1.0, 2.25
+M["door"] = material("DoorPanel", "#e4e1da", 0.45)
+on_wall("R", "DoorReveal", DW + 0.02, DH + 0.01, 0.004, DZ, (DH + 0.01) / 2, 0.0, M["black"])
+on_wall("R", "DoorLeaf", DW - 0.01, DH - 0.005, 0.035, DZ, (DH - 0.005) / 2 + 0.004, 0.0, M["door"], 0.003)
+for k, dz in enumerate((-(DW / 2 + 0.035), DW / 2 + 0.035)):
+    on_wall("R", f"DoorJamb{k}", 0.05, DH + 0.06, 0.022, DZ + dz, (DH + 0.06) / 2, 0.0, M["alu"], 0.003)
+on_wall("R", "DoorHead", DW + 0.12, 0.05, 0.022, DZ, DH + 0.035, 0.0, M["alu"], 0.003)
+on_wall("R", "DoorKick", DW - 0.05, 0.16, 0.004, DZ, 0.1, 0.035, M["brushed"])
+# long vertical bar handle on two stand-offs, on the side away from the hinges
+HZ = DZ - DW / 2 + 0.11
+on_wall("R", "DoorHandle", 0.022, 0.6, 0.022, HZ, 1.05, 0.085, M["alu"], 0.008)
+for k, dy in enumerate((-0.22, 0.22)):
+    on_wall("R", f"DoorStandoff{k}", 0.012, 0.012, 0.05, HZ, 1.05 + dy, 0.035, M["alu"])
+# light switch beside the door, on the handle side: a square Braun style plate. The rocker
+# is a live object in the web scene (scene/main.js) so it can be clicked and flip.
+SWZ, SWY = DZ - DW / 2 - 0.2, 1.1
+on_wall("R", "SwitchPlate", 0.086, 0.086, 0.008, SWZ, SWY, 0.0, M["ramsWhite"], 0.003)
+on_wall("R", "SwitchRocker", 0.05, 0.05, 0.008, SWZ, SWY, 0.008, M["ramsWhite"], 0.003)  # preview only: removed below
+
 # ---------------------------------------------------------------- ceiling light strips and downlights
 box("StripWin", 12.0, 0.03, 0.14, 0, H - 0.015, Z0 + 0.55, M["strip"])
 box("StripBack", 12.0, 0.03, 0.14, 0, H - 0.015, Z1 - 0.6, M["strip"])
@@ -631,6 +683,11 @@ if "--models" in args:
         "fashion": ((0.0, 1.65, 6.5), (0.0, 1.65, 9.2), 52),
         "stocks": ((-4.4, 1.6, 7.39), (-4.4, 1.6, 9.2), 52),
         "back-wide": ((1.5, 1.7, 3.2), (-1.8, 1.3, 9.2), 62),
+        "home": ((0.0, 1.7, 3.9), (0.0, 1.75, -2.0), 70),
+        "corner": ((-1.2, 1.7, 3.9), (-7.0, 1.6, -1.2), 70),
+        "door": ((1.8, 1.65, 5.6), (6.875, 1.2, 8.0), 62),
+        "sheet": ((4.3, 1.6, 5.6), (4.3, 0.8, 9.2), 62),
+        "switch": ((5.9, 1.35, 6.6), (6.875, 1.05, 7.3), 50),
     }
     only = args[args.index("--shots") + 1].split(",") if "--shots" in args else list(shots)
     cd = bpy.data.cameras.new("Cam")
@@ -650,6 +707,9 @@ if "--models" in args:
     sys.exit(0)
 
 # ---------------------------------------------------------------- finalize geometry
+for ob in [o for o in OBJECTS if o.name == "SwitchRocker"]:
+    OBJECTS.remove(ob)
+    bpy.data.objects.remove(ob)
 bpy.ops.object.select_all(action="DESELECT")
 for ob in OBJECTS:
     ob.select_set(True)

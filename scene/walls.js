@@ -30,11 +30,42 @@ export const STATIONS = {
     screen: new THREE.Vector3(-4.4, 1.55, 9.123), rotY: Math.PI, pxW: 1120, pxH: 710, metresW: 1.64,
     eye: new THREE.Vector3(-4.4, 1.6, 7.37), yaw: Math.PI,
   },
+  // the moodboard is real paper on a steel sheet (fashion/paper-board.js), not a page
+  moodboard: { label: "Moodboard", eye: new THREE.Vector3(4.4, 1.25, 6.75), yaw: Math.PI, pitch: -0.08 },
 };
+
+// Steel sheets leant on the back wall for the moodboard, in three sizes (tools/build_room.py
+// SHEETS, same numbers): each project goes on the sheet its canvas fits best. 8 mm thick,
+// tilted 8 degrees with the top against the wall. sheetPose() is a sheet's front face:
+// origin at the face's centre, +x to the viewer's right, +y up the sheet, +z out.
+const SHEET_T = 0.008, SHEET_LEAN = THREE.MathUtils.degToRad(8), BACK_Z = 9.175;
+export const SHEETS = [
+  { id: "wide", x: 2.85, w: 1.6, h: 1.3 },
+  { id: "tall", x: 4.4, w: 1.0, h: 1.9 },
+  { id: "small", x: 5.75, w: 0.8, h: 1.1 },
+];
+export function sheetPose({ x, h }) {
+  const t = SHEET_T, lean = SHEET_LEAN, wallZ = BACK_Z;
+  const cy = (h / 2) * Math.cos(lean), cz = wallZ - (h / 2) * Math.sin(lean) - t / 2 / Math.cos(lean) - 0.004;
+  const ax = new THREE.Vector3(-1, 0, 0), ay = new THREE.Vector3(0, Math.cos(lean), Math.sin(lean)), az = new THREE.Vector3(0, Math.sin(lean), -Math.cos(lean));
+  const m = new THREE.Matrix4().makeBasis(ax, ay, az);
+  m.setPosition(new THREE.Vector3(x, cy, cz).addScaledVector(az, t / 2));
+  return m;
+}
+// where to stand to see a sheet whole
+export function sheetView({ x, w, h }) {
+  const d = Math.max(h * 1.25, w * 0.95) + 0.5, cy = (h / 2) * Math.cos(SHEET_LEAN);
+  const eye = new THREE.Vector3(x, Math.min(1.6, cy + 0.3), BACK_Z - d);
+  return { eye, pitch: Math.atan2(cy - eye.y, d) };
+}
+
+// The light switch beside the door on the right wall (build_room.py SWZ, SWY).
+export const SWITCH = { x: 6.875, y: 1.1, z: 7.2 };
 
 export function createWallScreens(cssScene, S) {
   const screens = {};
   for (const [id, st] of Object.entries(STATIONS)) {
+    if (!st.url) continue;
     const el = document.createElement("div");
     el.className = "wall-screen wall-" + id;
     el.dataset.station = id;
@@ -53,6 +84,7 @@ export function createWallScreens(cssScene, S) {
   }
   function load(id, hash = "") {
     const s = screens[id];
+    if (!s) return;
     if (!s.frame) {
       s.frame = document.createElement("iframe");
       s.frame.title = STATIONS[id].label;
