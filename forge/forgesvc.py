@@ -29,11 +29,13 @@ TRAITS = {
     "sweeping": ("cleave damage", 5, 15),
 }
 
-PARTS = {"blade", "barrel", "point", "weight", "flywheel", "capacitor", "prism", "coil",
-         "standard", "long", "damped", "servo"}
+HEADS = {"blade", "barrel", "point", "weight"}
+# Must match PARTS in forge/core.js.
+PARTS = {"standard", "long", "damped", "servo", "flywheel", "ballast", "capacitor", "ratchet",
+         "lens", "prism", "coil", "magnet"}
 
 SYSTEM = """You name weapons in a small idle game. The weapons are built from plain,
-precise industrial modules: grips, cores and heads in warm grey, off-white and one
+precise industrial modules: grips, cores, heads and other parts in warm grey, off-white and one
 orange mark, like 1960s German audio equipment. Names are short (1 to 3 words),
 can read like a product designation or a quiet proper noun, and never use the words
 "blade of", "doom", "shadow" or "destiny". Reply with JSON only:
@@ -50,15 +52,15 @@ def _clean(s, n):
 
 
 def name_weapon(spec, cfg=None, opener=urllib.request.urlopen):
-    """spec: {"head","core","grip","levels":{...},"wave":int,"stats":{...}} -> dict."""
+    """spec: {"head": id, "modules": [ids], "wave": int, "stats": {...}} -> (status, dict)."""
     cfg = cfg or assistsvc.settings()
-    parts = [p for p in (spec.get("head"), spec.get("core"), spec.get("grip")) if p in PARTS]
-    if len(parts) != 3:
+    mods = spec.get("modules") or []
+    if spec.get("head") not in HEADS or not isinstance(mods, list) or len(mods) > 12 or any(m not in PARTS for m in mods):
         return 400, {"error": "unknown parts"}
     ranges = ", ".join(f"{k} {lo}-{hi}" for k, (_, lo, hi) in TRAITS.items())
     stats = spec.get("stats") or {}
     brief = {
-        "head": parts[0], "core": parts[1], "grip": parts[2],
+        "head": spec["head"], "modules": mods,
         "damage": round(float(stats.get("dmg", 0)), 1), "attacks_per_second": round(float(stats.get("rate", 0)), 2),
         "crit_chance": round(float(stats.get("crit", 0)), 2), "best_wave": int(spec.get("wave") or 1),
     }

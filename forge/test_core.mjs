@@ -2,29 +2,44 @@
 import assert from "node:assert/strict";
 import * as C from "./core.js";
 
+// building
 const s = C.newState();
-assert.ok(isFinite(C.clearTime(s, 1)), "a new weapon clears wave 1");
-assert.equal(C.clearTime(s, 5), Infinity, "a new weapon stalls at the first warden");
-// every head is the best choice for some wave mix at mid levels
-s.lvl = { head: 15, core: 8, grip: 9 };
-const wins = new Set();
-for (let n = 15; n <= 30; n++) {
-  let best = null;
-  for (const h of Object.keys(C.MODULES.head)) { s.fit.head = h; const t = C.clearTime(s, n); if (!best || t < best[1]) best = [h, t]; }
-  wins.add(best[0]);
-}
-assert.ok(wins.size >= 3, "at least three heads win some wave: " + [...wins]);
+assert.equal(C.slotsOf(s), 3); assert.equal(s.points, 10);
+assert.equal(C.canAdd(s, "flywheel"), null);
+C.add(s, "flywheel"); C.add(s, "magnet");
+assert.equal(C.canAdd(s, "lens"), "Leave a slot for a head", "the last slot is kept for a head");
+assert.ok(C.add(s, "blade"));
+assert.equal(C.canAdd(s, "point"), "No free slot");
+assert.equal(s.points, 10 - C.partCost("flywheel") - C.partCost("magnet") - C.partCost("blade"));
+assert.ok(C.remove(s, 1)); assert.equal(s.build.length, 2);
+assert.equal(C.canAdd(s, "barrel"), "One head per weapon");
+// prices follow stats: stronger versions of a stat cost more
+assert.ok(C.partCost("prism") > C.partCost("lens"));
+for (const id of Object.keys(C.PARTS)) assert.ok(C.partCost(id) >= 1 && C.partCost(id) <= 6, id);
+// fighting
+s.phase = "fight";
+assert.ok(isFinite(C.clearTime(s, 1)), "a starting weapon clears wave 1");
+assert.equal(C.clearTime(s, 10), Infinity, "and stalls by the second warden");
+assert.equal(C.remove(s, 0), false, "the build locks once you fight");
+// upgrades
+s.scrap = 1e9;
+const before = C.stats(s).dmg;
+assert.ok(C.upgrade(s, 0)); assert.ok(C.stats(s).dmg > before);
+// enhancing: odds add up, low grades never go down, cracks only from +10
+for (let g = 0; g <= C.GRADE_MAX; g++) { const o = C.odds(g); const t = o.fine + o.great + o.hold + o.slip + o.crack; assert.ok(Math.abs(t - 1) < 1e-9, "odds sum at +" + g); }
+assert.equal(C.odds(2).slip, 0); assert.equal(C.odds(9).crack, 0); assert.ok(C.odds(12).crack > 0);
+s.grade = 12; s.peak = 12; const r = C.enhance(s, () => 0.99999); assert.equal(r.out, "crack"); assert.equal(s.grade, 6); assert.equal(s.peak, 12);
+s.grade = 0; assert.equal(C.enhance(s, () => 0).out, "fine"); assert.equal(s.grade, 1);
 // offline progress is capped and pays
-const o = C.newState(); o.lvl.head = 3;
-const r = C.offline(o, 1e9);
-assert.equal(r.secs, 8 * 3600);
-assert.ok(r.scrap > 0 && o.scrap === r.scrap);
-assert.equal(C.offline(o, 10), null);
-// retire keeps unlocks and the rack, resets the rest
-const p = C.newState(); p.best = 40; p.scrap = 1e6; p.owned.push("barrel"); p.lvl.head = 30;
-const gain = C.retire(p);
-assert.ok(gain > 0 && p.marks === gain && p.scrap === 0 && p.lvl.head === 0 && p.owned.includes("barrel") && p.rack.length === 1);
+s.wave = 1;
+const o = C.offline(s, 1e9);
+assert.equal(o.secs, 8 * 3600); assert.ok(o.scrap > 0);
+assert.equal(C.offline(s, 10), null);
+// retire and perks
+s.best = 40; const gain = C.retire(s);
+assert.ok(gain > 0 && s.marks === gain && s.phase === "build" && s.build.length === 0 && s.grade === 0 && s.rack.length === 1);
+s.marks = 100; assert.ok(C.buyPerk(s, "slots")); assert.equal(C.slotsOf(s), 4);
+assert.ok(C.buyPerk(s, "points")); assert.equal(s.points, 13, "a points perk bought at the workbench counts now");
 assert.equal(C.marksFor(C.RETIRE_WAVE - 1), 0);
-// fallback names always carry a valid trait
-for (let i = 0; i < 50; i++) { const n = C.fallbackName(p); const T = C.TRAITS[n.trait]; assert.ok(T && n.value >= T.lo && n.value <= T.hi && n.name); }
-console.log("core ok, winning heads:", [...wins].join(", "));
+for (let i = 0; i < 50; i++) { s.build = [{ id: "point", lvl: 0 }]; const n = C.fallbackName(s); const T = C.TRAITS[n.trait]; assert.ok(T && n.value >= T.lo && n.value <= T.hi && n.name); }
+console.log("core ok");

@@ -58,31 +58,59 @@ h1, h2, h3, p { margin: 0; }
 
 /* ---------- workbench ---------- */
 .bench { overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding-right: 2px; }
-.slot { background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 12px 14px; }
-.slot-head { display: flex; align-items: center; gap: 10px; }
-.slot-head h3 { font-size: 10px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); width: 40px; }
-.slot-head .cur { font-size: 15px; }
-.slot-head .lvl { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
-.slot-head .btn { margin-left: auto; min-width: 104px; font-variant-numeric: tabular-nums; }
-.slot .note { font-size: 12px; color: var(--muted); margin: 6px 0 10px 50px; }
-.mods { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; background: var(--groove); padding: 3px; border-radius: 3px; margin-left: 50px; }
-.mods button { border: 0; background: none; padding: 6px 2px 5px; border-radius: 2px; cursor: pointer; font-size: 11px; color: #6f6c65; line-height: 1.2; }
-.mods button small { display: block; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.mods button.on { background: var(--panel-hi); color: var(--fg); box-shadow: 0 1px 0 rgba(0,0,0,.12); }
-.mods button.locked { color: #a29f97; }
-.mods button.locked.can small { color: var(--accent); }
-.mods button:disabled { cursor: default; }
-.mods button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#bench, #meta { display: flex; flex-direction: column; gap: 14px; flex: none; }
+.bench > *, #bench > *, #meta > * { flex: none; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 12px 14px; }
+.panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.panel h3, .panel h4 { font-size: 10px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin: 0; }
+.panel h4 { margin: 14px 0 6px; }
+.panel > h4:first-child { margin-top: 0; }
+.item .btn:not(:disabled), .mod-top .btn:not(:disabled) { color: var(--accent); border-color: #e7b9a3; }
+.count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.count b { color: var(--fg); font-weight: 500; }
+.panel .hint { margin: 6px 0 0; line-height: 1.45; }
+.panel .hint b { color: var(--fg); font-weight: 500; }
+.bad { color: var(--accent); }
+.row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.row .hint { margin: 0; }
+.wide { width: 100%; margin-top: 12px; padding: 9px 14px; }
+
+/* shop and fitted lists */
+.shop, .fitted, .mods-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 2px; overflow: hidden; }
+.item, .fit, .mod { background: var(--panel-hi); padding: 8px 10px; }
+.item, .fit { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.item b, .fit b, .mod b { font-weight: 500; font-size: 13px; }
+.item small, .fit small, .mod small { display: block; font-size: 11px; color: var(--muted); margin-top: 1px; }
+.item.off b { color: #8f8c84; }
+.item .btn { min-width: 58px; font-variant-numeric: tabular-nums; flex: none; }
+.lvl { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.fitted { margin-top: 10px; }
+.x { border: 0; background: none; font-size: 18px; line-height: 1; color: var(--muted); cursor: pointer; padding: 2px 6px; }
+.x:hover { color: var(--accent); }
+.mod-top { display: flex; align-items: center; gap: 8px; }
+.mod-top .btn { margin-left: auto; min-width: 112px; font-variant-numeric: tabular-nums; }
+.mod small { margin-left: 26px; }
+.key { width: 18px; height: 18px; border-radius: 2px; background: var(--groove); color: #6f6c65; font-size: 10px; display: grid; place-items: center; flex: none; }
+.addmore { margin-top: 10px; }
+.addmore summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+.addmore summary:hover { color: var(--fg); }
+
+/* enhance */
+.grade-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.grade { font-size: 34px; font-weight: 300; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1; }
+.grade small { display: block; font-size: 11px; letter-spacing: 0; color: var(--muted); margin-top: 4px; font-weight: 400; }
+.grade-row .btn { min-width: 132px; padding: 9px 14px; font-variant-numeric: tabular-nums; }
+.odds { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; background: var(--groove); padding: 3px; border-radius: 3px; margin-top: 12px; }
+.odds span { text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; padding: 3px 0; }
+.odds small { display: block; font-size: 9px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.odds .bad { color: var(--accent); }
 
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin: 0; background: var(--line); border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }
 .stats div { background: var(--panel); padding: 8px 12px; }
 .stats dt { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
 .stats dd { margin: 0; font-size: 15px; font-variant-numeric: tabular-nums; }
 
-.retire { background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 12px 14px; }
-.retire .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-.retire h3 { font-size: 10px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
-.rack { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; }
+.rack { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .rack:empty { display: none; }
 .rack li { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; padding: 5px 8px; background: var(--panel-hi); border-left: 2px solid var(--dark); }
 .rack li span { color: var(--muted); font-variant-numeric: tabular-nums; }

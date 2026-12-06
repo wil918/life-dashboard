@@ -1,28 +1,71 @@
 // Forge: game rules with no DOM, so they can be tested and simulated in Node.
-// A weapon is three slots (head, core, grip). Each slot has one level that you
-// upgrade with scrap; the module fitted in a slot decides what that level does.
-// Swapping modules is free once a module is unlocked, so you rebuild for the waves ahead.
+//
+// A run starts at the workbench: spend build points on modules from the shop
+// (one head plus anything else), up to the number of slots you have. Then fight
+// waves; scrap from kills upgrades each module, or is risked on enhancing the
+// whole weapon to a higher grade (+N). When the weapon stalls
+// for good, retire it to the rack for marks, and spend marks on more slots, more
+// build points and a permanent edge.
 
-export const MODULES = {
-  head: {
-    blade:  { label: "Blade",  kind: "Sword",  unlock: 0,    dmg: 5,   rate: 1.5,  crit: .05, critX: 2,   pierce: 0,   cleave: [1, .5], note: "Balanced. Cuts the next foe in line." },
-    barrel: { label: "Barrel", kind: "Gun",    unlock: 120,  dmg: 2,   rate: 5,    crit: .03, critX: 1.8, pierce: 0,   cleave: [0, 0],  note: "Fast, light shots. Weak against armour." },
-    point:  { label: "Point",  kind: "Spear",  unlock: 900,  dmg: 6,   rate: 1.4,  crit: .18, critX: 2.5, pierce: .6,  cleave: [0, 0],  note: "Finds the gaps. Ignores most armour. Best on shells and wardens." },
-    weight: { label: "Weight", kind: "Hammer", unlock: 6000, dmg: 15,  rate: .5,   crit: .03, critX: 2,   pierce: .3,  cleave: [2, .45], note: "Slow. Each blow shakes the two behind." },
-  },
-  core: {
-    flywheel:  { label: "Flywheel",  unlock: 0,    note: "+12% damage per level" },
-    capacitor: { label: "Capacitor", unlock: 300,  note: "+6% attack rate per level" },
-    prism:     { label: "Prism",     unlock: 2500, note: "+1% crit chance and +0.06× crit per level" },
-    coil:      { label: "Coil",      unlock: 15000, note: "+4% cleave per level, one more target at 10 and 25" },
-  },
-  grip: {
-    standard: { label: "Standard", unlock: 0,    note: "+6% damage, +2% rate per level" },
-    long:     { label: "Long",     unlock: 500,  note: "+2.5% armour pierce per level" },
-    servo:    { label: "Servo",    unlock: 1800, note: "Taps strike harder: +0.15 strikes per level" },
-    damped:   { label: "Damped",   unlock: 9000, note: "+0.12× crit damage per level" },
-  },
+// ---------- the module shop ----------
+// Stats a module can add. Percentages are fractions (0.25 = +25%).
+//   dmgP rateP: % damage / attack rate · crit: crit chance · critX: crit multiplier
+//   pierce: share of armour ignored · targets + cleave: extra foes hit, at that share of damage
+//   scrapP: % scrap · taps: extra strikes per tap
+// Heads also carry the base damage and rate, and decide what kind of weapon it is.
+export const HEADS = {
+  blade:  { label: "Blade",  kind: "Sword",  dmg: 5,   rate: 1.5, crit: .05, critX: 2,   pierce: 0,   targets: 1, cleave: .5,  note: "Balanced. Cuts the next foe in line." },
+  barrel: { label: "Barrel", kind: "Gun",    dmg: 2,   rate: 5,   crit: .03, critX: 1.8, pierce: 0,   targets: 0, cleave: 0,   note: "Fast, light shots. Weak against armour." },
+  point:  { label: "Point",  kind: "Spear",  dmg: 6,   rate: 1.4, crit: .18, critX: 2.5, pierce: .6,  targets: 0, cleave: 0,   note: "Finds the gaps. Best on shells and wardens." },
+  weight: { label: "Weight", kind: "Hammer", dmg: 15,  rate: .5,  crit: .03, critX: 2,   pierce: .3,  targets: 2, cleave: .45, note: "Slow. Each blow shakes the two behind." },
 };
+export const HEAD_COST = { blade: 3, barrel: 3, point: 4, weight: 5 };
+
+export const PARTS = {
+  standard:  { label: "Standard grip", look: "grip",  dmgP: .10, rateP: .05 },
+  long:      { label: "Long grip",     look: "grip",  pierce: .30 },
+  damped:    { label: "Damped grip",   look: "grip",  critX: .8 },
+  servo:     { label: "Servo grip",    look: "grip",  taps: 1 },
+  flywheel:  { label: "Flywheel",      look: "core",  dmgP: .25 },
+  ballast:   { label: "Ballast",       look: "core",  dmgP: .45, rateP: -.15 },
+  capacitor: { label: "Capacitor",     look: "core",  rateP: .20 },
+  ratchet:   { label: "Ratchet",       look: "core",  rateP: .40, dmgP: -.15 },
+  lens:      { label: "Lens",          look: "core",  crit: .05 },
+  prism:     { label: "Prism",         look: "core",  crit: .10, critX: .4 },
+  coil:      { label: "Coil",          look: "core",  targets: 1, cleave: .3 },
+  magnet:    { label: "Magnet",        look: "core",  scrapP: .30 },
+};
+
+// What a stat is worth in build points. A module's price is the sum of its stats.
+const WORTH = { dmgP: 10, rateP: 12, crit: 25, critX: 3, pierce: 8, targets: 2, cleave: 4, scrapP: 6, taps: 2 };
+export function partCost(id) {
+  if (HEADS[id]) return HEAD_COST[id];
+  let v = 0;
+  for (const [k, x] of Object.entries(PARTS[id])) if (WORTH[k]) v += x * WORTH[k];
+  return Math.max(1, Math.ceil(v - 1e-9));
+}
+
+// How each stat grows per module level (as a share of its starting value).
+const GROW = { dmgP: .4, rateP: .25, crit: .1, critX: .25, pierce: .08, cleave: .1, scrapP: .3, taps: .3 };
+export function partAt(id, L) {
+  const p = PARTS[id], out = {};
+  for (const [k, x] of Object.entries(p)) {
+    if (k === "label" || k === "look") continue;
+    out[k] = k === "targets" ? x + (L >= 10) + (L >= 25) : x > 0 ? x * (1 + (GROW[k] || 0) * L) : x;
+  }
+  return out;
+}
+
+const STAT_NAMES = { dmgP: "damage", rateP: "rate", crit: "crit chance", critX: "crit ×", pierce: "pierce", targets: "extra targets", cleave: "cleave", scrapP: "scrap", taps: "strikes per tap" };
+export function describe(id, L = 0) {
+  if (HEADS[id]) return HEADS[id].note;
+  return Object.entries(partAt(id, L)).map(([k, x]) => {
+    const sign = x < 0 ? "−" : "+";
+    if (k === "targets") return `${sign}${Math.abs(x)} ${STAT_NAMES[k]}`;
+    if (k === "critX" || k === "taps") return `${sign}${Math.abs(x).toFixed(1)} ${STAT_NAMES[k]}`;
+    return `${sign}${Math.round(Math.abs(x) * 100)}% ${STAT_NAMES[k]}`;
+  }).join(", ");
+}
 
 // Temper traits: the local model picks one when it names a weapon (values clamped server-side too).
 export const TRAITS = {
@@ -34,54 +77,114 @@ export const TRAITS = {
   sweeping: { label: "Sweeping", stat: "cleave damage", lo: 5, hi: 15 },
 };
 
-export const SLOT_COST = { head: [10, 1.16], core: [30, 1.175], grip: [22, 1.175] };
+// ---------- prestige shop (paid in marks) ----------
+export const PERKS = {
+  slots:  { label: "Extra slot",    note: "One more module slot on every new weapon.", max: 5, cost: (n) => [5, 15, 35, 70, 120][n] },
+  points: { label: "Build points",  note: "+3 build points to spend at the workbench.", max: 20, cost: (n) => Math.ceil(2 * Math.pow(1.5, n)) },
+  edge:   { label: "Whetstone",     note: "+10% damage and scrap, for good.",           max: 99, cost: (n) => 1 + n },
+};
+export const slotsOf = (s) => 3 + s.perks.slots;
+export const startPoints = (s) => 10 + 3 * s.perks.points;
+
 export const RETIRE_WAVE = 25;
 
+export function newRun(s) {
+  Object.assign(s, {
+    scrap: 0, wave: 1, best: 1, push: true, phase: "build",
+    build: [], points: startPoints(s), grade: 0, peak: 0, name: null,
+  });
+  return s;
+}
 export function newState() {
-  return {
-    v: 1, scrap: 0, wave: 1, best: 1, push: true,
-    fit: { head: "blade", core: "flywheel", grip: "standard" },
-    lvl: { head: 0, core: 0, grip: 0 },
-    owned: ["blade", "flywheel", "standard"],
-    name: null, // { name, epithet, lore, trait, value, source }
-    marks: 0, rack: [], kills: 0, seen: Date.now(),
-  };
+  const s = { v: 3, marks: 0, perks: { slots: 0, points: 0, edge: 0 }, rack: [], kills: 0, seen: Date.now() };
+  return newRun(s);
 }
 
-export const cost = (slot, L) => Math.ceil(SLOT_COST[slot][0] * Math.pow(SLOT_COST[slot][1], L));
+// ---------- building ----------
+export const headOf = (s) => s.build.find((m) => HEADS[m.id]);
+export function canAdd(s, id) {
+  if (s.build.length >= slotsOf(s)) return "No free slot";
+  if (partCost(id) > s.points) return "Not enough points";
+  if (HEADS[id] && headOf(s)) return "One head per weapon";
+  if (!HEADS[id] && !headOf(s) && s.build.length >= slotsOf(s) - 1) return "Leave a slot for a head";
+  return null;
+}
+export function add(s, id) {
+  if (canAdd(s, id)) return false;
+  s.points -= partCost(id);
+  s.build.push({ id, lvl: 0 });
+  return true;
+}
+// Only at the workbench, before the first fight of a run: a refund in full.
+export function remove(s, index) {
+  if (s.phase !== "build") return false;
+  const [m] = s.build.splice(index, 1);
+  if (m) s.points += partCost(m.id);
+  return !!m;
+}
+export const ready = (s) => !!headOf(s);
 
+export const upCost = (m) => Math.ceil((HEADS[m.id] ? 10 : 6 + 4 * partCost(m.id)) * Math.pow(HEADS[m.id] ? 1.16 : 1.18, m.lvl));
+export function upgrade(s, index) {
+  const m = s.build[index];
+  if (!m || s.scrap < upCost(m)) return false;
+  s.scrap -= upCost(m); m.lvl++;
+  return true;
+}
+
+// Enhancing: the whole weapon has a grade (+N). Each attempt costs scrap and draws one
+// outcome; the odds get worse as the grade climbs, and from +10 the weapon can crack.
+export const GRADE_MAX = 30;
+export const enhanceCost = (g) => Math.ceil(40 * Math.pow(1.38, g));
+export const gradeMult = (g) => Math.pow(1.13, g);
+export function odds(g) {
+  const fine = Math.max(0.3, 0.9 - 0.035 * g);           // +1
+  const great = g < GRADE_MAX - 1 ? Math.max(0.02, 0.08 - 0.003 * g) : 0; // +2
+  const slip = g < 3 ? 0 : Math.min(0.3, 0.025 * (g - 2)); // -1
+  const crack = g < 10 ? 0 : Math.min(0.08, 0.008 * (g - 9)); // drops to half
+  const hold = Math.max(0, 1 - fine - great - slip - crack);
+  return { fine, great, hold, slip, crack };
+}
+export function enhance(s, rand = Math.random) {
+  const g = s.grade;
+  if (g >= GRADE_MAX || s.scrap < enhanceCost(g)) return null;
+  s.scrap -= enhanceCost(g);
+  const o = odds(g), r = rand();
+  let out;
+  if (r < o.fine) out = "fine";
+  else if (r < o.fine + o.great) out = "great";
+  else if (r < o.fine + o.great + o.hold) out = "hold";
+  else if (r < o.fine + o.great + o.hold + o.slip) out = "slip";
+  else out = "crack";
+  s.grade = { fine: g + 1, great: Math.min(GRADE_MAX, g + 2), hold: g, slip: g - 1, crack: Math.floor(g / 2) }[out];
+  s.peak = Math.max(s.peak, s.grade);
+  return { out, from: g, to: s.grade };
+}
+
+// ---------- stats ----------
 export function stats(s) {
-  const h = MODULES.head[s.fit.head], L = s.lvl, t = s.name ? s.name : null;
-  const tv = (id) => (t && t.trait === id ? t.value / 100 : 0);
-  let dmg = h.dmg * (1 + 0.35 * L.head) * Math.pow(1.07, L.head);
-  let rate = h.rate, crit = h.crit, critX = h.critX, pierce = h.pierce;
-  let targets = h.cleave[0], cleave = h.cleave[1], taps = 0.5;
-  switch (s.fit.core) {
-    case "flywheel": dmg *= 1 + 0.12 * L.core; break;
-    case "capacitor": rate *= 1 + 0.06 * L.core; break;
-    case "prism": crit += 0.01 * L.core; critX += 0.06 * L.core; break;
-    case "coil": cleave += 0.04 * L.core; targets += (L.core >= 10) + (L.core >= 25); if (!h.cleave[0]) cleave = Math.max(cleave, .25 + .04 * L.core); break;
-  }
-  switch (s.fit.grip) {
-    case "standard": dmg *= 1 + 0.06 * L.grip; rate *= 1 + 0.02 * L.grip; break;
-    case "long": pierce += 0.025 * L.grip; break;
-    case "servo": taps += 0.15 * L.grip; break;
-    case "damped": critX += 0.12 * L.grip; break;
-  }
-  dmg *= (1 + 0.1 * s.marks) * (1 + tv("heavy"));
+  const hm = headOf(s), h = HEADS[hm ? hm.id : "blade"], L = hm ? hm.lvl : 0;
+  const t = s.name, tv = (id) => (t && t.trait === id ? t.value / 100 : 0);
+  const sum = { dmgP: 0, rateP: 0, crit: 0, critX: 0, pierce: 0, targets: 0, cleave: 0, scrapP: 0, taps: 0 };
+  for (const m of s.build) if (PARTS[m.id]) for (const [k, x] of Object.entries(partAt(m.id, m.lvl))) sum[k] += x;
+  let dmg = h.dmg * (1 + 0.35 * L) * Math.pow(1.07, L) * Math.max(0.2, 1 + sum.dmgP);
+  let rate = h.rate * Math.max(0.2, 1 + sum.rateP);
+  dmg *= gradeMult(s.grade) * (1 + 0.1 * s.perks.edge) * (1 + tv("heavy"));
   rate *= 1 + tv("quick");
-  crit = Math.min(0.6, crit + tv("keen"));
-  pierce = Math.min(0.9, pierce + tv("biting"));
-  cleave = Math.min(1, cleave + (targets ? tv("sweeping") : 0));
-  const scrapX = (1 + 0.1 * s.marks) * (1 + tv("greedy"));
-  return { dmg, rate, crit, critX, pierce, targets, cleave, taps, scrapX };
+  const crit = Math.min(0.75, h.crit + sum.crit + tv("keen"));
+  const critX = h.critX + sum.critX;
+  const pierce = Math.min(0.9, h.pierce + sum.pierce + tv("biting"));
+  const targets = h.targets + sum.targets;
+  const cleave = targets ? Math.min(1, (h.targets ? h.cleave : 0) + sum.cleave + tv("sweeping")) : 0;
+  const scrapX = (1 + sum.scrapP) * (1 + 0.1 * s.perks.edge) * (1 + tv("greedy"));
+  return { dmg, rate, crit, critX, pierce, targets, cleave, taps: 0.5 + sum.taps, scrapX };
 }
 
 // ---------- monsters ----------
 export const FOES = {
-  crawler: { label: "Crawler", hp: 1,   armour: .1, scrap: 1,   r: 17 },
+  crawler: { label: "Crawler", hp: 1,   armour: .1,  scrap: 1,   r: 17 },
   shell:   { label: "Shell",   hp: 1.7, armour: 1.2, scrap: 1.6, r: 21 },
-  mite:    { label: "Mite",    hp: .38, armour: 0,  scrap: .45, r: 10 },
+  mite:    { label: "Mite",    hp: .38, armour: 0,   scrap: .45, r: 10 },
   warden:  { label: "Warden",  hp: 14,  armour: 1.4, scrap: 12,  r: 40 },
 };
 export const hpAt = (n) => 8 * Math.pow(1.19, n - 1);
@@ -166,15 +269,14 @@ export function clearTime(s, n, st = stats(s)) {
 // Offline progress: farm the current wave for `secs` at 60% efficiency.
 export function offline(s, secs) {
   secs = Math.min(secs, 8 * 3600);
-  if (secs < 30) return null;
+  if (secs < 30 || s.phase !== "fight") return null;
   const st = stats(s), n = s.wave, ct = clearTime(s, n, st);
   if (!(ct < timeFor(n))) return { secs, waves: 0, scrap: 0 };
   const waves = Math.floor((secs * 0.6) / (ct + 1.5));
-  const perWave = spawn(n).reduce((a, f) => a + f.scrap, 0) * st.scrapX;
-  const scrap = Math.floor(waves * perWave);
-  s.scrap += scrap;
+  const total = waves * spawn(n).reduce((a, f) => a + f.scrap, 0) * st.scrapX;
+  s.scrap += total;
   s.kills += waves * spawn(n).length;
-  return { secs, waves, scrap };
+  return { secs, waves, scrap: Math.floor(total) };
 }
 
 export const marksFor = (best) => (best < RETIRE_WAVE ? 0 : Math.floor(Math.pow(best - RETIRE_WAVE + 6, 1.3) / 6) + 1);
@@ -182,11 +284,22 @@ export const marksFor = (best) => (best < RETIRE_WAVE ? 0 : Math.floor(Math.pow(
 export function retire(s) {
   const gain = marksFor(s.best);
   if (!gain) return 0;
-  s.rack.unshift({ name: s.name?.name || "Unnamed", kind: MODULES.head[s.fit.head].kind, fit: { ...s.fit }, best: s.best, at: Date.now() });
+  const h = headOf(s);
+  s.rack.unshift({ name: s.name?.name || "Unnamed", kind: h ? HEADS[h.id].kind : "", parts: s.build.map((m) => m.id), grade: s.peak, best: s.best, at: Date.now() });
   s.rack = s.rack.slice(0, 24);
-  const keep = { marks: s.marks + gain, rack: s.rack, owned: s.owned, kills: s.kills };
-  Object.assign(s, newState(), keep, { owned: keep.owned });
+  s.marks += gain;
+  newRun(s);
   return gain;
+}
+
+export function buyPerk(s, id) {
+  const P = PERKS[id], n = s.perks[id];
+  if (n >= P.max || s.marks < P.cost(n)) return false;
+  s.marks -= P.cost(n); s.perks[id]++;
+  if (s.phase === "build") { // a perk bought at the workbench counts for this weapon too
+    if (id === "points") s.points += 3;
+  }
+  return true;
 }
 
 // Fallback name generator for when the local model is off.
@@ -195,9 +308,8 @@ const B = ["Quiet", "Grey", "Even", "Plain", "Exact", "Still", "Level", "True", 
 const C = { Sword: ["Edge", "Rule", "Line", "Margin"], Gun: ["Signal", "Pulse", "Cadence", "Tick"], Spear: ["Needle", "Index", "Pointer", "Vector"], Hammer: ["Mass", "Ballast", "Weight", "Anvil"] };
 const E = ["a quiet tool", "the even hand", "made to be used", "no wasted motion", "measured twice", "plain and exact", "the patient instrument", "built to outlast"];
 export function fallbackName(s, rand = Math.random) {
-  const kind = MODULES.head[s.fit.head].kind, pick = (a) => a[Math.floor(rand() * a.length)];
-  const style = rand();
-  const name = style < .5 ? `${pick(B)} ${pick(C[kind])}` : `${pick(A)} ${String.fromCharCode(65 + Math.floor(rand() * 26))}${Math.floor(rand() * 90 + 10)}`;
+  const h = headOf(s), kind = HEADS[h ? h.id : "blade"].kind, pick = (a) => a[Math.floor(rand() * a.length)];
+  const name = rand() < .5 ? `${pick(B)} ${pick(C[kind])}` : `${pick(A)} ${String.fromCharCode(65 + Math.floor(rand() * 26))}${Math.floor(rand() * 90 + 10)}`;
   const ids = Object.keys(TRAITS), trait = pick(ids), T = TRAITS[trait];
   return { name, epithet: pick(E), lore: "", trait, value: T.lo + Math.floor(rand() * (T.hi - T.lo + 1)), source: "local" };
 }

@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import forgesvc  # noqa: E402
 
 CFG = {"model": "m", "ollama_url": "http://x"}
-SPEC = {"head": "blade", "core": "flywheel", "grip": "standard", "wave": 12, "stats": {"dmg": 50, "rate": 1.5, "crit": .05}}
+SPEC = {"head": "blade", "modules": ["flywheel", "standard", "magnet"], "wave": 12, "stats": {"dmg": 50, "rate": 1.5, "crit": .05}}
 
 
 def opener_for(content):
@@ -50,6 +50,7 @@ class NameTest(unittest.TestCase):
 
     def test_rejects_unknown_parts(self):
         self.assertEqual(forgesvc.name_weapon(dict(SPEC, head="laser"), CFG, opener_for("{}"))[0], 400)
+        self.assertEqual(forgesvc.name_weapon(dict(SPEC, modules=["laser"]), CFG, opener_for("{}"))[0], 400)
 
     def test_api_routes(self):
         self.assertEqual(forgesvc.handle_api("POST", "/api/forge/name", b"[1]")[0], 400)

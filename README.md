@@ -107,10 +107,11 @@ Tasks, categories and the timetable live in the fashion reference tool (run it a
 
 ## Forge (a small idle game)
 "Forge →" on the glass opens `forge/` over the homepage; the 3D room stops rendering while it is open, and the game is unloaded when you close it (Esc or "Window").
-- Build a weapon from three modules (head, core, grip), fight waves of monsters, and spend the scrap they drop on upgrades. When a wave's timer runs out the weapon has stalled: you drop back a wave and farm until you upgrade or rebuild.
-- Heads change how you fight: Blade (sword) cleaves, Barrel (gun) is fast but weak on armour, Point (spear) pierces armour, Weight (hammer) is slow and shakes the foes behind. Swapping a module is free once it is unlocked, so rebuild for the waves ahead.
-- From wave 25 you can retire the weapon to the rack for permanent marks (+10% damage and scrap each).
-- Tap the arena or press Space to strike; `1` `2` `3` upgrade head, core, grip; `P` toggles Advance.
-- The local model (the same Ollama model as the assistant) names a weapon and gives it one small temper trait, only when you name, rename or retire it. Never during play. If Ollama is off, the game names it itself.
+- Each weapon starts at the workbench: spend build points on modules from the shop (one head, then grips and cores), up to your slot count (3 to start). Each module adds stats, and its price in points follows its stats. The build locks when you forge it.
+- Fight waves; scrap from kills upgrades each module. If a wave's timer runs out the weapon has stalled: you drop back a wave and farm until you upgrade.
+- Enhance risks scrap on the whole weapon's grade (+N, more damage per grade). The odds are shown before each attempt: above +2 it can slip back a grade, and from +10 it can crack down to half.
+- From wave 25 you can retire the weapon to the rack for marks, spent on perks: extra slots, more build points, and a permanent damage and scrap bonus.
+- Tap the arena or press Space to strike; `1`-`9` upgrade a module; `E` enhances; `P` toggles Advance.
+- The local model (the same Ollama model as the assistant) names a weapon and gives it one small temper trait, only when you forge or rename it. Never during play. If Ollama is off, the game names it itself.
 - Light on the Mac: one 2D canvas drawn at most 30 times a second, nothing runs while the tab or page is hidden, and time away (up to 8 hours) is settled in one step when you come back. Saved in localStorage (`dash.forge`).
 - Rules are in `forge/core.js` (no DOM). Tests: `node forge/test_core.mjs` and `python3 -m unittest forge/test_forgesvc.py`.
