@@ -133,7 +133,32 @@ def db():
     conn = sqlite3.connect(DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    try:
+        conn.execute("ALTER TABLE messages ADD COLUMN to_addrs TEXT")   # added for forwarded-mail labels
+    except sqlite3.OperationalError:
+        pass
     return conn
+
+
+# Mail forwarded from Outlook.com into a Gmail or iCloud inbox keeps its original
+# To address, so it can be shown with its own "Outlook" tag. An account can also
+# name its own aliases: "aliases": {"me@work.com": "Work"} in accounts.json.
+MS_CONSUMER = re.compile(r"@(outlook|hotmail|live|msn)\.[a-z.]+$")
+
+
+def label_for(account, to_addrs):
+    if not account:
+        return None
+    base = account.get("label") or account.get("address")
+    addrs = [a for a in (to_addrs or "").split(",") if a]
+    for a in addrs:
+        alias = (account.get("aliases") or {}).get(a)
+        if alias:
+            return alias
+    if account.get("provider") != "outlook" and any(
+            MS_CONSUMER.search(a) and a != account.get("address", "").lower() for a in addrs):
+        return "Outlook"
+    return base
 
 
 # ---------------------------------------------------------------- parsing
@@ -171,6 +196,8 @@ def parse_headers(raw):
         "message_id": (msg.get("Message-ID") or "").strip(),
         "from_name": name or addr,
         "from_addr": addr.lower(),
+        "to_addrs": ",".join(a.lower() for _, a in email.utils.getaddresses(
+            [decode_header(v) for v in (msg.get_all("To", []) + msg.get_all("Cc", []))]) if a),
         "subject": decode_header(msg.get("Subject")) or "(no subject)",
         "sent_at": sent_at,
         "is_bulk": int(is_bulk),
@@ -179,7 +206,7 @@ def parse_headers(raw):
 
 # ---------------------------------------------------------------- IMAP sync
 
-HEADER_FIELDS = "FROM SUBJECT DATE MESSAGE-ID LIST-UNSUBSCRIBE LIST-ID PRECEDENCE"
+HEADER_FIELDS = "FROM TO CC SUBJECT DATE MESSAGE-ID LIST-UNSUBSCRIBE LIST-ID PRECEDENCE"
 
 
 def _connect(account):
@@ -224,10 +251,11 @@ def sync_account(account, conn_factory=_connect, now=None):
                         continue
                     h = parse_headers(item[1])
                     store.execute(
-                        "INSERT OR REPLACE INTO messages VALUES (?,?,?,?,?,?,?,?,?)",
+                        "INSERT OR REPLACE INTO messages (account_id, uidvalidity, uid, message_id, from_name, "
+                        "from_addr, subject, sent_at, is_bulk, to_addrs) VALUES (?,?,?,?,?,?,?,?,?,?)",
                         (account["id"], uidvalidity, int(m.group(1)), h["message_id"],
                          h["from_name"], h["from_addr"], h["subject"], h["sent_at"],
-                         h["is_bulk"]))
+                         h["is_bulk"], h["to_addrs"]))
                     stored += 1
             new_last = max(uids) if uids else last_uid
             store.execute(
@@ -415,7 +443,7 @@ def accounts_status():
 
 
 def recent(limit=30, include_bulk=False):
-    labels = {a["id"]: a.get("label") or a["address"] for a in load_accounts()}
+    accts = {a["id"]: a for a in load_accounts()}
     store = db()
     try:
         q = "SELECT * FROM messages"
@@ -431,7 +459,7 @@ def recent(limit=30, include_bulk=False):
         return {
             "messages": [{
                 "account": r["account_id"], "uidvalidity": r["uidvalidity"], "uid": r["uid"],
-                "account_label": labels.get(r["account_id"], r["account_id"]),
+                "account_label": label_for(accts.get(r["account_id"]), r["to_addrs"]) or r["account_id"],
                 "from": r["from_name"], "from_addr": r["from_addr"],
                 "subject": r["subject"], "sent_at": r["sent_at"], "bulk": bool(r["is_bulk"]),
             } for r in rows],

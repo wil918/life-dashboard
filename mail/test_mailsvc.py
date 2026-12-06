@@ -186,5 +186,17 @@ class MailSvcTest(unittest.TestCase):
         self.assertTrue(m["text"].startswith("Hi"))
 
 
+    def test_mail_forwarded_from_outlook_gets_its_own_tag(self):
+        fwd = raw("Bank <b@bank.com>", "Statement", "Fri, 04 Dec 2026 12:00:00 +0000").replace(
+            b"From:", b"To: Me <Me@Outlook.com>\r\nFrom:", 1)
+        self.fake.messages[103] = fwd
+        self.sync()
+        labels = {m["subject"]: m["account_label"] for m in mailsvc.recent(include_bulk=True)["messages"]}
+        self.assertEqual(labels["Statement"], "Outlook")
+        self.assertEqual(labels["Friday's crit"], "Uni Gmail")
+        acct = dict(self.acct, aliases={"me@outlook.com": "Hotmail"})
+        self.assertEqual(mailsvc.label_for(acct, "me@outlook.com"), "Hotmail")
+
+
 if __name__ == "__main__":
     unittest.main()

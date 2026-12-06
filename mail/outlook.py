@@ -222,7 +222,8 @@ def sync_account(account, now=None):
                 sent = m.get("receivedDateTime")
                 if sent:
                     sent = datetime.fromisoformat(sent.replace("Z", "+00:00")).isoformat(timespec="seconds")
-                store.execute("INSERT OR REPLACE INTO messages VALUES (?,?,?,?,?,?,?,?,?)", (
+                store.execute("INSERT OR REPLACE INTO messages (account_id, uidvalidity, uid, message_id, "
+                              "from_name, from_addr, subject, sent_at, is_bulk) VALUES (?,?,?,?,?,?,?,?,?)", (
                     account["id"], 0, uid, m.get("internetMessageId") or "", frm["name"], frm["addr"],
                     m.get("subject") or "(no subject)", sent,
                     int(m.get("inferenceClassification") == "other")))   # Outlook's "Other" tab = bulk

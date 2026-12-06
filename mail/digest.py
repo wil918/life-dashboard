@@ -264,12 +264,12 @@ def process_new(fetch=None, model=None, now=None):
 
 def digest(now=None):
     now = now or datetime.now(timezone.utc)
-    labels = {a["id"]: a.get("label") or a["address"] for a in mailsvc.load_accounts()}
+    accts = {a["id"]: a for a in mailsvc.load_accounts()}
     store = db()
     try:
         since = (now - timedelta(days=SHOW_DAYS)).isoformat(timespec="seconds")
         rows = store.execute(
-            "SELECT d.*, m.from_name, m.from_addr, m.subject, m.sent_at FROM digest_items d "
+            "SELECT d.*, m.from_name, m.from_addr, m.subject, m.sent_at, m.to_addrs FROM digest_items d "
             "JOIN messages m USING (account_id, uidvalidity, uid) "
             "WHERE d.dismissed=0 AND d.category != 'skipped' AND m.sent_at >= ? ORDER BY m.sent_at DESC",
             (since,)).fetchall()
@@ -280,14 +280,14 @@ def digest(now=None):
         for r in store.execute("SELECT account_id, SUM(is_bulk=0) people, SUM(is_bulk) bulk FROM messages "
                                "WHERE sent_at >= ? GROUP BY account_id",
                                ((now - timedelta(days=1)).isoformat(timespec="seconds"),)):
-            counts[labels.get(r["account_id"], r["account_id"])] = {"people": r["people"] or 0, "bulk": r["bulk"] or 0}
+            counts[(accts.get(r["account_id"]) or {}).get("label") or r["account_id"]] = {"people": r["people"] or 0, "bulk": r["bulk"] or 0}
     finally:
         store.close()
 
     def item(r):
         return {
             "account": r["account_id"], "uidvalidity": r["uidvalidity"], "uid": r["uid"],
-            "account_label": labels.get(r["account_id"], r["account_id"]),
+            "account_label": mailsvc.label_for(accts.get(r["account_id"]), r["to_addrs"]) or r["account_id"],
             "from": r["from_name"], "from_addr": r["from_addr"], "subject": r["subject"], "sent_at": r["sent_at"],
             "summary": r["summary"], "due_date": r["due_date"], "due_time": r["due_time"], "due_what": r["due_what"],
             "amount": r["amount"], "currency": r["currency"], "merchant": r["merchant"],
