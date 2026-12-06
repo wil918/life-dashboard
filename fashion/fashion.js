@@ -43,10 +43,21 @@ function plate(ref) {
   const k = kind(ref);
   const inner = k === "text"
     ? `<div class="plate text"><span>${esc(ref.description || ref.title)}</span></div>`
-    : `<div class="plate"><img loading="lazy" decoding="async" alt="" src="${thumb(ref)}"></div>`;
+    : `<div class="plate"><img decoding="async" alt="" src="${thumb(ref)}"></div>`;
   return `<div class="ref" data-id="${esc(ref.id)}" title="${esc(ref.title)}">${inner}
     <div class="cap">${ref.is_own_work ? '<span class="own" title="Own work"></span>' : ""}<span class="t">${esc(ref.title)}</span><span class="x">${esc(k)}</span></div></div>`;
 }
+
+// Plates load eagerly, never loading="lazy": on the homepage this page sits in an iframe inside a
+// CSS3D-transformed wall, where Chrome's lazy-load visibility check is unreliable and images
+// added after the first render (a folder switch) could stay unloaded.
+// A thumbnail that fails (the fashion tool busy making thumbnails, a proxy timeout) gets one retry.
+document.addEventListener("error", (e) => {
+  const img = e.target;
+  if (img.tagName !== "IMG" || img.dataset.retried) return;
+  img.dataset.retried = "1";
+  setTimeout(() => { img.src = img.src + "&retry=1"; }, 1500);
+}, true);
 
 // A grid that renders in pages and remembers its list, so the viewer can step through it.
 function makeGrid(gridEl, moreEl) {
@@ -151,7 +162,7 @@ function renderProjects() {
       <div><h3>${esc(p.title)}</h3>${p.description ? `<p class="sub">${esc(p.description)}</p>` : ""}
         <div class="meta">${p.reference_count} ${p.reference_count === 1 ? "reference" : "references"}</div></div>
       <div class="strip">${(p.preview || []).filter((r) => kind(r) !== "text").slice(0, 4)
-        .map((r) => `<div class="plate"><img loading="lazy" alt="" src="${thumb(r)}"></div>`).join("")}</div>
+        .map((r) => `<div class="plate"><img alt="" src="${thumb(r)}"></div>`).join("")}</div>
     </div>`).join("") : `<div class="empty">No projects yet.</div>`;
 }
 $("#projectList").onclick = (e) => {
