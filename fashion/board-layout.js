@@ -37,8 +37,8 @@ export function chooseProject(projects, search = "") {
 }
 export function rememberProject(id) { try { localStorage.setItem(PROJECT_KEY, id); } catch {} }
 
-// aspect = sheet width / height, so the canvas keeps its proportions on the sheet.
-export async function layoutBoard(projectId, aspect, { margin = 0.06 } = {}) {
+// The nodes of a project's canvas that have a paper form, in canvas units.
+async function readCanvas(projectId) {
   const id = encodeURIComponent(projectId);
   const [canvas, project] = await Promise.all([get(`projects/${id}/canvas`), get(`projects/${id}`)]);
   const refs = new Map((project.references || []).map((r) => [r.id, r]));
@@ -46,24 +46,60 @@ export async function layoutBoard(projectId, aspect, { margin = 0.06 } = {}) {
     .map((n) => ({ n, look: lookOf(n, refs) }))
     .filter((x) => x.look)
     .map(({ n, look }) => ({ ...look, id: n.id, z: +n.z_index || 0,
-      x: +n.x || 0, y: +n.y || 0, w: +n.w || (look.kind === "note" ? 200 : 240), h: +n.h || (look.kind === "note" ? 160 : 240) }));
-  if (!nodes.length) return { title: project.title, pieces: [] };
+      x: +n.x || 0, y: +n.y || 0, w: +n.w || (look.kind === "note" ? 200 : 240), h: +n.h || (look.kind === "note" ? 160 : 240) }))
+    .sort((a, b) => a.z - b.z);
+  return { title: project.title, nodes };
+}
 
-  // Fit the canvas's bounding box inside the sheet's margins, keeping proportions.
+function extent(nodes) {
   const minX = Math.min(...nodes.map((n) => n.x)), minY = Math.min(...nodes.map((n) => n.y));
-  const bw = Math.max(...nodes.map((n) => n.x + n.w)) - minX, bh = Math.max(...nodes.map((n) => n.y + n.h)) - minY;
+  return { minX, minY, bw: Math.max(...nodes.map((n) => n.x + n.w)) - minX, bh: Math.max(...nodes.map((n) => n.y + n.h)) - minY };
+}
+// Sheet-widths per canvas unit when the canvas is fitted inside the sheet's margins.
+function fitScale(ext, aspect, margin) {
   const availW = 1 - 2 * margin, availH = 1 - 2 * margin * aspect; // same margin in metres on all sides
-  const k = Math.min(availW / bw, (availH / bh) / aspect);         // sheet-widths per canvas unit
-  const offU = (1 - bw * k) / 2, offV = (1 - bh * k * aspect) / 2;
-  const pieces = nodes.sort((a, b) => a.z - b.z).map((n, i) => ({
+  return Math.min(availW / ext.bw, (availH / ext.bh) / aspect);
+}
+
+// aspect = sheet width / height, so the canvas keeps its proportions on the sheet.
+export async function layoutBoard(projectId, aspect, { margin = 0.06 } = {}) {
+  const { title, nodes } = await readCanvas(projectId);
+  return place(title, nodes, aspect, margin);
+}
+
+// Several sheet sizes in the room: [{ id, width, height }] in metres. Picks the smallest
+// sheet on which a typical piece is still big enough to read from across the room
+// (MIN_PIECE wide), or the largest if none is, then lays the canvas out on it.
+const MIN_PIECE = 0.12; // metres, about the size of the prints in the reference photo
+export async function layoutOnSheets(projectId, sheets, { margin = 0.06 } = {}) {
+  const { title, nodes } = await readCanvas(projectId);
+  const bySize = [...sheets].sort((a, b) => a.width * a.height - b.width * b.height);
+  let sheet = bySize[0]; // an empty canvas takes the smallest
+  if (nodes.length) {
+    const ext = extent(nodes);
+    const widths = nodes.map((n) => n.w).sort((a, b) => a - b);
+    const typical = widths[Math.floor(widths.length / 2)];
+    // margin is a share of the sheet's width; keep it the same in metres on every sheet
+    const fits = (s) => typical * fitScale(ext, s.width / s.height, margin * bySize[0].width / s.width) * s.width >= MIN_PIECE;
+    sheet = bySize.find(fits) || bySize[bySize.length - 1];
+  }
+  return { sheet, ...place(title, nodes, sheet.width / sheet.height, margin * bySize[0].width / sheet.width) };
+}
+
+function place(title, nodes, aspect, margin) {
+  if (!nodes.length) return { title, pieces: [] };
+  const ext = extent(nodes);
+  const k = fitScale(ext, aspect, margin);
+  const offU = (1 - ext.bw * k) / 2, offV = (1 - ext.bh * k * aspect) / 2;
+  const pieces = nodes.map((n, i) => ({
     ...n, z: i,
-    u: offU + (n.x - minX) * k, v: offV + (n.y - minY) * k * aspect,
+    u: offU + (n.x - ext.minX) * k, v: offV + (n.y - ext.minY) * k * aspect,
     w: n.w * k, h: n.h * k * aspect,
     rot: (hash(n.id) - 0.5) * 0.07,                    // about ±2°
     taped: n.kind !== "note" && hash(n.id + "p") < 0.75, // most prints taped, a few pressed on
     tapeRot: (hash(n.id + "t") - 0.5) * 0.14,
   }));
-  return { title: project.title, pieces, scale: k };
+  return { title, pieces, scale: k };
 }
 
 function lookOf(n, refs) {

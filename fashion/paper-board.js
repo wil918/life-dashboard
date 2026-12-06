@@ -4,6 +4,9 @@
 // project's canvas, so switching project just rebuilds this group.
 //
 //   const board = createPaperBoard({ width: 1.0, height: 1.9, renderer });
+//   or, with several sheets in the room, createPaperBoard({ sheets: [{ id, width, height }], renderer }):
+//   each project then goes on the smallest sheet its pieces stay readable on, board.sheet says
+//   which, and onChange is the moment to move board.group onto that sheet.
 //   sheetMesh.add(board.group);            // group is in sheet space: origin at the sheet's
 //                                          // centre, +x right, +y up, +z out of the steel face
 //   await board.init();                    // picks ?project=, the last choice, or the first
@@ -11,7 +14,7 @@
 //   await board.setProject(id);            // remembers the choice (dash.board.project)
 //   board.dispose();
 import * as THREE from "three";
-import { listProjects, chooseProject, rememberProject, layoutBoard, hash } from "./board-layout.js";
+import { listProjects, chooseProject, rememberProject, layoutBoard, layoutOnSheets, hash } from "./board-layout.js";
 
 const PAPER = 0xf3f1eb, NOTE = "#efe6a3", TAPE = 0xe2d6b4;
 // Stacking follows the canvas's z-order. Each piece sits LAYER above the one below; where a
@@ -21,14 +24,15 @@ const LAYER = 0.0012;   // metres between stacked pieces: no z-fighting at room 
 const RELEASE = 0.05, SLOPE = 0.2; // how far past a covering edge, and how steeply, a lower piece frees up
 const CLEAR = 0.0006;   // the least gap left under a covering piece (the photo layer sits 0.3 mm up)
 
-export function createPaperBoard({ width = 1.0, height = 1.9, renderer = null } = {}) {
+export function createPaperBoard({ width = 1.0, height = 1.9, sheets = null, renderer = null } = {}) {
   const group = new THREE.Group();
   group.name = "paperBoard";
   const loader = new THREE.TextureLoader();
   const aniso = renderer ? renderer.capabilities.getMaxAnisotropy() : 4;
   let owned = [];      // geometries, materials, textures to free on rebuild
   let token = 0;
-  const api = { group, projects: [], current: null, title: "", init, setProject, dispose, onChange: null };
+  const api = { group, projects: [], current: null, title: "", sheet: sheets ? null : { id: "default", width, height },
+    init, setProject, dispose, onChange: null };
 
   async function init() {
     api.projects = await listProjects();
@@ -40,9 +44,10 @@ export function createPaperBoard({ width = 1.0, height = 1.9, renderer = null } 
     const mine = ++token;
     api.current = id;
     if (remember) rememberProject(id);
-    const board = await layoutBoard(id, width / height);
+    const board = sheets ? await layoutOnSheets(id, sheets) : await layoutBoard(id, width / height);
     if (mine !== token) return;
     clear();
+    if (sheets) { api.sheet = board.sheet; width = board.sheet.width; height = board.sheet.height; }
     api.title = board.title;
     descs = board.pieces.map(describe);
     zMemo = new Map();

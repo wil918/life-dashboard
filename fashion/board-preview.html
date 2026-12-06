@@ -5,7 +5,7 @@
 <title>Moodboard: lit paper preview</title>
 <!-- Not linked from the dashboard. A bench for paper-board.js: a steel sheet leant on a wall,
      one sun with shadows and a sky fill, so the paper can be judged before it goes in the room.
-     ?t=day|dusk|night changes the light; ?cam=side looks along the sheet. -->
+     ?t=day|dusk|night changes the light; ?cam=side looks along the sheet; ?multi tries three sheet sizes. -->
 <script type="importmap">{ "imports": { "three": "../vendor/three/three.module.js", "three/addons/": "../vendor/three/addons/" } }</script>
 <style>
   html, body { margin: 0; height: 100%; background: #111; overflow: hidden; font: 12px "Helvetica Neue", Arial, sans-serif; }
@@ -44,10 +44,18 @@ sun.position.set(-1.6, 3.2, 2.4); sun.castShadow = true; sun.shadow.mapSize.set(
 Object.assign(sun.shadow.camera, { left: -1.5, right: 1.5, top: 2.5, bottom: -0.5, near: 0.5, far: 8 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.01; sun.shadow.radius = 3;
 scene.add(sun, new THREE.HemisphereLight(light[2], 0x3a3530, light[3]));
-const board = createPaperBoard({ width: W, height: H, renderer });
+// ?multi tries three sheet sizes; each project goes on the one that suits it.
+const multi = new URLSearchParams(location.search).has("multi");
+const board = createPaperBoard(multi
+  ? { sheets: [{ id: "small", width: 0.6, height: 1.0 }, { id: "medium", width: 1.0, height: 1.9 }, { id: "large", width: 1.6, height: 2.2 }], renderer }
+  : { width: W, height: H, renderer });
 board.group.position.z = 0.002; sheet.add(board.group);
 const pick = document.getElementById("pick");
-board.onChange = () => { if (!pick.options.length) for (const p of board.projects) pick.add(new Option(p.title, p.id)); pick.value = board.current; };
+board.onChange = () => {
+  const { width: w, height: h } = board.sheet;
+  sheet.geometry.dispose(); sheet.geometry = new THREE.BoxGeometry(w, h, 0.004);
+  sheet.position.set(0, h / 2 * Math.cos(lean), 0.02 + h / 2 * Math.sin(lean));
+  document.title = `Moodboard: ${board.title} on the ${board.sheet.id} sheet`; if (!pick.options.length) for (const p of board.projects) pick.add(new Option(p.title, p.id)); pick.value = board.current; };
 pick.onchange = () => board.setProject(pick.value);
 await board.init();
 renderer.setAnimationLoop(() => renderer.render(scene, camera));
