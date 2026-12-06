@@ -10,8 +10,15 @@ model fallback, reference tagging and analysis) is not on the list, and a
 timetable import always goes with ?no_model=1. So nothing the dashboard does
 through here can reach an AI service.
 
+The Archive and Projects page (fashion/) reads references, projects, folders and
+thumbnails, read-only. A search with ?q= is dropped before forwarding: in the
+fashion tool it loads the CLIP model, so the page filters by title, tags and
+description itself. GET /api/fashion/media/... maps to the tool's /media/...
+(image files and thumbnails), which live outside its /api/.
+
 Set FASHION_TOOL_URL to change the address (default http://127.0.0.1:5050).
 """
+import json
 import os
 import re
 import urllib.error
@@ -24,7 +31,11 @@ ID = r"[A-Za-z0-9_-]+"
 ALLOWED = {
     "GET": [r"tasks", rf"tasks/{ID}", r"categories", r"commitments", r"commitments/feed",
             r"schedule", r"schedule/today", r"projects", rf"projects/{ID}/deliverables",
-            r"locations", r"recurrence-rules", r"schedule-settings"],
+            r"locations", r"recurrence-rules", r"schedule-settings",
+            # Archive and Projects page (read-only)
+            r"references", rf"projects/{ID}", rf"projects/{ID}/folders", r"folders/rollup",
+            r"folders/rollup/[^/]+/references", rf"folders/{ID}/references",
+            rf"media/{ID}", rf"media/{ID}/thumb", r"tool"],
     "POST": [r"tasks", r"categories", r"commitments", r"commitments/import", r"schedule/plan",
              rf"tasks/{ID}/(complete|partial|not-completed)"],
     "PUT": [rf"tasks/{ID}", rf"categories/{ID}", rf"commitments/{ID}"],
@@ -36,6 +47,11 @@ def allowed(method, route):
     return any(re.fullmatch(p, route) for p in ALLOWED.get(method, []))
 
 
+def cacheable(path):
+    """Thumbnails and files: the page adds ?v=<content hash>, so a cached copy is never stale."""
+    return path.startswith(PREFIX + "media/")
+
+
 def forward(method, path, query, body, content_type):
     """Returns (status, content_type, bytes), or None if the path isn't ours."""
     if not path.startswith(PREFIX):
@@ -43,11 +59,17 @@ def forward(method, path, query, body, content_type):
     route = path[len(PREFIX):].strip("/")
     if not allowed(method, route):
         return 403, "application/json", b'{"error": "not available from the dashboard"}'
+    if method == "GET" and route == "tool":
+        # Where the fashion tool runs, for "Open in fashion tool" links.
+        return 200, "application/json", json.dumps({"url": BASE}).encode()
+    if method == "GET" and route == "references":
+        query = "&".join(p for p in query.split("&") if p and not p.lower().startswith("q="))
     if route == "commitments/import":
         # Drop any no_model the caller sent (Flask reads the first one) and force it on.
         keep = [p for p in query.split("&") if p and not p.lower().startswith("no_model")]
         query = "&".join(keep + ["no_model=1"])
-    url = BASE + "/api/" + route + ("?" + query if query else "")
+    path_out = ("/" if route.startswith("media/") else "/api/") + route
+    url = BASE + path_out + ("?" + query if query else "")
     headers = {"Content-Type": content_type} if content_type else {}
     req = urllib.request.Request(url, data=body if method in ("POST", "PUT") else None,
                                  headers=headers, method=method)

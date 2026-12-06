@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Archive and projects</title>
+<script src="../shared/theme.js"></script>
+<link rel="stylesheet" href="../shared/theme.css">
+<link rel="stylesheet" href="fashion.css">
+<link rel="stylesheet" href="../shared/rams.css">
+</head>
+<body class="fashion-page">
+<header class="top">
+  <h1><a id="homeLink" href="../index.html" title="Back to homepage" target="_top">References</a></h1>
+  <nav class="tabs" role="tablist">
+    <a href="#archive" data-tab="archive">Archive</a>
+    <a href="#projects" data-tab="projects">Projects</a>
+  </nav>
+  <div class="data-menu">
+    <a id="toolLink" class="btn ghost" target="_blank" rel="noopener" title="Open the fashion reference tool">Open tool ↗</a>
+  </div>
+</header>
+
+<main>
+  <p id="offline" class="notice" hidden></p>
+
+  <!-- ARCHIVE: every reference, filtered by a folder name across projects -->
+  <section id="tab-archive" class="tab">
+    <div class="split">
+      <aside class="index">
+        <h2>Folders</h2>
+        <ul id="folderIndex"></ul>
+      </aside>
+      <div class="body">
+        <div class="controls">
+          <input id="filterText" type="search" placeholder="Filter by title, tag or description" autocomplete="off">
+          <div class="seg" id="ownSeg">
+            <button data-own="any" class="active">All</button>
+            <button data-own="exclude">Research</button>
+            <button data-own="only">Own work</button>
+          </div>
+          <div class="seg" id="typeSeg">
+            <button data-type="" class="active">Any type</button>
+            <button data-type="image">Images</button>
+            <button data-type="pdf">PDF</button>
+            <button data-type="text">Text</button>
+          </div>
+          <span class="count" id="archiveCount"></span>
+        </div>
+        <div class="refgrid" id="archiveGrid"></div>
+        <button id="archiveMore" class="ghost more" hidden>Show more</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- PROJECTS: a list, then one project's folders, deliverables and references -->
+  <section id="tab-projects" class="tab">
+    <div id="projectList" class="projects"></div>
+    <div id="projectView" hidden>
+      <div class="pv-head">
+        <button id="pvBack" class="ghost">← All projects</button>
+        <div class="pv-title">
+          <h3 id="pvTitle"></h3>
+          <p id="pvDesc" class="sub"></p>
+        </div>
+        <a id="pvOpen" class="btn ghost" target="_blank" rel="noopener">Open project ↗</a>
+      </div>
+      <div class="split">
+        <aside class="index">
+          <h2>Folders</h2>
+          <ul id="pvFolders"></ul>
+          <h2 class="gap">Deliverables</h2>
+          <ol id="pvDeliverables" class="deliverables"></ol>
+        </aside>
+        <div class="body">
+          <div class="refgrid" id="pvGrid"></div>
+          <button id="pvMore" class="ghost more" hidden>Show more</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- One reference, large -->
+<dialog id="viewer">
+  <div class="vw">
+    <div class="vw-media" id="vwMedia"></div>
+    <div class="vw-info">
+      <button class="icon vw-close" id="vwClose" title="Close (Esc)">×</button>
+      <p class="kind" id="vwKind"></p>
+      <h3 id="vwTitle"></h3>
+      <p class="tags" id="vwTags"></p>
+      <p class="desc" id="vwDesc"></p>
+      <div class="vw-actions">
+        <a id="vwFile" class="btn ghost" target="_blank" rel="noopener">Open file ↗</a>
+      </div>
+      <p class="sub vw-nav">← → previous / next</p>
+    </div>
+  </div>
+</dialog>
+
+<script src="fashion.js"></script>
+</body>
+</html>
