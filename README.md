@@ -108,6 +108,12 @@ Tasks, categories and the timetable live in the fashion reference tool (run it a
 - "Open tool" and "Open project" open the fashion tool itself in a new tab.
 - Tests: `python3 -m unittest test_fashion_proxy.py`
 
+### Moodboard (a project's canvas on a steel sheet)
+The canvas of a project you choose, pinned to the steel sheet leant against the room's wall: images as taped prints, simple text as sticky notes, filled shapes as paper scraps, a portfolio spread as its first page. Widgets and connecting lines are left off. Read-only.
+- In the room every piece is a live, lit mesh (`fashion/paper-board.js`): it takes the room's light, curls slightly and casts a shadow on the steel. Only the sheet is baked, so changing project just rebuilds the paper. The choice is remembered in `dash.board.project`.
+- `fashion/board.html` is the same board as a flat page (`?project=<id>` to pick one); `fashion/board-preview.html` is a test bench for the lit paper (`?t=day|dusk|night`).
+- The layout, shared by both, is `fashion/board-layout.js`.
+
 ## Markets (stocks and ETFs)
 `/stocks/` shows a watchlist with today's move, a price chart (1D to 5Y, hover for the price on any day) and headlines for the selected ticker or the whole watchlist.
 - Data: Yahoo Finance's public chart and search endpoints through `/api/stocks/*` (`stocks/stocksvc.py`). No account or key. Prices are delayed (about 15 minutes for most exchanges). The endpoints are unofficial, so if Yahoo changes them the page says so instead of breaking.

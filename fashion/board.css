@@ -1,0 +1,38 @@
+/* Paper on steel. On the room's wall (?wall=steel) the page is transparent and the
+   modelled sheet shows through; opened on its own it draws a plain steel ground. */
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; color: #2b2b29; }
+html:not([data-wall]) body { background: linear-gradient(178deg, #8d8b86, #77756f 60%, #6d6b66); }
+html[data-wall] body { background: transparent; }
+
+.sheet { position: absolute; inset: 4% 6% 9%; }
+.piece {
+  position: absolute; box-sizing: border-box; transform-origin: 50% 0;
+  box-shadow: 0 1px 1px rgba(0,0,0,.18), 0 3px 6px -2px rgba(0,0,0,.25);
+}
+/* a photo or print: white paper, a thin border round the image */
+.piece.print { background: #f7f6f2; padding: var(--pad); }
+.piece.print img { width: 100%; height: 100%; object-fit: cover; display: block; filter: saturate(.92) contrast(.97); }
+.piece.print.bare { padding: 0; }
+/* a sticky note */
+.piece.note { background: #efe6a3; padding: var(--pad); overflow: hidden; box-shadow: 0 1px 1px rgba(0,0,0,.12), 0 4px 5px -3px rgba(0,0,0,.25); }
+.piece.note p { margin: 0; font: italic 400 var(--note-size, 13px)/1.3 "Bradley Hand", "Segoe Print", "Marker Felt", cursive; color: #3a3720; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* a shape from the canvas: a cut scrap of coloured paper */
+.piece.scrap { box-shadow: 0 1px 1px rgba(0,0,0,.15); }
+/* masking tape across the top edge */
+.piece.taped::before {
+  content: ""; position: absolute; top: -7px; left: 50%; width: 38%; min-width: 22px; height: 14px;
+  transform: translateX(-50%) rotate(var(--tape, -2deg));
+  background: rgba(226, 214, 180, .82); box-shadow: 0 0 0 .5px rgba(0,0,0,.05);
+}
+.piece a { position: absolute; inset: 0; }
+
+.status { position: absolute; left: 6%; right: 6%; top: 40%; text-align: center; color: #eceae4; font-size: 15px; letter-spacing: .02em; text-shadow: 0 1px 0 rgba(0,0,0,.25); }
+/* a small printed label at the foot of the sheet; the select sits invisibly over it */
+.picker {
+  position: absolute; left: 6%; bottom: 2.5%; display: flex; gap: 8px; align-items: baseline;
+  background: #f1efe9; padding: 4px 10px; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #6e6b64;
+  box-shadow: 0 1px 2px rgba(0,0,0,.2); cursor: pointer;
+}
+.picker select { font: inherit; letter-spacing: .02em; text-transform: none; color: #262626; border: 0; background: transparent; padding: 0; cursor: pointer; max-width: 320px; }
+.picker select:focus { outline: none; }
