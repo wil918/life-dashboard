@@ -139,3 +139,14 @@ The canvas of a project you choose, pinned to the steel sheet leant against the 
 - The local model (the same Ollama model as the assistant) names a weapon and gives it one small temper trait, only when you forge or rename it. Never during play. If Ollama is off, the game names it itself.
 - Light on the Mac: one 2D canvas drawn at most 30 times a second, nothing runs while the tab or page is hidden, and time away (up to 8 hours) is settled in one step when you come back. Saved in localStorage (`dash.forge`).
 - Rules are in `forge/core.js` (no DOM). Tests: `node forge/test_core.mjs` and `python3 -m unittest forge/test_forgesvc.py`.
+
+## Sleep mode
+
+The moon button (or `Z`) on the homepage. The room lamps go down to a glow, the picture dims,
+the to-dos, mail, charts and wall screens leave, and the window keeps only the clock.
+It then asks about music (plays your sleep playlist in Spotify and stops it after a timer,
+fading out over the last minute, with `caffeinate -i` keeping the Mac awake until then) and
+about an alarm (at the time, the Mac's volume is set and your wake playlist plays, or a Mac
+sound loops for 10 minutes; `caffeinate -i` keeps the Mac awake until it rings, so leave it
+plugged in with the lid open). Settings: sleep/sleep.json (git-ignored). Server side: sleep/sleepsvc.py,
+background jobs: sleep/runner.py. The first time, macOS asks to let the Terminal control Spotify.

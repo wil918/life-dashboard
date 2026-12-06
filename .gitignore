@@ -8,3 +8,6 @@ assistant/assistant.json
 # Markets: IBKR token and positions stay on this Mac
 stocks/ibkr.json
 stocks/data/
+# Sleep mode: playlist settings and running timer/alarm
+sleep/sleep.json
+sleep/state.json

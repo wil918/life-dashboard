@@ -135,6 +135,9 @@ vec3 boxProject( vec3 v ) {
     saveLights();
     return !on;
   }
+  // Sleep mode holds the lamps down to a faint glow without touching the switch's state.
+  let sleepCap = null;
+  const setSleep = (on) => { sleepCap = on ? 0.06 : null; };
   const lightsOn = () => (lights.override ?? (lights.auto > 0.5 ? 1 : 0)) > 0.5;
   function update(t, sunDir, moonDir, p, moonLight) {
     // Average sky colour seen through the window, plus light bounced up off the clouds.
@@ -144,7 +147,7 @@ vec3 boxProject( vec3 v ) {
     const n = p.night;
     lights.auto = THREE.MathUtils.smoothstep(n, 0.0, 0.6);
     if (lights.override != null && (lights.auto > 0.5) !== lights.autoWas) { lights.override = null; saveLights(); }
-    const target = lights.override ?? lights.auto;
+    const target = sleepCap == null ? lights.override ?? lights.auto : Math.min(sleepCap, lights.override ?? lights.auto);
     const dt = lights.lastT == null ? 1 : Math.min(1, Math.max(0, t - lights.lastT));
     lights.lastT = t;
     lights.level = lights.level == null ? target : lights.level + (target - lights.level) * Math.min(1, dt * 7);
@@ -181,5 +184,5 @@ vec3 boxProject( vec3 v ) {
     env?.dispose(); env = next;
   }
   glass.userData.noReflect = true;
-  return { group, update, updateReflections, toggleLights, lightsOn, lampLevel: () => lights.level ?? 0 };
+  return { group, update, updateReflections, toggleLights, lightsOn, setSleep, lampLevel: () => lights.level ?? 0 };
 }

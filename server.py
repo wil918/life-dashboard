@@ -31,6 +31,8 @@ import stocksvc  # noqa: E402  (Markets page prices and news: /api/stocks/*)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "forge"))
 import forgesvc  # noqa: E402  (Forge game: weapon names from the local model, /api/forge/*)
 import ibkr  # noqa: E402  (Interactive Brokers positions, read-only: /api/stocks/ibkr*)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "sleep"))
+import sleepsvc  # noqa: E402  (sleep mode: Spotify, sleep timer, caffeinate, alarm: /api/sleep/*)
 
 PORT = int(os.environ.get("DASH_PORT", "8787"))
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -201,7 +203,26 @@ class Handler(SimpleHTTPRequestHandler):
         self._send_json(*(ibkr.handle(method, parsed.path, body) or (404, {"error": "not found"})))
         return True
 
+    def _sleep(self, method):
+        parsed = urllib.parse.urlparse(self.path)
+        if not parsed.path.startswith(sleepsvc.PREFIX):
+            return False
+        body = b""
+        if method == "POST":
+            if self.headers.get("Origin") not in (None, f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}"):
+                self._send_json(403, {"error": "cross-origin request refused"})
+                return True
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > 20_000:
+                self._send_json(413, {"error": "request too large"})
+                return True
+            body = self.rfile.read(length) if length else b""
+        self._send_json(*sleepsvc.handle_api(method, parsed.path, body))
+        return True
+
     def do_POST(self):
+        if self._sleep("POST"):
+            return
         if self._fashion("POST") or self._ibkr("POST"):
             return
         if self._assistant("POST") or self._forge("POST"):
@@ -213,7 +234,7 @@ class Handler(SimpleHTTPRequestHandler):
         if self._fashion("GET") or self._mail("GET") or self._assistant("GET") or self._forge("GET"):
             return
         parsed = urllib.parse.urlparse(self.path)
-        if self._ibkr("GET"):
+        if self._ibkr("GET") or self._sleep("GET"):
             return
         if parsed.path.startswith(stocksvc.PREFIX):
             self._send_json(*stocksvc.handle(parsed.path, urllib.parse.parse_qs(parsed.query)))
@@ -242,6 +263,13 @@ class Handler(SimpleHTTPRequestHandler):
         stocks_dir = os.path.realpath(os.path.join(ROOT, "stocks")).lower()
         if real.startswith(stocks_dir + os.sep):
             allowed = {os.path.join(stocks_dir, f) for f in ("index.html", "stocks.css", "app.js")}
+            if real not in allowed:
+                self.send_error(404)
+                return
+        # Sleep mode: settings and running jobs stay private; serve only the page files.
+        sleep_dir = os.path.realpath(os.path.join(ROOT, "sleep")).lower()
+        if real.startswith(sleep_dir + os.sep):
+            allowed = {os.path.join(sleep_dir, f) for f in ("panel.css", "panel.js")}
             if real not in allowed:
                 self.send_error(404)
                 return

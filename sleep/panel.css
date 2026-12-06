@@ -1,0 +1,58 @@
+/* Sleep mode (sleep/panel.js). The room dims in scene/main.js; here the glass empties. */
+
+/* everything work related leaves the glass and the walls */
+body.sleep-mode #holoLeft,
+body.sleep-mode #holoRight,
+body.sleep-mode .wall-screen,
+body.sleep-mode #holoHome > :not(.clock),
+body.sleep-mode .look-hint,
+body.sleep-mode .topbar-actions > :not(#sleepBtn) { opacity: 0; visibility: hidden; pointer-events: none; }
+#holoLeft, #holoRight, .wall-screen, #holoHome > *, .topbar-actions > * { transition: opacity 1.2s ease, visibility 0s linear 0s; }
+body.sleep-mode #holoLeft, body.sleep-mode #holoRight, body.sleep-mode .wall-screen,
+body.sleep-mode #holoHome > :not(.clock), body.sleep-mode .topbar-actions > :not(#sleepBtn) { transition: opacity 1.2s ease, visibility 0s linear 1.2s; }
+
+/* the clock stays, smaller and dimmer, on an almost clear pane */
+body.sleep-mode #holoHome > :not(.clock) { position: absolute; }
+body.sleep-mode .holo-main {
+  background: rgba(8, 18, 36, .05); border-color: rgba(170,222,255,.08); box-shadow: none;
+  transition: background 1.2s, border-color 1.2s, box-shadow 1.2s;
+}
+body.sleep-mode .holo-main::before, body.sleep-mode .holo-main::after { opacity: 0; transition: opacity 1.2s; }
+body.sleep-mode .holo-main .clock { color: rgba(214,236,255,.55); text-shadow: 0 0 18px rgba(120,190,255,.35); transition: color 1.2s, text-shadow 1.2s; }
+body.sleep-mode #sleepBtn { color: #ffb37a; }
+
+/* prompts under the clock */
+.holo-sleep { margin: 18px auto 0; max-width: 620px; color: var(--holo-dim); font-size: 19px; letter-spacing: .06em; }
+.holo-sleep[hidden] { display: none; }
+.sl-step { display: grid; justify-items: center; gap: 14px; }
+.sl-q { margin: 0; font-size: 22px; letter-spacing: .2em; text-transform: uppercase; color: var(--holo); }
+.sl-sub { margin: 0; font-size: 16px; color: var(--holo-dim); }
+.sl-actions { display: flex; gap: 12px; justify-content: center; margin-top: 4px; }
+.sl-btn, .sl-chips button, .sl-links button, .sl-playlist, .sl-x {
+  background: rgba(140,205,255,.06); color: var(--holo); border: 1px solid var(--holo-line); border-radius: 2px;
+  font: 600 15px "Rajdhani", sans-serif; letter-spacing: .22em; text-transform: uppercase; padding: 8px 20px; text-shadow: inherit;
+}
+.sl-btn.primary { border-color: rgba(220,245,255,.75); }
+.sl-btn:hover, .sl-chips button:hover, .sl-links button:hover, .sl-playlist:hover { border-color: rgba(220,245,255,.9); box-shadow: 0 0 18px rgba(140,215,255,.3); }
+.sl-btn:disabled { opacity: .5; cursor: wait; }
+.sl-playlist { text-transform: none; letter-spacing: .06em; font-weight: 500; font-size: 18px; border-style: dashed; }
+.sl-chips { display: flex; gap: 8px; }
+.sl-chips button { padding: 6px 12px; font-size: 14px; color: var(--holo-dim); }
+.sl-chips button[aria-checked="true"] { color: #f2fbff; border-color: rgba(220,245,255,.9); background: rgba(140,205,255,.16); }
+.sl-field { display: flex; gap: 10px; width: 100%; }
+.sl-field input, .sl-time {
+  flex: 1; padding: 9px 16px; border-radius: 2px; border: 1px solid var(--holo-line); background: rgba(140,205,255,.07);
+  color: var(--holo); font: 500 18px "Rajdhani", sans-serif; letter-spacing: .06em; outline: none; color-scheme: dark;
+}
+.sl-time { flex: none; font-size: 34px; padding: 4px 18px; letter-spacing: .1em; }
+.sl-field input:focus, .sl-time:focus { border-color: rgba(220,245,255,.9); }
+.sl-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; width: 100%; max-width: 460px; font-size: 17px; }
+.sl-row input[type="range"] { width: 180px; accent-color: #bfe6ff; }
+.sl-row input[type="checkbox"] { width: 18px; height: 18px; accent-color: #bfe6ff; }
+.sl-status { margin: 0; display: flex; gap: 26px; justify-content: center; font-size: 17px; letter-spacing: .16em; text-transform: uppercase; }
+.sl-status span { display: inline-flex; align-items: center; gap: 8px; }
+.sl-x { padding: 0 7px; font-size: 15px; line-height: 20px; letter-spacing: 0; color: var(--holo-dim); }
+.sl-links { margin: 14px 0 0; display: flex; gap: 10px; justify-content: center; }
+.sl-links button { padding: 5px 12px; font-size: 13px; color: var(--holo-dim); background: transparent; border-color: rgba(170,222,255,.18); }
+.sl-links .sl-wake { color: #ffcfa6; border-color: rgba(255,190,140,.35); }
+.sl-note { margin: 10px 0 0; color: #ffcfa6; font-size: 16px; }

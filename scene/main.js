@@ -44,8 +44,18 @@ const city = createCity();
 // only used if the baked files are missing.
 let room = { update() {} };
 scene.add(sky.mesh, clouds.group, city.group);
-createBakedRoom().then((r) => { room = r; scene.add(r.group); lastEnv = -1e9; addSwitch(); addMoodboard(); })
+createBakedRoom().then((r) => { room = r; r.setSleep?.(sleepMode.on); scene.add(r.group); lastEnv = -1e9; addSwitch(); addMoodboard(); })
   .catch((err) => { console.warn("Baked room unavailable, using the simple room:", err); room = createRoom(); scene.add(room.group); });
+
+// ---------- sleep mode (sleep/panel.js sends "dash:sleep") ----------
+// Lamps down to a glow and the whole picture dimmed; the switch keeps its own state.
+const sleepMode = { on: document.body.classList.contains("sleep-mode"), exposure: 1 };
+document.addEventListener("dash:sleep", (e) => {
+  sleepMode.on = !!e.detail?.on;
+  room.setSleep?.(sleepMode.on);
+  if (sleepMode.on && cam.at) goHome();
+  setTimeout(() => { lastEnv = -1e9; }, 900); // refresh reflections once the lamps have faded
+});
 
 // ---------- the light switch by the door ----------
 // The plate is baked; the rocker is live so it can flip. A larger invisible box takes clicks.
@@ -442,6 +452,8 @@ function frame() {
     switchParts.led.visible = !on && p.night > 0.3;
   }
   grade.uniforms.uTime.value = elapsed;
+  sleepMode.exposure += ((sleepMode.on ? 0.45 : 1) - sleepMode.exposure) * Math.min(1, dt * 1.5);
+  renderer.toneMappingExposure = sleepMode.exposure;
   for (const el of panels) { el.style.setProperty("--holo-alpha", (0.1 + 0.26 * p.daylight).toFixed(3)); el.style.setProperty("--email-bright", (1 - 0.25 * p.night).toFixed(3)); }
   // pages drawn on the walls take the room's light: dimmer and warmer at night
   for (const s of Object.values(walls.screens)) { s.el.style.setProperty("--wall-light", (1 - 0.25 * p.night - 0.45 * p.night * (1 - (room.lampLevel ? room.lampLevel() : 1))).toFixed(3)); s.el.style.setProperty("--wall-warm", (0.2 * p.night).toFixed(3)); }
