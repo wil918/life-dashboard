@@ -23,8 +23,12 @@
 
 <main class="layout">
   <aside class="watch">
-    <div class="col-head"><span>Watchlist</span><button class="link" id="editBtn" type="button">Edit</button></div>
+    <div class="col-head">
+      <div class="seg" id="leftPane"><button type="button" data-pane="watch" aria-pressed="true">Watchlist</button><button type="button" data-pane="hold" aria-pressed="false">Holdings</button></div>
+      <button class="link" id="editBtn" type="button">Edit</button>
+    </div>
     <ol class="list" id="watchlist"></ol>
+    <div id="holdings" hidden></div>
     <p class="note" id="sourceNote">Prices from Yahoo Finance, delayed up to 15 minutes.</p>
   </aside>
 
@@ -36,11 +40,37 @@
 
   <section class="news">
     <div class="col-head"><span>News</span>
-      <div class="seg" id="newsScope"><button type="button" data-scope="one" aria-pressed="true" id="scopeOne">—</button><button type="button" data-scope="all" aria-pressed="false">Watchlist</button></div>
+      <div class="seg" id="newsScope"><button type="button" data-scope="one" aria-pressed="true" id="scopeOne">—</button><button type="button" data-scope="all" aria-pressed="false">All</button></div>
     </div>
     <ol class="list" id="newsList"></ol>
   </section>
 </main>
+
+<dialog id="ibkrDialog" class="ibkr-dialog">
+  <form method="dialog" id="ibkrForm">
+    <h2>Interactive Brokers</h2>
+    <p class="lede">Read-only. The dashboard fetches a positions report from IBKR; it can't trade or move money.</p>
+    <ol class="steps">
+      <li>In IBKR's Client Portal, open <b>Performance &amp; Reports → Flex Queries</b> and create an <b>Activity Flex Query</b>. Tick only <b>Open Positions</b> (Summary, all fields), format <b>XML</b>, period <b>Last Business Day</b>. Save it and note its <b>Query ID</b>.</li>
+      <li>On the same page, open <b>Flex Web Service Configuration</b>, turn it on and generate a <b>token</b>.</li>
+      <li>Paste both here. They're saved only on this Mac.</li>
+    </ol>
+    <div class="fields">
+      <label>Query ID <input name="queryId" inputmode="numeric" autocomplete="off" placeholder="e.g. 1234567"></label>
+      <label>Flex token <input name="token" inputmode="numeric" autocomplete="off" placeholder="long number"></label>
+    </div>
+    <p class="ibkr-msg" id="ibkrMsg" role="status"></p>
+    <div class="row">
+      <button type="button" class="link" id="ibkrClear">Forget token</button>
+      <span class="grow"></span>
+      <button value="cancel" class="ghost" formnovalidate>Close</button>
+      <button type="submit" id="ibkrSave" value="save">Save and sync</button>
+    </div>
+    <hr>
+    <p class="lede">No token? Run the same Flex Query by hand, download it (XML or CSV) and load the file here.</p>
+    <label class="ghost btn file-btn">Load a report file…<input type="file" id="ibkrFile" accept=".xml,.csv,text/xml,text/csv" hidden></label>
+  </form>
+</dialog>
 
 <script src="app.js"></script>
 </body>

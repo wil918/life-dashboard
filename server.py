@@ -28,6 +28,7 @@ import assistsvc  # noqa: E402  (local chat assistant: /api/assistant/*)
 import fashion_proxy  # noqa: E402  (shared tasks + timetable from the fashion tool: /api/fashion/*)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "stocks"))
 import stocksvc  # noqa: E402  (Markets page prices and news: /api/stocks/*)
+import ibkr  # noqa: E402  (Interactive Brokers positions, read-only: /api/stocks/ibkr*)
 
 PORT = int(os.environ.get("DASH_PORT", "8787"))
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -164,8 +165,25 @@ class Handler(SimpleHTTPRequestHandler):
         if not self._fashion("DELETE"):
             self.send_error(404)
 
+    def _ibkr(self, method):
+        parsed = urllib.parse.urlparse(self.path)
+        if not parsed.path.startswith("/api/stocks/ibkr"):
+            return False
+        body = b""
+        if method == "POST":
+            if self.headers.get("Origin") not in (None, f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}"):
+                self._send_json(403, {"error": "cross-origin request refused"})
+                return True
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > 10_000_000:
+                self._send_json(413, {"error": "file too large"})
+                return True
+            body = self.rfile.read(length) if length else b""
+        self._send_json(*(ibkr.handle(method, parsed.path, body) or (404, {"error": "not found"})))
+        return True
+
     def do_POST(self):
-        if self._fashion("POST"):
+        if self._fashion("POST") or self._ibkr("POST"):
             return
         if self._assistant("POST"):
             return
@@ -176,6 +194,8 @@ class Handler(SimpleHTTPRequestHandler):
         if self._fashion("GET") or self._mail("GET") or self._assistant("GET"):
             return
         parsed = urllib.parse.urlparse(self.path)
+        if self._ibkr("GET"):
+            return
         if parsed.path.startswith(stocksvc.PREFIX):
             self._send_json(*stocksvc.handle(parsed.path, urllib.parse.parse_qs(parsed.query)))
             return
@@ -196,6 +216,13 @@ class Handler(SimpleHTTPRequestHandler):
         asst_dir = os.path.realpath(os.path.join(ROOT, "assistant")).lower()
         if real.startswith(asst_dir + os.sep):
             allowed = {os.path.join(asst_dir, f) for f in ("index.html", "panel.css", "panel.js")}
+            if real not in allowed:
+                self.send_error(404)
+                return
+        # Markets: the IBKR token and saved positions stay private; serve only the page files.
+        stocks_dir = os.path.realpath(os.path.join(ROOT, "stocks")).lower()
+        if real.startswith(stocks_dir + os.sep):
+            allowed = {os.path.join(stocks_dir, f) for f in ("index.html", "stocks.css", "app.js")}
             if real not in allowed:
                 self.send_error(404)
                 return
