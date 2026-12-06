@@ -35,6 +35,8 @@ import forgesvc  # noqa: E402  (Forge game: weapon names from the local model, /
 import ibkr  # noqa: E402  (Interactive Brokers positions, read-only: /api/stocks/ibkr*)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "sleep"))
 import sleepsvc  # noqa: E402  (sleep mode: Spotify, sleep timer, caffeinate, alarm: /api/sleep/*)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "hifi"))
+import hifisvc  # noqa: E402  (hi-fi wall: Spotify now playing and its buttons: /api/hifi/*)
 
 PORT = int(os.environ.get("DASH_PORT", "8787"))
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -222,7 +224,25 @@ class Handler(SimpleHTTPRequestHandler):
         self._send_json(*sleepsvc.handle_api(method, parsed.path, body))
         return True
 
+    def _hifi(self, method):
+        parsed = urllib.parse.urlparse(self.path)
+        if not parsed.path.startswith(hifisvc.PREFIX):
+            return False
+        if method == "POST" and self.headers.get("Origin") not in (None, f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}"):
+            self._send_json(403, {"error": "cross-origin request refused"})
+            return True
+        status, ctype, data = hifisvc.handle(method, parsed.path, urllib.parse.parse_qs(parsed.query))
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "private, max-age=86400" if parsed.path.endswith("/art") and status == 200 else "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+        return True
+
     def do_POST(self):
+        if self._hifi("POST"):
+            return
         if self._sleep("POST"):
             return
         if self._fashion("POST") or self._ibkr("POST"):
@@ -236,7 +256,7 @@ class Handler(SimpleHTTPRequestHandler):
         if self._fashion("GET") or self._mail("GET") or self._assistant("GET") or self._forge("GET"):
             return
         parsed = urllib.parse.urlparse(self.path)
-        if self._ibkr("GET") or self._sleep("GET"):
+        if self._ibkr("GET") or self._sleep("GET") or self._hifi("GET"):
             return
         if parsed.path.startswith(stocksvc.PREFIX):
             self._send_json(*stocksvc.handle(parsed.path, urllib.parse.parse_qs(parsed.query)))

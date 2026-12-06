@@ -431,3 +431,33 @@ body.flying:hover .fh-hint { opacity: .55; }
 .nav-mark:hover .arr { color: #e2561c; }
 .nav-marks.show .nav-mark.on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .3s ease; }
 body.dragging-look .nav-mark { pointer-events: none !important; }
+
+/* hi-fi: Spotify now playing, drawn on the tape deck's face (scene/hifi.js) */
+.hifi-now {
+  display: flex; gap: 22px; padding: 22px; box-sizing: border-box; border-radius: 6px;
+  background: linear-gradient(#1d1d1b, #151514); color: #ece9e2;
+  box-shadow: inset 0 0 0 2px #2a2a27, inset 0 2px 0 rgba(255,255,255,.05);
+  font: 500 16px/1.25 "Helvetica Neue", Helvetica, Arial, sans-serif; user-select: none;
+  transition: opacity .8s ease; pointer-events: auto;
+}
+.hifi-now.off { opacity: 0; pointer-events: none; }
+.hn-art { flex: 0 0 226px; height: 226px; border-radius: 3px; background: #2a2a27; overflow: hidden; }
+.hn-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hn-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.hn-state { font-size: 12px; letter-spacing: .22em; text-transform: uppercase; color: #8d8a83; display: flex; align-items: center; gap: 8px; }
+.hn-state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #55534e; }
+.hifi-now.playing .hn-state::before { background: #e2561c; box-shadow: 0 0 8px #e2561c; }
+.hn-name { margin-top: 14px; font-size: 24px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hn-artist { margin-top: 6px; color: #a9a59d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hn-bar { margin-top: auto; height: 3px; background: #34332f; border-radius: 2px; overflow: hidden; }
+.hn-bar span { display: block; height: 100%; width: 0; background: #ece9e2; }
+.hn-time { display: flex; justify-content: space-between; margin-top: 6px; font-size: 12px; color: #8d8a83; font-variant-numeric: tabular-nums; }
+.hn-keys { display: flex; gap: 10px; margin-top: 12px; }
+.hn-keys button { width: 52px; height: 34px; border: 0; border-radius: 3px; background: #e9e6df; color: #1d1d1b; cursor: pointer; display: grid; place-items: center;
+  box-shadow: 0 2px 0 #9c9990; }
+.hn-keys button:active { transform: translateY(1px); box-shadow: 0 1px 0 #9c9990; }
+.hn-keys button.hn-play { background: #e2561c; color: #fff; box-shadow: 0 2px 0 #9e3a12; }
+.hn-keys svg { width: 18px; height: 18px; fill: currentColor; stroke: currentColor; stroke-width: 2.4; stroke-linejoin: round; }
+.hn-keys .i-pause { fill: none; display: none; }
+.hifi-now.playing .hn-keys .i-pause { display: inline; }
+.hifi-now.playing .hn-keys .i-play { display: none; }

@@ -173,3 +173,13 @@ about an alarm (at the time, the Mac's volume is set and your wake playlist play
 sound loops for 10 minutes; `caffeinate -i` keeps the Mac awake until it rings, so leave it
 plugged in with the lid open). You can set several alarms, as clock times or "in 8 hours". If Stop isn't pressed, an alarm rings again every 5 minutes for an hour. Presets (Settings › Presets, e.g. Uni days, Weekend) hold the sleep and wake playlists, sleep timer, alarm volume and alarm list, and are picked at the top of the music prompt. Settings: sleep/sleep.json (git-ignored). Server side: sleep/sleepsvc.py,
 background jobs: sleep/runner.py. The first time, macOS asks to let the Terminal control Spotify.
+
+## Hi-fi: Spotify now playing
+
+When Spotify is playing (or paused) on the Mac, the tape deck in the hi-fi unit turns into a
+now-playing display: cover, title, artist, progress and ⏮ ⏯ ⏭ keys. The cover's colour
+lights the wall and floor around it, softly by day and more at night. It reads Spotify through
+AppleScript (`hifi/hifisvc.py`, routes `/api/hifi/now|art|playpause|next|previous`) and never
+opens Spotify itself; with Spotify closed the deck looks as modelled. The first time, macOS
+asks whether Terminal (or Python) may control Spotify: allow it in System Settings →
+Privacy & Security → Automation.

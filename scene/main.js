@@ -14,6 +14,7 @@ import { createCity } from "./city.js";
 import { createRoom, WINDOW } from "./room.js";
 import { createBakedRoom } from "./bakedRoom.js";
 import { createFlight } from "./flight.js";
+import { createHifi } from "./hifi.js";
 import { STATIONS, SHEETS, sheetPose, sheetView, SWITCH, createWallScreens, createWallClock } from "./walls.js";
 
 const params = new URLSearchParams(location.search);
@@ -361,6 +362,7 @@ document.body.classList.add("scene-on");
 
 // ---------- wall screens (sub-pages) and the wall clock ----------
 const walls = createWallScreens(cssScene, S);
+const hifi = createHifi({ scene, cssScene, S });
 const wallClock = createWallClock();
 scene.add(wallClock.group);
 setTimeout(() => { for (const id of Object.keys(STATIONS)) walls.load(id); }, 2500); // preload so the walls show live pages
@@ -405,7 +407,7 @@ const nearAngle = (a, from) => a + Math.PI * 2 * Math.round((from - a) / (Math.P
 const isUi = (t) => t.closest?.(".holo, .topbar, .viewer, dialog, .toast, .wall-screen.active, .wall-back, .board-pick");
 // Things you can click or select. Anywhere else (including the plain parts of the holograms)
 // starts a drag to look around.
-const isInteractive = (t) => t.closest?.("a, button, input, textarea, select, label, [contenteditable], .holo-email, .holo-ask, .tile, li[data-i], .mw-list, .viewer, dialog, .toast, .topbar, .menu, .wall-screen.active, .wall-back, .board-pick, .nav-mark");
+const isInteractive = (t) => t.closest?.("a, button, input, textarea, select, label, [contenteditable], .holo-email, .holo-ask, .tile, li[data-i], .mw-list, .viewer, dialog, .toast, .topbar, .menu, .wall-screen.active, .wall-back, .board-pick, .nav-mark, .hifi-now");
 let drag = null;
 addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || isInteractive(e.target) || !viewer.hidden || cam.at || cam.fly || flight.active) return;
@@ -434,10 +436,11 @@ addEventListener("click", (e) => {
   if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) return;
   if (isUi(e.target) || !viewer.hidden || cam.fly || e.target.closest?.("a, button, input, select, .wall-screen")) return;
   if (overSwitch(e)) flipSwitch();
+  else hifi.press(hifi.buttonAt(e.clientX, e.clientY, camera));
 });
 addEventListener("pointermove", (e) => {
   if (drag || cam.fly) return;
-  const on = !isUi(e.target) && overSwitch(e);
+  const on = !isUi(e.target) && (overSwitch(e) || (e.target.tagName === "CANVAS" && !!hifi.buttonAt(e.clientX, e.clientY, camera)));
   document.body.classList.toggle("over-switch", on);
 });
 addEventListener("pointercancel", endDrag);
@@ -611,6 +614,7 @@ function frame() {
   scene.fog.color.copy(p.horizon);
   city.update(elapsed, dt, p);
   room.update(elapsed, sunDir, moonDir, p, moonLight);
+  hifi.update(dt, p.night);
   if (board.spot) board.spot.intensity = board.active ? 9 * (room.lampLevel ? room.lampLevel() : 0) : 0;
   if (switchParts.rocker) {
     const on = room.lightsOn(), lv = room.lampLevel();
