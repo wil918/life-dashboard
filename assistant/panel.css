@@ -59,3 +59,5 @@
 .asst-form button { border: 1px solid var(--asst-fg); background: var(--asst-fg); color: var(--asst-bg); border-radius: 3px; padding: 7px 14px; }
 .asst-busy .asst-form button { opacity: .5; }
 .asst-card-result.err { color: #b8432a; }
+select.asst-model { border: 0; background: none; color: var(--asst-muted); font: 12px var(--asst-font); padding: 0; cursor: pointer; }
+select.asst-model:hover { color: var(--asst-fg); }

@@ -11,14 +11,42 @@ import assistsvc  # noqa: E402
 
 SNAP = {
     "settings": {"currency": "GBP"},
-    "lists": [{"id": "L1", "name": "Personal"}, {"id": "L2", "name": "University"}],
-    "todos": [{"id": "t1", "list": "L2", "text": "Essay draft", "due": "2026-12-10", "priority": 1, "done": False},
-              {"id": "t2", "list": "L1", "text": "Old thing", "done": True}],
     "subs": [{"name": "Netflix", "cost": 10.99, "cycle": "monthly", "next": "2026-12-14", "active": True}],
     "series": [{"id": "s1", "title": "Chainsaw Man", "kind": "manga", "current": 150, "total": None, "status": "active"}],
     "sites": [{"id": "w1", "name": "Twitch", "url": "https://www.twitch.tv/"}],
 }
 CFG = dict(assistsvc.DEFAULTS)
+TASKS = [{"id": "t1", "title": "Essay draft", "deadline": "2026-12-10T17:00", "importance": 5, "status": "pending",
+          "categories": [{"id": "c1", "name": "University"}]},
+         {"id": "t2", "title": "Old thing", "status": "done", "categories": []}]
+CATS = [{"id": "c1", "name": "University"}, {"id": "c2", "name": "Money"}]
+
+
+def fake_fashion(calls=None):
+    def f(method, route, body=None, query=""):
+        if calls is not None:
+            calls.append((method, route, body))
+        if route == "tasks" and method == "GET":
+            return TASKS
+        if route.startswith("tasks/") and method == "GET":
+            t = next((t for t in TASKS if t["id"] == route[6:]), None)
+            if not t:
+                raise LookupError("not found")
+            return t
+        if route == "categories":
+            return CATS
+        return {"ok": True}
+    return f
+
+
+def setUpModule():
+    global _orig
+    _orig = assistsvc.fashion
+    assistsvc.fashion = fake_fashion()
+
+
+def tearDownModule():
+    assistsvc.fashion = _orig
 
 
 def scripted(*steps):
@@ -39,23 +67,33 @@ def call(tool, **args):
 
 class ChatTests(unittest.TestCase):
     def test_reads_trackers_then_answers(self):
-        m = scripted(call("get_todos"), {"content": "Essay draft is due Wed 10 Dec."})
-        out = assistsvc.chat([{"role": "user", "content": "what's due?"}], SNAP, model=m, cfg=CFG)
+        m = scripted(call("get_tasks"), {"content": "Essay draft is due Wed 10 Dec."})
+        events = []
+        out = assistsvc.chat([{"role": "user", "content": "what's due?"}], SNAP, model=m, cfg=CFG, emit=events.append)
         self.assertEqual(out["reply"], "Essay draft is due Wed 10 Dec.")
-        self.assertEqual(out["looked_at"], ["to-dos"])
+        self.assertEqual(out["looked_at"], ["tasks"])
+        self.assertEqual(events, [{"type": "status", "text": "Checking your tasks…"}])
         tool_msg = json.loads(m.seen[1][-1]["content"])
-        self.assertEqual([t["text"] for t in tool_msg["todos"]], ["Essay draft"])  # done items hidden
-        self.assertEqual(tool_msg["todos"][0]["list"], "University")
+        self.assertEqual([t["title"] for t in tool_msg["tasks"]], ["Essay draft"])  # done items hidden
+        self.assertEqual(tool_msg["tasks"][0], {"id": "t1", "title": "Essay draft", "due": "2026-12-10",
+                                                "high_priority": True, "status": "pending", "categories": ["University"]})
+
+    def test_system_prompt_stable_time_on_last_message(self):
+        m = scripted({"content": "hi"})
+        assistsvc.chat([{"role": "user", "content": "hello"}], SNAP, model=m, cfg=CFG)
+        self.assertNotRegex(m.seen[0][0]["content"], r"\d\d:\d\d")
+        self.assertRegex(m.seen[0][-1]["content"], r"^\[\d\d:\d\d\] hello$")
 
     def test_action_becomes_proposal_not_done(self):
-        m = scripted(call("add_task", text="Pay rent", due="2026-12-20", priority=1),
+        m = scripted(call("add_task", text="Pay rent", due="2026-12-20", high_priority=True, category="money"),
                      {"content": "I've suggested a to-do."})
         out = assistsvc.chat([{"role": "user", "content": "remind me to pay rent"}], SNAP, model=m, cfg=CFG)
         self.assertEqual(len(out["proposals"]), 1)
         p = out["proposals"][0]
         self.assertEqual(p["tool"], "add_task")
-        self.assertEqual(p["args"], {"text": "Pay rent", "due": "2026-12-20", "priority": 1, "list": ""})
-        self.assertFalse(p["server"])
+        self.assertEqual(p["args"], {"text": "Pay rent", "due": "2026-12-20", "high_priority": True,
+                                     "category_id": "c2", "category": "Money"})
+        self.assertTrue(p["server"])
         self.assertIn("not done yet", m.seen[1][-1]["content"])
 
     def test_bad_actions_refused(self):
@@ -64,7 +102,7 @@ class ChatTests(unittest.TestCase):
         out = assistsvc.chat([{"role": "user", "content": "x"}], SNAP, model=m, cfg=CFG)
         self.assertEqual(out["proposals"], [])
         self.assertIn("not in the allowed list", m.seen[1][-1]["content"])
-        self.assertIn("no to-do", m.seen[2][-1]["content"])
+        self.assertIn("no task", m.seen[2][-1]["content"])
         self.assertIn("no such tool", m.seen[3][-1]["content"])
 
     def test_string_arguments_and_think_tags(self):
@@ -104,8 +142,30 @@ class RunTests(unittest.TestCase):
         self.assertEqual(opened, ["Notes"])
 
     def test_page_actions_not_runnable_on_server(self):
-        st, _ = assistsvc.run_action("add_task", {"text": "x"}, CFG)
+        st, _ = assistsvc.run_action("set_series_progress", {"id": "s1", "current": 3}, CFG)
         self.assertEqual(st, 400)
+
+    def test_tasks_go_to_shared_list(self):
+        calls = []
+        api = fake_fashion(calls)
+        st, res = assistsvc.run_action("add_task", {"text": "Pay rent", "due": "2026-12-20", "category": "University"}, CFG, tasks_api=api)
+        self.assertEqual(st, 200)
+        self.assertEqual(calls[-1], ("POST", "tasks", {"title": "Pay rent", "deadline": "2026-12-20", "importance": 3,
+                                                       "importance_source": "user", "categories": ["c1"]}))
+        st, _ = assistsvc.run_action("complete_task", {"id": "t1"}, CFG, tasks_api=api)
+        self.assertEqual((st, calls[-1][:2]), (200, ("POST", "tasks/t1/complete")))
+        st, _ = assistsvc.run_action("complete_task", {"id": "zzz"}, CFG, tasks_api=api)
+        self.assertEqual(st, 400)
+
+    def test_stream_events(self):
+        out = []
+        orig = assistsvc.chat
+        assistsvc.chat = lambda msgs, snap, cfg=None, emit=None: (emit({"type": "delta", "text": "Hi"}), {"type": "done", "reply": "Hi"})[1]
+        try:
+            assistsvc.chat_stream(b'{"messages": []}', out.append)
+        finally:
+            assistsvc.chat = orig
+        self.assertEqual([json.loads(x)["type"] for x in out], ["delta", "done"])
 
     def test_save_draft_needs_known_email_and_uses_mail_drafts(self):
         row = {"from_name": "Sam", "from_addr": "sam@example.com", "subject": "Saturday"}

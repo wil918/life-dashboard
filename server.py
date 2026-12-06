@@ -111,6 +111,23 @@ class Handler(SimpleHTTPRequestHandler):
                 self._send_json(413, {"error": "request too large"})
                 return True
             body = self.rfile.read(length)
+        if method == "POST" and parsed.path == "/api/assistant/chat":
+            # Streamed: one JSON event per line, so the reply appears as it is written.
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            self.close_connection = True
+
+            def write(chunk):
+                self.wfile.write(chunk)
+                self.wfile.flush()
+            try:
+                assistsvc.chat_stream(body, write)
+            except (BrokenPipeError, ConnectionResetError):
+                pass   # the page was closed mid-reply
+            return True
         self._send_json(*assistsvc.handle_api(method, parsed.path, body))
         return True
 
