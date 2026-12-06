@@ -5,7 +5,9 @@
       pauses Spotify and puts its volume back.
   runner.py alarm <epoch> <spotify-uri or -> <mac-volume 0-100>
       waits until the alarm time, unmutes the Mac and sets its volume, then plays the
-      wake playlist in Spotify (rising volume) or loops a system sound for 10 minutes.
+      wake playlist in Spotify (rising volume) or loops a system sound for RING_SECS.
+      If nobody presses Stop (which ends this process), it rings again every
+      REPEAT_GAP seconds, for up to REPEAT_FOR seconds after the first ring ends.
 
 Waiting uses the wall clock in short steps, so a stretch of system sleep can't push it late.
 caffeinate -i -w <this pid> keeps the Mac from idle-sleeping while this runs.
@@ -18,6 +20,8 @@ FADE_SECS = 60
 ALARM_SOUND = "/System/Library/Sounds/Radar.aiff"
 ALARM_SOUND_FALLBACK = "/System/Library/Sounds/Glass.aiff"
 RING_SECS = 10 * 60
+REPEAT_GAP = 5 * 60
+REPEAT_FOR = 60 * 60
 
 
 def osa(script, *args):
@@ -61,11 +65,8 @@ def timer(end, fade):
         set_spotify_volume(start_vol)
 
 
-def alarm(at, uri, volume):
-    wait_until(at)
-    osa("on run argv\nset volume without output muted\nset volume output volume (item 1 of argv as integer)\nend run", int(volume))
-    if uri and uri != "-":
-        osa("""on run argv
+def ring_spotify(uri):
+    osa("""on run argv
   if application "Spotify" is not running then
     do shell script "open -g -a Spotify"
     delay 4
@@ -75,17 +76,32 @@ def alarm(at, uri, volume):
     play track (item 1 of argv)
   end tell
 end run""", uri)
-        for v in range(30, 81, 5):   # rise gently over about two minutes
-            time.sleep(10)
-            set_spotify_volume(v)
-        time.sleep(RING_SECS)  # stays "ringing" so the dashboard shows Stop; music keeps playing
-        return
+    end = time.time() + RING_SECS
+    for v in range(30, 81, 5):   # rise gently over about two minutes
+        time.sleep(10)
+        set_spotify_volume(v)
+    wait_until(end)
+    osa('if application "Spotify" is running then tell application "Spotify" to pause')
+
+
+def ring_sound():
     end = time.time() + RING_SECS
     while time.time() < end:
         r = subprocess.run(["afplay", ALARM_SOUND]).returncode
         if r != 0:
             subprocess.run(["afplay", ALARM_SOUND_FALLBACK])
         time.sleep(0.6)
+
+
+def alarm(at, uri, volume, ring=None):
+    ring = ring or ((lambda: ring_spotify(uri)) if uri and uri != "-" else ring_sound)
+    wait_until(at)
+    osa("on run argv\nset volume without output muted\nset volume output volume (item 1 of argv as integer)\nend run", int(volume))
+    ring()
+    give_up = time.time() + REPEAT_FOR
+    while time.time() + REPEAT_GAP <= give_up:
+        wait_until(time.time() + REPEAT_GAP)
+        ring()
 
 
 if __name__ == "__main__":

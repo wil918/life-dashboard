@@ -90,17 +90,63 @@ class SleepTest(unittest.TestCase):
     def test_alarm(self):
         st, body = self.post("alarm", {"time": "07:30"})
         self.assertEqual(st, 200)
-        self.assertEqual(body["alarm"]["time"], "07:30")
-        self.assertFalse(body["alarm"]["ringing"])
+        self.assertEqual(body["alarms"][0]["time"], "07:30")
+        self.assertFalse(body["ringing"])
         runner, caff = self.spawned
         self.assertEqual(runner[2:3], ["alarm"])
         self.assertEqual(runner[4:], ["-", "50"])
         self.assertEqual(caff[:3], ["caffeinate", "-i", "-w"])
         st, body = sleepsvc.handle_api("GET", "/api/sleep/status")
-        self.assertEqual(body["alarm"]["time"], "07:30")
+        self.assertEqual(body["alarms"][0]["time"], "07:30")
         st, body = self.post("alarm/stop", {})
-        self.assertNotIn("alarm", body)
+        self.assertEqual(body["alarms"], [])
         self.assertEqual(self.killed, [1001, 1002])
+
+    def test_several_alarms_and_relative_times(self):
+        st, body = self.post("alarm", {"alarms": [{"time": "07:30"}, {"time": "07:40"}, {"in_hours": 8}]})
+        self.assertEqual(st, 200)
+        self.assertEqual(len(body["alarms"]), 3)
+        self.assertEqual(len(self.spawned), 6)
+        rel = [a for a in body["alarms"] if a["at"] - time.time() > 7.9 * 3600 and a["at"] - time.time() < 8.01 * 3600]
+        self.assertTrue(rel or any(abs(a["at"] - time.time() - 8 * 3600) < 90 for a in body["alarms"]))
+        self.assertEqual(sleepsvc.load_settings()["alarms"], [{"time": "07:30"}, {"time": "07:40"}, {"in_hours": 8.0}])
+        # cancel just one
+        one = body["alarms"][0]["id"]
+        st, body = self.post("alarm/stop", {"id": one})
+        self.assertEqual(len(body["alarms"]), 2)
+        self.assertEqual(len(self.killed), 2)
+        # setting again replaces the rest
+        self.post("alarm", {"alarms": [{"time": "06:00"}]})
+        self.assertEqual(len(self.killed), 6)
+        self.assertEqual(self.post("alarm", {"alarms": [{"time": "nope"}]})[0], 400)
+        self.assertEqual(self.post("alarm", {"alarms": [{"in_hours": 30}]})[0], 400)
+        self.assertEqual(self.post("alarm", {"alarms": [{"time": "07:00"}] * 9})[0], 400)
+
+    def test_old_single_alarm_state_is_migrated(self):
+        sleepsvc._write(sleepsvc.STATE, {"alarm": {"pid": 5, "caff": 6, "at": time.time() + 60, "time": "07:30"}})
+        st, body = sleepsvc.handle_api("GET", "/api/sleep/status")
+        self.assertEqual(body["alarms"][0]["time"], "07:30")
+
+    def test_presets(self):
+        st, body = self.post("presets", {"preset": {"name": ""}})
+        self.assertEqual(st, 400)
+        st, body = self.post("presets", {"preset": {"name": "Uni days", "playlist": "https://open.spotify.com/playlist/37i9dQZF1DWZd79rJ6a7lp",
+                                                    "minutes": 45, "alarm_volume": 70, "alarms": [{"time": "07:00"}, {"time": "07:10"}]}})
+        self.assertEqual(st, 200)
+        pid = body["id"]
+        self.post("presets", {"preset": {"name": "Weekend", "alarms": [{"in_hours": 10}]}})
+        st, body = self.post("presets", {"preset": {"id": pid, "name": "Uni", "wake_playlist": "bad link"}})
+        self.assertEqual(st, 400)
+        st, body = self.post("presets", {"preset": {"id": pid, "name": "Uni"}})
+        self.assertEqual([p["name"] for p in body["settings"]["presets"]], ["Uni", "Weekend"])
+        st, body = self.post("presets/apply", {"id": pid})
+        s = body["settings"]
+        self.assertEqual((s["preset"], s["minutes"], s["alarm_volume"], s["playlist_name"]), (pid, 45, 70, "Night"))
+        self.assertEqual(s["alarms"], [{"time": "07:00"}, {"time": "07:10"}])
+        st, body = self.post("presets/delete", {"id": pid})
+        self.assertEqual([p["name"] for p in body["settings"]["presets"]], ["Weekend"])
+        self.assertEqual(body["settings"]["preset"], "")
+        self.assertEqual(self.post("presets/apply", {"id": pid})[0], 404)
 
     def test_next_alarm_rolls_to_tomorrow(self):
         now = datetime(2026, 12, 6, 23, 0)
@@ -112,12 +158,33 @@ class SleepTest(unittest.TestCase):
         self.post("alarm", {"time": "07:30"})
         self.killed.append(1001)   # runner exited
         st, body = sleepsvc.handle_api("GET", "/api/sleep/status")
-        self.assertNotIn("alarm", body)
+        self.assertEqual(body["alarms"], [])
 
     def test_not_mac(self):
         with mock.patch.object(sleepsvc, "IS_MAC", False):
             self.assertEqual(self.post("alarm", {"time": "07:30"})[0], 501)
             self.assertEqual(self.post("settings", {"minutes": 40})[0], 200)
+
+
+
+class RunnerTest(unittest.TestCase):
+    def test_alarm_rings_again_every_5_minutes_for_an_hour(self):
+        import runner
+        clock = [1000.0]
+        rings = []
+        with mock.patch.object(runner.time, "time", lambda: clock[0]), \
+             mock.patch.object(runner, "wait_until", lambda t: clock.__setitem__(0, max(clock[0], t))), \
+             mock.patch.object(runner, "osa", lambda *a: ""):
+            def ring():
+                rings.append(clock[0])
+                clock[0] += runner.RING_SECS
+            runner.alarm(2000, "-", 50, ring=ring)
+        self.assertEqual(rings[0], 2000)
+        gaps = {round(b - a) for a, b in zip(rings, rings[1:])}
+        self.assertEqual(gaps, {runner.RING_SECS + runner.REPEAT_GAP})
+        first_end = 2000 + runner.RING_SECS
+        self.assertLessEqual(rings[-1], first_end + runner.REPEAT_FOR)
+        self.assertGreater(rings[-1] + runner.RING_SECS + runner.REPEAT_GAP, first_end + runner.REPEAT_FOR)
 
 
 if __name__ == "__main__":

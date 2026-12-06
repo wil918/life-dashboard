@@ -12,7 +12,7 @@
   const fmt = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const MINUTES = [15, 30, 45, 60, 90];
 
-  let box, btn, status = { settings: {} }, step = null, note = "", pollTimer = null, busy = false;
+  let box, btn, status = { settings: {}, alarms: [] }, step = null, note = "", pollTimer = null, busy = false;
 
   async function api(path, body) {
     const opts = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
@@ -28,14 +28,14 @@
     return data;
   }
   async function refresh() {
-    try { const s = await api("status"); status = s; } catch { status = { settings: status.settings || {}, offline: true }; }
-    if (status.alarm?.ringing && isOn()) setOn(false, { quiet: true });
+    try { const s = await api("status"); status = s; } catch { status = { settings: status.settings || {}, alarms: [], offline: true }; }
+    if (status.ringing && isOn()) setOn(false, { quiet: true });
     render();
     schedulePoll();
   }
   function schedulePoll() {
     clearTimeout(pollTimer);
-    if (isOn() || status.timer || status.alarm) pollTimer = setTimeout(refresh, status.alarm?.ringing ? 5000 : 20000);
+    if (isOn() || status.timer || status.alarms?.length) pollTimer = setTimeout(refresh, status.ringing ? 5000 : 20000);
   }
 
   const isOn = () => document.body.classList.contains("sleep-mode");
@@ -49,6 +49,7 @@
       for (const id of ["#holoEmail", "#holoAsk"]) { const p = $(id); if (p && !p.hidden) p.querySelector(".holo-close")?.click(); }
       if ($("#viewer") && !$("#viewer").hidden) $("#homeBtn")?.click();
       step = quiet ? null : "music";
+      draftAlarms = null;
       note = "";
     } else step = null;
     render();
@@ -80,9 +81,23 @@
     return form;
   }
 
+  function presetChips() {
+    const s = status.settings, list = s.presets || [];
+    if (!list.length) return null;
+    const row = h("div", { className: "sl-chips sl-presets", role: "radiogroup", ariaLabel: "Preset" });
+    for (const p of list) {
+      const c = h("button", { type: "button", textContent: p.name });
+      c.setAttribute("role", "radio");
+      c.setAttribute("aria-checked", String(p.id === s.preset));
+      c.addEventListener("click", () => act(async () => { status.settings = (await api("presets/apply", { id: p.id })).settings; draftAlarms = null; }));
+      row.append(c);
+    }
+    return row;
+  }
+
   function musicStep() {
     const s = status.settings;
-    const wrap = h("div", { className: "sl-step" }, h("p", { className: "sl-q", textContent: "Music to fall asleep to?" }));
+    const wrap = h("div", { className: "sl-step" }, presetChips(), h("p", { className: "sl-q", textContent: "Music to fall asleep to?" }));
     if (!s.playlist || step === "music-edit") {
       wrap.append(h("p", { className: "sl-sub", textContent: "Paste the link to your sleep playlist (Spotify: Share › Copy link to playlist)." }),
         playlistField("playlist", "open.spotify.com/playlist/…", () => { step = "music"; }));
@@ -106,19 +121,78 @@
     return wrap;
   }
 
+  // ---------- alarms ----------
+  const HOURS = [6, 7, 7.5, 8, 8.5, 9, 10, 11, 12];
+  const addHours = (hrs) => new Date(Date.now() + hrs * 3600e3).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  // An editable list of alarms, each a clock time or "in N hours". Edits the array in place.
+  function alarmsEditor(list, onChange) {
+    const box = h("div", { className: "sl-alarms" });
+    const draw = () => {
+      onChange?.();
+      box.replaceChildren();
+      list.forEach((a, i) => {
+        const row = h("div", { className: "sl-alarm" });
+        const mode = h("select", { className: "sl-mode" }, h("option", { value: "time", textContent: "At" }), h("option", { value: "in", textContent: "In" }));
+        mode.value = "in_hours" in a ? "in" : "time";
+        mode.setAttribute("aria-label", "Alarm type");
+        mode.addEventListener("change", () => { list[i] = mode.value === "in" ? { in_hours: 8 } : { time: status.settings.alarm_time || "07:30" }; draw(); });
+        row.append(mode);
+        if ("in_hours" in a) {
+          const sel = h("select", { className: "sl-hours" });
+          for (const n of new Set([...HOURS, a.in_hours].sort((x, y) => x - y))) sel.append(h("option", { value: n, textContent: n + (n === 1 ? " hour" : " hours"), selected: n === a.in_hours }));
+          sel.setAttribute("aria-label", "Hours from now");
+          const at = h("span", { className: "sl-at", textContent: "≈ " + addHours(a.in_hours) });
+          sel.addEventListener("change", () => { a.in_hours = +sel.value; at.textContent = "≈ " + addHours(a.in_hours); });
+          row.append(sel, at);
+        } else {
+          const t = h("input", { type: "time", value: a.time || "07:30", className: "sl-time" });
+          t.setAttribute("aria-label", "Alarm time");
+          t.addEventListener("change", () => { a.time = t.value; });
+          row.append(t);
+        }
+        const x = h("button", { type: "button", className: "sl-x", title: "Remove this alarm", textContent: "×" });
+        x.addEventListener("click", () => { list.splice(i, 1); draw(); });
+        row.append(x);
+        box.append(row);
+      });
+      if (list.length < 8) {
+        const add = h("button", { type: "button", className: "sl-add", textContent: "+ Add alarm" });
+        add.addEventListener("click", () => {
+          const last = list[list.length - 1];
+          // a new clock alarm 10 minutes after the last one, as a backup
+          let next = { time: "07:30" };
+          if (last?.time) { const [hh, mm] = last.time.split(":").map(Number); const m = (hh * 60 + mm + 10) % 1440; next = { time: String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0") }; }
+          else if (last?.in_hours) next = { in_hours: last.in_hours + 0.25 };
+          list.push(next); draw();
+        });
+        box.append(add);
+      }
+    };
+    draw();
+    return box;
+  }
+
+  let draftAlarms = null;
   function alarmStep() {
     const s = status.settings;
-    const wrap = h("div", { className: "sl-step" }, h("p", { className: "sl-q", textContent: status.alarm ? `Alarm is set for ${status.alarm.time}. Change it?` : "Set an alarm?" }));
-    const time = h("input", { type: "time", value: status.alarm?.time || s.alarm_time || "07:30", className: "sl-time" });
-    time.setAttribute("aria-label", "Alarm time");
-    wrap.append(time, choiceButtons(
-      button(status.alarm ? "Update alarm" : "Set alarm", () => act(async () => { await api("alarm", { time: time.value }); step = null; }), true),
-      button(status.alarm ? "Keep it" : "No alarm", () => { step = null; note = ""; render(); }),
+    if (!draftAlarms) draftAlarms = JSON.parse(JSON.stringify(s.alarms?.length ? s.alarms : [{ time: s.alarm_time || "07:30" }]));
+    const set = (status.alarms || []).filter((a) => !a.ringing);
+    const q = set.length ? `${set.length === 1 ? "An alarm is" : set.length + " alarms are"} set. Change ${set.length === 1 ? "it" : "them"}?` : "Set an alarm?";
+    const label = () => { const n = draftAlarms.length; return n ? (n === 1 ? "Set alarm" : `Set ${n} alarms`) : "Clear alarms"; };
+    const go = button(label(), () => act(async () => {
+      if (draftAlarms.length) await api("alarm", { alarms: draftAlarms }); else await api("alarm/stop", {});
+      step = null; draftAlarms = null;
+    }), true);
+    const wrap = h("div", { className: "sl-step" }, h("p", { className: "sl-q", textContent: q }), alarmsEditor(draftAlarms, () => { go.textContent = label(); }));
+    wrap.append(choiceButtons(
+      go,
+      button(set.length ? "Keep as is" : "No alarm", () => { step = null; draftAlarms = null; note = ""; render(); }),
     ));
-    if (!s.wake_playlist) wrap.append(h("p", { className: "sl-sub", textContent: "Rings with a Mac sound. To wake to music, add a wake playlist in Settings." }));
+    wrap.append(h("p", { className: "sl-sub", textContent: "If you don't press Stop, it rings again every 5 minutes for an hour." + (s.wake_playlist ? "" : " Add a wake playlist in Settings to wake to music.") }));
     return wrap;
   }
 
+  // ---------- settings and presets ----------
   function settingsStep() {
     const s = status.settings;
     const wrap = h("div", { className: "sl-step" }, h("p", { className: "sl-q", textContent: "Sleep settings" }));
@@ -134,9 +208,64 @@
     fade.addEventListener("change", () => act(async () => { status.settings = (await api("settings", { fade: fade.checked })).settings; }));
     const shuf = h("input", { type: "checkbox", checked: !!s.shuffle });
     shuf.addEventListener("change", () => act(async () => { status.settings = (await api("settings", { shuffle: shuf.checked })).settings; }));
-    wrap.append(pl("playlist", "Sleep playlist"), pl("wake_playlist", "Wake playlist"),
+    const presets = h("div", { className: "sl-preset-list" });
+    for (const p of s.presets || []) {
+      const b = h("button", { type: "button", className: "sl-playlist", textContent: p.name });
+      b.addEventListener("click", () => { editing = JSON.parse(JSON.stringify(p)); step = "preset"; render(); });
+      presets.append(b);
+    }
+    const add = h("button", { type: "button", className: "sl-add", textContent: "+ New preset" });
+    add.addEventListener("click", () => {
+      editing = { name: "", playlist: s.playlist, playlist_name: s.playlist_name, wake_playlist: s.wake_playlist, wake_playlist_name: s.wake_playlist_name,
+        minutes: s.minutes, alarm_volume: s.alarm_volume, alarms: JSON.parse(JSON.stringify(s.alarms || [])) };
+      step = "preset"; render();
+    });
+    presets.append(add);
+    wrap.append(row("Presets", presets), pl("playlist", "Sleep playlist"), pl("wake_playlist", "Wake playlist"),
       row("Alarm volume", vol), row("Shuffle", shuf), row("Fade out at the end", fade),
       choiceButtons(button("Done", () => { step = null; render(); })));
+    return wrap;
+  }
+
+  const spotifyLink = (uri) => { const m = /^spotify:(\w+):(\w+)$/.exec(uri || ""); return m ? `https://open.spotify.com/${m[1]}/${m[2]}` : ""; };
+  let editing = null;
+  function presetStep() {
+    const p = editing;
+    const wrap = h("div", { className: "sl-step sl-preset" }, h("p", { className: "sl-q", textContent: p.id ? "Edit preset" : "New preset" }));
+    const row = (label, ...kids) => h("label", { className: "sl-row" }, h("span", { textContent: label }), ...kids);
+    const name = h("input", { type: "text", value: p.name || "", placeholder: "Uni days", maxLength: 40, className: "sl-input" });
+    name.addEventListener("input", () => { p.name = name.value; });
+    const link = (key) => {
+      const i = h("input", { type: "url", value: spotifyLink(p[key]), placeholder: "Spotify playlist link (optional)", className: "sl-input", spellcheck: false });
+      i.addEventListener("input", () => { p[key] = i.value; });
+      return i;
+    };
+    const chips = h("div", { className: "sl-chips" });
+    const drawChips = () => {
+      chips.replaceChildren();
+      for (const m of MINUTES) {
+        const c = h("button", { type: "button", textContent: m + " min" });
+        c.setAttribute("aria-checked", String(m === p.minutes));
+        c.addEventListener("click", () => { p.minutes = m; drawChips(); });
+        chips.append(c);
+      }
+    };
+    drawChips();
+    const vol = h("input", { type: "range", min: 10, max: 100, step: 5, value: p.alarm_volume ?? 50 });
+    vol.addEventListener("input", () => { p.alarm_volume = +vol.value; });
+    p.alarms = p.alarms || [];
+    wrap.append(row("Name", name), row("Sleep playlist", link("playlist")), row("Wake playlist", link("wake_playlist")),
+      row("Sleep timer", chips), row("Alarm volume", vol), h("div", { className: "sl-row sl-row-top" }, h("span", { textContent: "Alarms" }), alarmsEditor(p.alarms)));
+    const btns = [
+      button("Save", () => act(async () => {
+        const r = await api("presets", { preset: p });
+        status.settings = r.settings; step = "settings"; editing = null;
+      }), true),
+      button("Back", () => { step = "settings"; editing = null; note = ""; render(); }),
+    ];
+    if (p.id) btns.splice(1, 0, button("Delete", () => act(async () => { status.settings = (await api("presets/delete", { id: p.id })).settings; step = "settings"; editing = null; })));
+    wrap.append(choiceButtons(...btns));
+    setTimeout(() => { if (!p.name) name.focus(); }, 30);
     return wrap;
   }
 
@@ -157,10 +286,11 @@
       x.addEventListener("click", () => act(() => api("music/stop", {})));
       parts.push(h("span", {}, "Music off at " + fmt(status.timer.ends), x));
     }
-    if (status.alarm && !status.alarm.ringing) {
-      const x = h("button", { type: "button", className: "sl-x", title: "Cancel the alarm", textContent: "×" });
-      x.addEventListener("click", () => act(() => api("alarm/stop", {})));
-      parts.push(h("span", {}, "Alarm " + fmt(status.alarm.at), x));
+    for (const a of status.alarms || []) {
+      if (a.ringing) continue;
+      const x = h("button", { type: "button", className: "sl-x", title: "Cancel this alarm", textContent: "×" });
+      x.addEventListener("click", () => act(() => api("alarm/stop", { id: a.id })));
+      parts.push(h("span", {}, "Alarm " + fmt(a.at), x));
     }
     return parts.length ? h("p", { className: "sl-status" }, ...parts) : null;
   }
@@ -168,18 +298,22 @@
   function render() {
     if (!box) return;
     box.replaceChildren();
-    if (status.alarm?.ringing) {
+    if (status.ringing) {
       box.hidden = false;
+      const ringing = status.alarms.filter((a) => a.ringing);
       box.append(h("p", { className: "sl-q", textContent: "Good morning" }),
-        choiceButtons(button("Stop alarm", () => act(() => api("alarm/stop", {})), true)));
+        choiceButtons(button("Stop alarm", () => act(async () => { for (const a of ringing) await api("alarm/stop", { id: a.id }); }), true)));
+      const rest = statusLine();
+      if (rest) box.append(rest);
       return;
     }
-    box.hidden = !isOn() && !status.timer && !status.alarm;
+    box.hidden = !isOn() && !status.timer && !status.alarms?.length;
     if (box.hidden) return;
     if (isOn()) {
       if (step === "music" || step === "music-edit") box.append(musicStep());
       else if (step === "alarm") box.append(alarmStep());
       else if (step === "settings") box.append(settingsStep());
+      else if (step === "preset" && editing) box.append(presetStep());
       else if (step?.startsWith("edit-")) box.append(editStep(step.slice(5)));
     }
     if (note) box.append(h("p", { className: "sl-note", textContent: note }));
@@ -189,8 +323,8 @@
         const links = h("p", { className: "sl-links" });
         const music = h("button", { type: "button", textContent: status.timer ? "Music" : "Play music" });
         music.addEventListener("click", () => { step = "music"; note = ""; render(); });
-        const alarm = h("button", { type: "button", textContent: status.alarm ? "Alarm" : "Set alarm" });
-        alarm.addEventListener("click", () => { step = "alarm"; note = ""; render(); });
+        const alarm = h("button", { type: "button", textContent: status.alarms?.length ? "Alarms" : "Set alarm" });
+        alarm.addEventListener("click", () => { step = "alarm"; draftAlarms = null; note = ""; render(); });
         const set = h("button", { type: "button", textContent: "Settings" });
         set.addEventListener("click", () => { step = "settings"; note = ""; render(); });
         const wake = h("button", { type: "button", textContent: "Wake up", className: "sl-wake" });

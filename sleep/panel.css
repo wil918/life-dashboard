@@ -56,3 +56,28 @@ body.sleep-mode #sleepBtn { color: #ffb37a; }
 .sl-links button { padding: 5px 12px; font-size: 13px; color: var(--holo-dim); background: transparent; border-color: rgba(170,222,255,.18); }
 .sl-links .sl-wake { color: #ffcfa6; border-color: rgba(255,190,140,.35); }
 .sl-note { margin: 10px 0 0; color: #ffcfa6; font-size: 16px; }
+
+/* alarms list */
+.sl-alarms { display: grid; gap: 8px; justify-items: center; }
+.sl-alarm { display: flex; align-items: center; gap: 10px; }
+.sl-alarm .sl-time { font-size: 26px; padding: 2px 14px; }
+.sl-mode, .sl-hours {
+  appearance: none; -webkit-appearance: none; padding: 6px 14px; border-radius: 2px; border: 1px solid var(--holo-line);
+  background: rgba(140,205,255,.07); color: var(--holo); font: 600 15px "Rajdhani", sans-serif; letter-spacing: .16em; text-transform: uppercase; color-scheme: dark;
+}
+.sl-hours { font-size: 20px; letter-spacing: .06em; text-transform: none; }
+.sl-at { font-size: 17px; color: var(--holo-dim); min-width: 90px; text-align: left; letter-spacing: .08em; }
+.sl-add { background: none; border: 1px dashed rgba(170,222,255,.25); color: var(--holo-dim); border-radius: 2px; font: 600 13px "Rajdhani", sans-serif; letter-spacing: .2em; text-transform: uppercase; padding: 5px 14px; }
+.sl-add:hover { border-color: rgba(220,245,255,.7); color: var(--holo); }
+
+/* presets */
+.sl-presets button { padding: 6px 16px; font-size: 14px; }
+.sl-preset-list { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.sl-preset-list .sl-playlist { font-size: 16px; padding: 4px 12px; }
+.sl-preset .sl-row { max-width: 640px; }
+.sl-row-top { align-items: flex-start; }
+.sl-input {
+  flex: 1; max-width: 400px; padding: 7px 14px; border-radius: 2px; border: 1px solid var(--holo-line); background: rgba(140,205,255,.07);
+  color: var(--holo); font: 500 17px "Rajdhani", sans-serif; letter-spacing: .05em; outline: none;
+}
+.sl-input:focus { border-color: rgba(220,245,255,.9); }

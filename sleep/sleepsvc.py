@@ -5,8 +5,15 @@ Routes (hooked into server.py, prefix /api/sleep/):
   POST settings       {playlist, wake_playlist, minutes, alarm_time, alarm_volume, shuffle, fade}
   POST music          {minutes}  open Spotify, play the sleep playlist, start the timer
   POST music/stop     stop the timer now (pauses Spotify, ends caffeinate)
-  POST alarm          {time: "07:30"}  set the alarm for the next time it is that time
-  POST alarm/stop     cancel the alarm, or silence it if it is ringing
+  POST alarm          {alarms: [{"time": "07:30"} | {"in_hours": 8}, ...]}  replace the alarms
+                      ({time: "07:30"} alone still sets one)
+  POST alarm/stop     {id?}  cancel one alarm, or with no id every alarm (silences a ringing one)
+  POST presets        {preset: {id?, name, playlist, wake_playlist, minutes, alarm_volume, alarms}}
+  POST presets/delete {id}
+  POST presets/apply  {id}  copy a preset into the current settings
+
+A ringing alarm plays for RING_MINUTES, then rings again every 5 minutes until Stop is
+pressed, for up to an hour after the first ring ends (runner.py).
 
 The timer and the alarm each run as a small detached process (runner.py), watched by
 `caffeinate -i -w <pid>`, so the Mac does not idle-sleep until they finish. They keep
@@ -15,6 +22,7 @@ running if the dashboard server is closed. Settings live in sleep/sleep.json (gi
 import json
 import os
 import re
+import secrets
 import signal
 import subprocess
 import sys
@@ -40,7 +48,12 @@ DEFAULTS = {
     "alarm_volume": 50,      # Mac output volume while the alarm rings, 0-100
     "shuffle": True,
     "fade": True,            # lower Spotify's volume over the last minute
+    "alarms": [{"time": "07:30"}],   # the alarm list offered at bedtime
+    "presets": [],           # [{id, name, playlist, playlist_name, wake_playlist, ..., alarms}]
+    "preset": "",            # id of the preset last applied
 }
+PRESET_KEYS = ("playlist", "playlist_name", "wake_playlist", "wake_playlist_name", "minutes", "alarm_volume", "alarms")
+MAX_ALARMS = 8
 
 _SPOTIFY_RE = re.compile(r"(?:spotify:(playlist|album|artist|track):|open\.spotify\.com/(?:intl-[a-z-]+/)?(playlist|album|artist|track)/)([A-Za-z0-9]{10,40})")
 
@@ -117,11 +130,19 @@ def _kill(pid):
 def load_state():
     st = _read(STATE, {})
     changed = False
-    for key in ("timer", "alarm"):
-        job = st.get(key)
-        if job and not _alive(job.get("pid")):
-            st.pop(key)
-            changed = True
+    if "alarm" in st:   # one alarm, from the first version
+        a = st.pop("alarm")
+        a.setdefault("id", "a1")
+        st["alarms"] = [a]
+        changed = True
+    job = st.get("timer")
+    if job and not _alive(job.get("pid")):
+        st.pop("timer")
+        changed = True
+    alarms = [a for a in st.get("alarms", []) if _alive(a.get("pid"))]
+    if len(alarms) != len(st.get("alarms", [])):
+        changed = True
+    st["alarms"] = alarms
     if changed:
         _write(STATE, st)
     return st
@@ -177,6 +198,18 @@ def _stop_job(st, key):
     return job
 
 
+def _stop_alarms(st, ident=None):
+    """Stop one alarm (by id) or all of them; returns the stopped ones."""
+    keep, gone = [], []
+    for a in st.get("alarms", []):
+        (gone if ident in (None, a.get("id")) else keep).append(a)
+    for a in gone:
+        _kill(a.get("pid"))
+        _kill(a.get("caff"))
+    st["alarms"] = keep
+    return gone
+
+
 def next_alarm(hhmm, now=None):
     m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", str(hhmm or "").strip())
     if not m:
@@ -188,14 +221,79 @@ def next_alarm(hhmm, now=None):
     return at
 
 
+def clean_alarm(a):
+    """One alarm from the page: {"time": "07:30"} or {"in_hours": 8}. None if invalid."""
+    if not isinstance(a, dict):
+        return None
+    if a.get("in_hours") not in (None, ""):
+        try:
+            h = round(float(a["in_hours"]) * 4) / 4
+        except (TypeError, ValueError):
+            return None
+        return {"in_hours": h} if 0.25 <= h <= 24 else None
+    t = next_alarm(a.get("time"))
+    return {"time": t.strftime("%H:%M")} if t else None
+
+
+def clean_alarms(items):
+    if not isinstance(items, list) or len(items) > MAX_ALARMS:
+        return None
+    out = [clean_alarm(a) for a in items]
+    return None if any(a is None for a in out) else out
+
+
+def alarm_when(a, now=None):
+    now = now or datetime.now()
+    if "in_hours" in a:
+        return (now + timedelta(hours=a["in_hours"])).replace(second=0, microsecond=0)
+    return next_alarm(a["time"], now)
+
+
 def _public_state(st):
-    out = {}
+    out = {"alarms": []}
     if st.get("timer"):
         out["timer"] = {"ends": st["timer"]["ends"], "minutes": st["timer"].get("minutes")}
-    if st.get("alarm"):
-        a = st["alarm"]
-        out["alarm"] = {"at": a["at"], "time": a.get("time"), "ringing": time.time() >= a["at"]}
+    now = time.time()
+    for a in sorted(st.get("alarms", []), key=lambda a: a["at"]):
+        out["alarms"].append({"id": a["id"], "at": a["at"], "time": a.get("time"), "ringing": now >= a["at"]})
+    out["ringing"] = any(a["ringing"] for a in out["alarms"])
     return out
+
+
+def _playlist_fields(s, data):
+    """Validate playlist links in data into s (in place). Returns an error message or None."""
+    for key in ("playlist", "wake_playlist"):
+        if key in data:
+            raw = str(data[key] or "").strip()
+            if not raw:
+                s[key], s[key + "_name"] = "", ""
+                continue
+            uri = spotify_uri(raw)
+            if not uri:
+                return "That doesn't look like a Spotify link. Copy it from Share > Copy link."
+            if uri != s.get(key) or not s.get(key + "_name"):
+                s[key + "_name"] = _oembed_title(uri)
+            s[key] = uri
+    return None
+
+
+def _number_fields(s, data):
+    if "minutes" in data:
+        try:
+            s["minutes"] = max(1, min(600, int(data["minutes"])))
+        except (TypeError, ValueError):
+            return "minutes must be a number"
+    if "alarm_volume" in data:
+        try:
+            s["alarm_volume"] = max(0, min(100, int(data["alarm_volume"])))
+        except (TypeError, ValueError):
+            return "alarm_volume must be 0-100"
+    if "alarms" in data:
+        alarms = clean_alarms(data["alarms"])
+        if alarms is None:
+            return f"alarms must be up to {MAX_ALARMS} times like 07:30 or hours from now"
+        s["alarms"] = alarms
+    return None
 
 
 # ---------- API ----------
@@ -217,35 +315,61 @@ def handle_api(method, path, body=b""):
 
     if route == "settings":
         s = load_settings()
-        for key in ("playlist", "wake_playlist"):
-            if key in data:
-                raw = str(data[key] or "").strip()
-                if not raw:
-                    s[key], s[key + "_name"] = "", ""
-                    continue
-                uri = spotify_uri(raw)
-                if not uri:
-                    return 400, {"error": "That doesn't look like a Spotify link. Copy it from Share > Copy link."}
-                if uri != s[key] or not s[key + "_name"]:
-                    s[key + "_name"] = _oembed_title(uri)
-                s[key] = uri
-        if "minutes" in data:
-            try:
-                s["minutes"] = max(1, min(600, int(data["minutes"])))
-            except (TypeError, ValueError):
-                return 400, {"error": "minutes must be a number"}
+        err = _playlist_fields(s, data) or _number_fields(s, data)
+        if err:
+            return 400, {"error": err}
         if "alarm_time" in data:
             if not next_alarm(data["alarm_time"]):
                 return 400, {"error": "alarm time must look like 07:30"}
             s["alarm_time"] = str(data["alarm_time"]).strip().zfill(5)
-        if "alarm_volume" in data:
-            try:
-                s["alarm_volume"] = max(0, min(100, int(data["alarm_volume"])))
-            except (TypeError, ValueError):
-                return 400, {"error": "alarm_volume must be 0-100"}
         for key in ("shuffle", "fade"):
             if key in data:
                 s[key] = bool(data[key])
+        _write(CONFIG, s)
+        return 200, {"settings": s}
+
+    if route == "presets":
+        p = data.get("preset")
+        if not isinstance(p, dict):
+            return 400, {"error": "preset missing"}
+        s = load_settings()
+        name = str(p.get("name") or "").strip()[:40]
+        if not name:
+            return 400, {"error": "Give the preset a name."}
+        old = next((x for x in s["presets"] if x.get("id") == p.get("id")), None)
+        preset = dict(old or {"id": "p" + secrets.token_hex(4), "playlist": "", "playlist_name": "",
+                               "wake_playlist": "", "wake_playlist_name": "", "minutes": s["minutes"],
+                               "alarm_volume": s["alarm_volume"], "alarms": []})
+        preset["name"] = name
+        err = _playlist_fields(preset, p) or _number_fields(preset, p)
+        if err:
+            return 400, {"error": err}
+        if old:
+            s["presets"] = [preset if x is old else x for x in s["presets"]]
+        else:
+            if len(s["presets"]) >= 20:
+                return 400, {"error": "That's a lot of presets. Delete one first."}
+            s["presets"].append(preset)
+        _write(CONFIG, s)
+        return 200, {"settings": s, "id": preset["id"]}
+
+    if route == "presets/delete":
+        s = load_settings()
+        s["presets"] = [x for x in s["presets"] if x.get("id") != data.get("id")]
+        if s["preset"] == data.get("id"):
+            s["preset"] = ""
+        _write(CONFIG, s)
+        return 200, {"settings": s}
+
+    if route == "presets/apply":
+        s = load_settings()
+        p = next((x for x in s["presets"] if x.get("id") == data.get("id")), None)
+        if not p:
+            return 404, {"error": "That preset no longer exists."}
+        for key in PRESET_KEYS:
+            if key in p:
+                s[key] = p[key]
+        s["preset"] = p["id"]
         _write(CONFIG, s)
         return 200, {"settings": s}
 
@@ -286,25 +410,31 @@ def handle_api(method, path, body=b""):
 
     if route == "alarm":
         s = load_settings()
-        hhmm = str(data.get("time") or s["alarm_time"]).strip()
-        at = next_alarm(hhmm)
-        if not at:
-            return 400, {"error": "alarm time must look like 07:30"}
+        items = data.get("alarms")
+        if items is None:
+            items = [{"time": data.get("time") or s["alarm_time"]}]
+        alarms = clean_alarms(items)
+        if alarms is None:
+            return 400, {"error": f"Alarms must be up to {MAX_ALARMS} times like 07:30, or hours from now."}
         st = load_state()
-        _stop_job(st, "alarm")
-        hhmm = at.strftime("%H:%M")
-        pid, caff = _start_job("alarm", [int(at.timestamp()), s["wake_playlist"] or "-", s["alarm_volume"]])
-        st["alarm"] = {"pid": pid, "caff": caff, "at": at.timestamp(), "time": hhmm}
+        _stop_alarms(st)
+        now = datetime.now()
+        for i, a in enumerate(alarms):
+            at = alarm_when(a, now)
+            pid, caff = _start_job("alarm", [int(at.timestamp()), s["wake_playlist"] or "-", s["alarm_volume"]])
+            st["alarms"].append({"id": "a" + secrets.token_hex(4), "pid": pid, "caff": caff,
+                                 "at": at.timestamp(), "time": at.strftime("%H:%M")})
         _write(STATE, st)
-        if hhmm != s["alarm_time"]:
-            s["alarm_time"] = hhmm
-            _write(CONFIG, s)
+        s["alarms"] = alarms
+        if alarms and "time" in alarms[0]:
+            s["alarm_time"] = alarms[0]["time"]
+        _write(CONFIG, s)
         return 200, _public_state(st)
 
     if route == "alarm/stop":
         st = load_state()
-        job = _stop_job(st, "alarm")
-        if job and time.time() >= job["at"] and load_settings()["wake_playlist"]:
+        gone = _stop_alarms(st, data.get("id"))
+        if any(time.time() >= a["at"] for a in gone) and load_settings()["wake_playlist"]:
             osascript('if application "Spotify" is running then tell application "Spotify" to pause')
         _write(STATE, st)
         return 200, _public_state(st)
