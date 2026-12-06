@@ -4,8 +4,9 @@
      AssistantPanel.mount(element, { onOpenSite(site) {...} })
    The model can look things up by itself but only *suggests* actions. Each suggestion
    is a card with Confirm / Not now; nothing changes until Confirm is pressed.
-   To-dos and series are written to localStorage "dash.trackers" here in the page
-   (the trackers page picks the change up live). Drafts and opening apps go to the server. */
+   Series progress is written to localStorage "dash.trackers" here in the page (the trackers
+   page picks the change up live). Tasks, drafts and opening apps go to the server.
+   Replies stream in as the model writes them. */
 (function () {
   const TRACKERS = "dash.trackers";
   const SITES = "dash.sites";
@@ -16,7 +17,7 @@
 
   function snapshot() {
     const t = readJSON(localStorage, TRACKERS, {}) || {};
-    return { settings: t.settings || {}, lists: t.lists || [], todos: t.todos || [], subs: t.subs || [],
+    return { settings: t.settings || {}, subs: t.subs || [],
              series: t.series || [], sites: readJSON(localStorage, SITES, []) || [] };
   }
 
@@ -30,22 +31,6 @@
 
   // Actions that run in the page. The server already checked the arguments.
   const LOCAL = {
-    add_task(a) {
-      return editTrackers((db) => {
-        const want = (a.list || "").toLowerCase();
-        const list = db.lists.find((l) => l.name.toLowerCase() === want)
-          || db.lists.find((l) => l.id === db.settings?.activeList) || db.lists[0];
-        db.todos.push({ id: uid(), list: list.id, text: a.text, due: a.due || "", priority: a.priority || 2, done: false, created: Date.now() });
-        return `Added to ${list.name}`;
-      });
-    },
-    complete_task(a) {
-      return editTrackers((db) => {
-        const t = db.todos.find((x) => x.id === a.id);
-        if (!t) throw new Error("That to-do is gone");
-        t.done = true; return "Ticked off";
-      });
-    },
     set_series_progress(a) {
       return editTrackers((db) => {
         const s = db.series.find((x) => x.id === a.id);
@@ -63,7 +48,7 @@
       <div class="asst-head">
         <span class="asst-lamp" title="Model status"></span>
         <span class="asst-title">Assistant</span>
-        <span class="asst-model"></span>
+        <select class="asst-model" title="Model. Smaller ones answer faster." hidden></select>
         <button class="asst-clear" type="button" title="Start a new conversation">Clear</button>
       </div>
       <div class="asst-log" aria-live="polite"></div>
@@ -163,11 +148,27 @@
       try {
         const r = await fetch("/api/assistant/chat", { method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ messages: history, snapshot: snapshot() }) });
-        const j = await r.json();
-        if (!r.ok) throw new Error(j.error || r.statusText);
-        const m = { role: "assistant", content: j.reply || (j.proposals.length ? "Here's what I suggest:" : "…"), looked_at: j.looked_at, proposals: j.proposals };
+        if (!r.ok || !r.body) throw new Error(r.status === 404 ? "restart the dashboard server" : r.statusText);
+        const reader = r.body.getReader(), dec = new TextDecoder();
+        let buf = "", text = "", end = null;
+        const onEvent = (ev) => {
+          if (ev.type === "status") { text = ""; wait.textContent = ev.text; wait.classList.add("asst-wait"); }
+          else if (ev.type === "delta") { text += ev.text; wait.classList.remove("asst-wait"); wait.innerHTML = esc(text.replace(/<think>[\s\S]*?(<\/think>|$)/, "").trimStart()).replace(/\n/g, "<br>"); }
+          else if (ev.type === "error") throw new Error(ev.error);
+          else if (ev.type === "done") end = ev;
+          scroll();
+        };
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (value) buf += dec.decode(value, { stream: true });
+          let i;
+          while ((i = buf.indexOf("\n")) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); if (line.trim()) onEvent(JSON.parse(line)); }
+          if (done) break;
+        }
+        if (!end) throw new Error("the reply was cut off");
+        const m = { role: "assistant", content: end.reply || (end.proposals.length ? "Here's what I suggest:" : "…"), looked_at: end.looked_at, proposals: end.proposals };
         messages.push(m); save(); wait.remove(); bubble(m);
-        for (const p of j.proposals) card(p);
+        for (const p of end.proposals) card(p);
       } catch (err) {
         wait.remove(); bubble({ role: "note", content: "Could not reach the assistant: " + err.message });
       }
@@ -179,8 +180,16 @@
     input.addEventListener("input", () => { input.style.height = ""; input.style.height = Math.min(input.scrollHeight, 140) + "px"; });
     root.querySelector(".asst-clear").onclick = () => { messages = []; save(); render(); };
 
+    const pick = root.querySelector(".asst-model");
+    pick.onchange = async () => {
+      const r = await fetch("/api/assistant/model", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: pick.value }) });
+      if (r.ok) fetch("/api/assistant/warm");
+    };
     fetch("/api/assistant/status").then((r) => r.json()).then((s) => {
-      root.querySelector(".asst-model").textContent = s.model.model;
+      const names = [...new Set([s.model.model, ...(s.installed || [])])];
+      pick.innerHTML = names.map((n) => `<option ${n === s.model.model ? "selected" : ""}>${esc(n)}</option>`).join("");
+      pick.hidden = false;
+      if (s.model.ok) fetch("/api/assistant/warm");   // load the model while you type
       lamp.classList.toggle("on", s.model.ok);
       lamp.title = s.model.ok ? "Model ready" : s.model.problem;
       if (!s.model.ok) bubble({ role: "note", content: s.model.problem });

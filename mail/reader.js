@@ -5,6 +5,7 @@
 // The email is fetched live from /api/mail/message (stays unread on the server, nothing saved).
 // "Draft reply" asks the local model for a suggestion, lets you edit it, and saves it to that
 // inbox's Drafts folder (never sent). Pass { allowDraft: false } to hide it.
+// "Mark sender important" turns on a Mac notification whenever that sender emails.
 // HTML mail runs in a sandboxed iframe: no scripts, and no remote images until the user asks,
 // because remote images tell the sender the mail was opened.
 (function () {
@@ -25,6 +26,7 @@
     let msg = null, remoteImages = false, plain = false, closed = false;
     let draft = null;   // null, or { text, busy, note } while the reply box is open
     let label = m.account_label || m.account;
+    let important = null;   // the pattern that makes this sender important, or "" if none; null until known
     el.classList.add("mail-reader");
 
     function render() {
@@ -39,12 +41,34 @@
         (hasHtml && msg.text ? `<button type="button" data-act="plain">${usePlain ? "Show formatted" : "Show plain text"}</button>` : "") +
         (hasHtml && !usePlain && !remoteImages ? `<button type="button" data-act="images">Load remote images</button>` : "") +
         (opts.allowDraft === false || draft ? "" : `<button type="button" data-act="draft">Draft reply</button>`) +
+        (important === null || !sender() ? "" : important
+          ? `<button type="button" data-act="unimportant" aria-pressed="true" title="Alerts on for ${esc(important)}">★ Important sender</button>`
+          : `<button type="button" data-act="important" aria-pressed="false" title="Get a Mac notification when they email">☆ Mark sender important</button>`) +
         (opts.hideClose ? "" : `<button type="button" data-act="close">Close</button>`) + `</div>` +
         (draft ? draftBox() : "") +
         (usePlain ? `<pre class="reader-body-text">${esc(msg.text || "(no text)")}</pre>`
                   : `<iframe class="reader-frame" title="Email content" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>`);
       const frame = el.querySelector("iframe");
       if (frame) frame.srcdoc = frameDoc(msg.html, remoteImages);
+    }
+
+    const sender = () => ((msg && msg.from[0] && msg.from[0].addr) || "").toLowerCase();
+    const matchOf = (list) => {
+      const a = sender();
+      const hit = list.find((i) => a === i.pattern || (i.pattern.startsWith("@") && a.endsWith(i.pattern)));
+      return hit ? hit.pattern : "";
+    };
+
+    async function setImportant(on) {
+      keepText();
+      try {
+        const r = await fetch(`/api/mail/alerts/important?sender=${encodeURIComponent(on ? sender() : important)}&on=${on ? 1 : 0}`, { method: "POST" });
+        const out = await r.json();
+        if (!r.ok) throw new Error(out.error || r.statusText);
+        important = matchOf(out.important);
+      } catch (e) { /* leave the button as it was */ }
+      if (!closed) render();
+      document.dispatchEvent(new CustomEvent("mail:important-changed"));
     }
 
     const q = () => `account=${encodeURIComponent(m.account)}&uidvalidity=${m.uidvalidity}&uid=${m.uid}`;
@@ -110,6 +134,8 @@
       if (act === "draft") startDraft();
       if (act === "save-draft") saveDraft();
       if (act === "cancel-draft") { draft = null; render(); }
+      if (act === "important") setImportant(true);
+      if (act === "unimportant") setImportant(false);
       if (act === "images") { keepText(); remoteImages = true; render(); }
     }
     el.addEventListener("click", onClick);
@@ -124,6 +150,9 @@
         msg = body;
         if (!m.account_label && body.account_label) label = body.account_label;
         render();
+        fetch("/api/mail/alerts").then((r) => r.ok ? r.json() : null).then((a) => {
+          if (a && !closed) { keepText(); important = matchOf(a.important); render(); }
+        }).catch(() => {});
       })
       .catch((e) => {
         if (closed) return;

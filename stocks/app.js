@@ -21,12 +21,14 @@
   db.range = RANGE_LABEL[db.range] ? db.range : "1y";
   db.selected = db.list.some((x) => x.symbol === db.selected) ? db.selected : db.list[0]?.symbol;
   db.newsScope = db.newsScope === "all" ? "all" : "one";
+  db.leftPane = db.leftPane === "hold" ? "hold" : "watch";
   db.pinned = Array.isArray(db.pinned) ? db.pinned : []; // charts shown as holograms on the homepage glass
   const save = () => localStorage.setItem(KEY, JSON.stringify(db));
 
   const rows = {};      // symbol -> {meta, points} from the 1M daily call (watchlist + day change)
   let current = null;   // {meta, points} for the main chart
   let editing = false;
+  let hold = { positions: [] };  // IBKR positions from /api/stocks/ibkr (ibkr.py)
 
   // ---------- formatting ----------
   // London lines are quoted in pence (GBp); show them as pounds.
@@ -68,6 +70,10 @@
     return n >= 1e9 ? (n / 1e9).toFixed(1) + "B" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(0) + "K" : String(n);
   }
 
+  async function post(path, body, type = "application/json") {
+    const r = await fetch("/api/stocks/" + path, { method: "POST", headers: { "Content-Type": type }, body });
+    return r.json().catch(() => ({ error: "bad answer from the local server" }));
+  }
   async function api(path) {
     const r = await fetch("/api/stocks/" + path);
     const j = await r.json().catch(() => ({ error: "bad answer from the local server" }));
@@ -86,6 +92,11 @@
 
   function renderWatch() {
     const ol = $("#watchlist");
+    const onWatch = db.leftPane === "watch";
+    ol.hidden = !onWatch; $("#holdings").hidden = onWatch; $("#editBtn").hidden = !onWatch;
+    document.querySelectorAll("#leftPane button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.pane === db.leftPane));
+    if (!onWatch) editing = false;
+    renderHoldings();
     document.body.classList.toggle("editing", editing);
     $("#editBtn").textContent = editing ? "Done" : "Edit";
     if (!db.list.length) { ol.innerHTML = `<li class="empty">Add a ticker above to start.</li>`; return; }
@@ -112,7 +123,8 @@
   }
 
   async function refreshWatch() {
-    await Promise.all(db.list.map((it) => loadRow(it.symbol)));
+    const held = hold.positions.map((p) => p.yahoo).filter((y) => y && !db.list.some((x) => x.symbol === y));
+    await Promise.all([...db.list.map((it) => it.symbol), ...held].map(loadRow));
     renderWatch();
     if (current) renderQuote();
   }
@@ -162,6 +174,12 @@
     dragSym = null; save(); renderWatch();
   });
   $("#watchlist").addEventListener("dragend", () => { dragSym = null; renderWatch(); });
+
+  $("#leftPane").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-pane]");
+    if (!b || b.dataset.pane === db.leftPane) return;
+    db.leftPane = b.dataset.pane; save(); renderWatch();
+  });
 
   function select(sym) {
     if (sym === db.selected) return;
@@ -338,7 +356,9 @@
     const req = ++newsReq;
     $("#scopeOne").textContent = db.selected || "—";
     document.querySelectorAll("#newsScope button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.scope === db.newsScope));
-    const picked = db.newsScope === "all" ? db.list : db.list.filter((x) => x.symbol === db.selected);
+    const all = [...db.list];
+    for (const p of hold.positions) if (p.yahoo && !all.some((x) => x.symbol === p.yahoo)) all.push({ symbol: p.yahoo, name: p.description || "" });
+    const picked = db.newsScope === "all" ? all : (all.filter((x) => x.symbol === db.selected).length ? all.filter((x) => x.symbol === db.selected) : [{ symbol: db.selected, name: "" }]);
     const syms = picked.map((x) => x.symbol);
     const names = picked.map((x) => "&name=" + encodeURIComponent(rows[x.symbol]?.meta?.name || x.name || "")).join("");
     const ol = $("#newsList");
@@ -414,6 +434,140 @@
     renderWatch(); loadMain(); loadNews();
   }
 
+  // ---------- IBKR holdings ----------
+  // London lines come back from Yahoo in pence while IBKR reports pounds; norm() lines them up.
+  function livePrice(p) {
+    const m = p.yahoo && rows[p.yahoo]?.meta;
+    if (!m || m.price == null) return null;
+    const yc = m.currency === "GBp" || m.currency === "GBX" ? "GBP" : m.currency;
+    return yc === p.currency ? norm(m.price, m.currency) : null;
+  }
+  function holdingView(p) {
+    const lp = livePrice(p);
+    const value = lp != null ? p.qty * lp : p.value;
+    const pnl = p.cost != null && value != null ? value - p.cost : p.pnl;
+    return { value, pnl, pct: p.cost ? (pnl / Math.abs(p.cost)) * 100 : null, live: lp != null };
+  }
+  function baseCurrency() {
+    const one = hold.positions.find((p) => p.fx === 1);
+    return one ? one.currency : "GBP"; // guess when no position is in the base currency
+  }
+  const signed = (v, cur) => (v > 0 ? "+" : v < 0 ? "−" : "") + money(Math.abs(v), cur);
+  const cls = (v) => (v > 0 ? "up" : v < 0 ? "down" : "");
+
+  function renderHoldings() {
+    const box = $("#holdings");
+    if (db.leftPane !== "hold") return;
+    const ps = hold.positions || [];
+    if (!ps.length) {
+      box.innerHTML = `<div class="hold-empty">${hold.loading ? "Loading…" : hold.configured
+        ? `No open positions in the last report.${hold.error ? `<br><span class="down">${esc(hold.error)}</span>` : ""}<br><button type="button" data-act="sync">Sync now</button>`
+        : `Bring in your Interactive Brokers positions. Read-only: it can't trade or move money.<br><button type="button" data-act="setup">Set up</button>`}</div>`;
+      return;
+    }
+    const base = baseCurrency();
+    let total = 0, cost = 0, pl = 0, allCost = true;
+    const views = ps.map((p) => {
+      const v = holdingView(p);
+      const fx = p.fx ?? 1;
+      if (v.value != null) total += v.value * fx;
+      if (v.pnl != null) pl += v.pnl * fx;
+      if (p.cost != null) cost += p.cost * fx; else allCost = false;
+      return [p, v];
+    }).sort((a, b) => ((b[1].value ?? 0) * (b[0].fx ?? 1)) - ((a[1].value ?? 0) * (a[0].fx ?? 1)));
+    const plPct = allCost && cost ? ` (${pl >= 0 ? "+" : "−"}${Math.abs((pl / cost) * 100).toFixed(2)}%)` : "";
+    box.innerHTML = `
+      <div class="hold-sum"><div class="label">Value · ${esc(base)}</div>
+        <div class="total">${money(total, base, 0)}</div>
+        <div class="pl ${cls(pl)}" title="Unrealised, against IBKR's cost basis">${signed(pl, base)}${plPct} unrealised</div></div>
+      <ol class="list" style="border-top:0">${views.map(([p, v]) => {
+        const chart = !!p.yahoo;
+        return `<li class="hrow${chart ? "" : " nochart"}" ${chart ? `data-sym="${esc(p.yahoo)}" tabindex="0"` : ""} aria-current="${chart && p.yahoo === db.selected}">
+          <div><div class="sym nm-1">${esc(p.yahoo || (p.description || p.symbol))}</div><div class="nm">${(+p.qty).toLocaleString("en-GB")} ${
+            p.yahoo ? `× ${v.live ? "" : "~"}${esc(money(v.value != null && p.qty ? v.value / p.qty : p.price, p.currency))}`
+                    : esc(({ OPT: "option", FUT: "future", CASH: "cash", BOND: "bond", WAR: "warrant" })[(p.asset || "").toUpperCase()] || (p.asset || "").toLowerCase())}</div></div>
+          <div><div class="px">${money(v.value, p.currency, Math.abs(v.value) >= 1000 ? 0 : 2)}</div>
+            <div class="chg ${cls(v.pnl)}">${v.pct != null ? (v.pct >= 0 ? "+" : "−") + Math.abs(v.pct).toFixed(1) + "%" : "—"}</div></div></li>`;
+      }).join("")}</ol>
+      <div class="hold-foot"><span>IBKR${hold.accounts?.length ? " · " + hold.accounts.map(esc).join(", ") : ""} · ${hold.fetchedAt ? (hold.source === "upload" ? "file loaded " : "synced ") + ago(hold.fetchedAt) : ""}</span>
+        <span class="grow"></span>${hold.configured ? `<button class="link" type="button" data-act="sync">${hold.syncing ? "Syncing…" : "Sync"}</button>` : ""}<button class="link" type="button" data-act="setup">Set up</button>
+        ${hold.error ? `<span class="err">${esc(hold.error)}</span>` : ""}</div>`;
+  }
+
+  async function loadHoldings() {
+    try {
+      hold = await (await fetch("/api/stocks/ibkr")).json();
+    } catch { hold = { positions: [], error: "local server unavailable" }; }
+    hold.positions = hold.positions || [];
+    renderWatch();
+    const stale = !hold.fetchedAt || Date.now() / 1000 - hold.fetchedAt > 12 * 3600;
+    if (hold.configured && stale) syncHoldings();
+    else refreshWatch();
+  }
+  async function syncHoldings() {
+    if (hold.syncing) return;
+    hold.syncing = true; renderWatch();
+    const out = await post("ibkr/sync", "{}");
+    hold = Object.assign({ positions: [] }, out, { syncing: false });
+    renderWatch(); refreshWatch();
+    return out;
+  }
+
+  $("#holdings").addEventListener("click", (e) => {
+    const act = e.target.closest("[data-act]")?.dataset.act;
+    if (act === "sync") return syncHoldings();
+    if (act === "setup") return openSetup();
+    const li = e.target.closest(".hrow[data-sym]");
+    if (li) select(li.dataset.sym);
+  });
+  $("#holdings").addEventListener("keydown", (e) => {
+    const li = e.target.closest(".hrow[data-sym]");
+    if (li && e.key === "Enter") select(li.dataset.sym);
+  });
+
+  const dlg = $("#ibkrDialog"), msg = $("#ibkrMsg");
+  function say(text, err) { msg.textContent = text || ""; msg.classList.toggle("err", !!err); }
+  function openSetup() {
+    say(hold.configured ? "A token is saved. Enter a new one to replace it." : "");
+    $("#ibkrClear").hidden = !hold.configured;
+    dlg.showModal();
+  }
+  $("#ibkrForm").addEventListener("submit", async (e) => {
+    if (e.submitter?.value !== "save") return;
+    e.preventDefault();
+    const f = e.target;
+    say("Saving…");
+    const out = await post("ibkr/config", JSON.stringify({ token: f.token.value.trim(), queryId: f.queryId.value.trim() }));
+    if (out.error) return say(out.error, true);
+    f.token.value = "";
+    hold = Object.assign({ positions: [] }, out);
+    say("Saved. Asking IBKR for the report (can take up to a minute)…");
+    const res = await syncHoldings();
+    if (res?.error) return say(res.error, true);
+    say(`Done: ${hold.positions.length} positions.`);
+    db.leftPane = "hold"; save(); renderWatch();
+    setTimeout(() => dlg.close(), 900);
+  });
+  $("#ibkrClear").onclick = async () => {
+    const out = await post("ibkr/config", "{}");
+    hold = Object.assign({ positions: [] }, out);
+    $("#ibkrClear").hidden = true;
+    say("Token removed from this Mac. The last positions stay until you load new ones.");
+    renderWatch();
+  };
+  $("#ibkrFile").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    say("Reading " + file.name + "…");
+    const out = await post("ibkr/upload", await file.text(), "text/plain");
+    if (out.error) return say(out.error, true);
+    hold = Object.assign({ positions: [] }, out);
+    say(`Loaded ${hold.positions.length} positions from ${file.name}.`);
+    db.leftPane = "hold"; save(); renderWatch(); refreshWatch();
+    setTimeout(() => dlg.close(), 900);
+  });
+
   // ---------- framed inside the 3D homepage ----------
   $("#homeLink").onclick = (e) => {
     if (window.top === window) return;
@@ -427,7 +581,7 @@
   });
 
   // ---------- start + keep fresh ----------
-  renderWatch(); loadMain(); loadNews(); refreshWatch();
+  renderWatch(); loadMain(); loadNews(); loadHoldings();
   setInterval(() => {
     if (document.hidden) return;
     refreshWatch();

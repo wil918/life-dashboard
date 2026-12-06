@@ -25,6 +25,19 @@
     <table><thead><tr><th>Inbox</th><th>From</th><th>Subject</th><th>When</th></tr></thead><tbody id="all"></tbody></table>
   </section>
 
+  <section class="card alerts" id="alerts">
+    <h2>Alerts</h2>
+    <p>Your Mac shows a notification when an important sender emails, checked every 5 minutes, and a digest at <span id="alertTimes">8:00, 13:00 and 18:00</span> when something needs you.</p>
+    <ul class="alert-list" id="importantList"></ul>
+    <form id="importantForm" class="reader-tools">
+      <input id="importantInput" placeholder="name@example.com or @example.com" aria-label="Important sender">
+      <button type="submit">Add</button>
+      <button type="button" id="testAlert">Send a test notification</button>
+      <span class="reader-note" id="alertNote"></span>
+    </form>
+    <p id="clickNote" hidden>To open the email by clicking its notification, install terminal-notifier: <code>brew install terminal-notifier</code>, then restart server.py.</p>
+  </section>
+
   <section class="card">
     <h2>Connected inboxes</h2>
     <table><thead><tr><th>Label</th><th>Address</th><th>Last checked</th><th></th></tr></thead><tbody id="accounts"></tbody></table>
@@ -94,6 +107,47 @@
   }
   document.getElementById("showBulk").addEventListener("change", load);
   load();
+
+  // ---- alerts (mail/alerts.py): important senders and the digest times
+  const alertNote = (t) => { document.getElementById("alertNote").textContent = t; };
+  async function loadAlerts() {
+    try {
+      const a = await fetch("/api/mail/alerts").then((r) => r.json());
+      if (!a.important) throw new Error(a.error || "unavailable");
+      document.getElementById("importantList").innerHTML = a.important.map((i) =>
+        `<li><span>${esc(i.pattern)}</span><button type="button" data-remove="${esc(i.pattern)}">Remove</button></li>`).join("") ||
+        "<li class=\"muted\">No important senders yet. Add one here, or open an email and choose “Mark sender important”.</li>";
+      const t = a.times.map((x) => x.replace(/^0/, ""));
+      document.getElementById("alertTimes").textContent = t.length > 1 ? t.slice(0, -1).join(", ") + " and " + t.at(-1) : t.join("");
+      document.getElementById("clickNote").hidden = a.clickable;
+      if (!a.enabled) alertNote("Notifications are turned off in mail/digest.json.");
+    } catch (e) {
+      document.getElementById("importantList").innerHTML = "<li class=\"muted\">Restart server.py to turn on alerts.</li>";
+    }
+  }
+  async function setImportant(sender, on) {
+    const r = await fetch(`/api/mail/alerts/important?sender=${encodeURIComponent(sender)}&on=${on ? 1 : 0}`, { method: "POST" });
+    const out = await r.json();
+    alertNote(r.ok ? "" : out.error);
+    loadAlerts();
+    return r.ok;
+  }
+  document.getElementById("importantForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = document.getElementById("importantInput");
+    if (input.value.trim() && await setImportant(input.value.trim(), true)) input.value = "";
+  });
+  document.getElementById("importantList").addEventListener("click", (e) => {
+    const p = e.target.dataset.remove;
+    if (p) setImportant(p, false);
+  });
+  document.getElementById("testAlert").addEventListener("click", async () => {
+    const out = await fetch("/api/mail/alerts/test", { method: "POST" }).then((r) => r.json()).catch(() => ({}));
+    alertNote(out.shown ? "Sent. If nothing appeared, allow notifications for Script Editor (or terminal-notifier) in System Settings › Notifications."
+                        : "Couldn't show a notification here; this only works on the Mac running server.py.");
+  });
+  document.addEventListener("mail:important-changed", loadAlerts);
+  loadAlerts();
 </script>
 </body>
 </html>

@@ -73,16 +73,26 @@ A model running on this Mac sorts new mail into Needs a reply, Dates and deadlin
 - "Draft reply" on any open email: the local model suggests a reply, you edit it, and "Save to Drafts" puts it in that inbox's Drafts folder. Nothing is ever sent from the dashboard.
 - Optional in `mail/digest.json`: `"my_name": "..."` (sign-off) and `"reply_tone": "friendly, brief"`.
 - Tests: `python3 -m unittest mail/test_outlook_drafts.py`
+## Mail alerts
+
+Mark a sender important (open one of their emails and choose "Mark sender important", or add an address or a whole `@domain` in the Alerts card on the Mail page) and your Mac shows a notification when they email. Mail is checked every 5 minutes while `server.py` runs, and each email notifies once. At 8:00, 13:00 and 18:00 a digest notification sums up what needs a reply, upcoming dates and money items, and is skipped when there's nothing.
+
+The first time, macOS may ask to allow notifications (they come from Script Editor). To open the email by clicking its notification, install terminal-notifier: `brew install terminal-notifier`, then restart `server.py`. Optional keys in `mail/digest.json`: `"alerts": false` turns them off, and `"digest_times": ["08:00", "13:00", "18:00"]` changes the times. Code: `mail/alerts.py`, tests: `python3 -m unittest mail/test_alerts.py`.
+
 ## Assistant (chat with a local model)
-`/assistant/` is a chat panel for the same model the digest uses (Ollama, qwen3:14b), all on this Mac.
-- It can look things up by itself: the mail digest, cached mail headers (last 30 days), the text of one email
-  (fetched live, not saved), and your to-dos, subscriptions, series and saved sites (the page sends these from localStorage with each message).
-- It can only *suggest* changes. Each one is a card with Confirm / Not now, and nothing happens until you confirm.
-  Allowed actions: add a to-do, tick one off, set series progress, save a reply to an email in that inbox's Drafts
-  folder (uses the mail service's draft saving; never sent), open a saved site, open an app from an allowed list.
-- Allowed apps and model settings: create `assistant/assistant.json`, e.g. `{"apps": ["Calendar", "Notes"], "model": "qwen3:14b"}`.
+`/assistant/` (and "Ask" on the homepage glass) is a chat with a model running on this Mac through Ollama (default qwen3:14b).
+- It looks things up by itself: the mail digest, cached mail headers (last 30 days), the text of one email
+  (fetched live, not saved), your tasks and timetable (shared with the fashion tool, via `/api/fashion/*`),
+  and subscriptions, series and saved sites (sent from the browser's localStorage with each message).
+- It only *suggests* changes. Each is a card with Confirm / Not now; nothing happens until you confirm.
+  Allowed: add a task, tick one off, set series progress, save a reply in that inbox's Drafts folder (through
+  `mail/drafts.py`, never sent), open a saved site, open an app from an allowed list.
+- Speed: replies stream in as they are written; the model is loaded when the panel opens and kept loaded for
+  30 minutes; the system prompt stays identical between messages so Ollama can reuse its cache. Pick a smaller,
+  faster model (for example `ollama pull qwen3:8b`) from the menu next to the name.
+- Settings in `assistant/assistant.json` (git-ignored): `model`, `apps`, `keep_alive`, `num_ctx`, `ollama_url`.
 - Chat history is kept per browser session only (sessionStorage).
-- Embed it elsewhere: load `assistant/panel.css` and `assistant/panel.js`, then `AssistantPanel.mount(el, { onOpenSite })`.
+- Embed it: load `assistant/panel.css` and `assistant/panel.js`, then `AssistantPanel.mount(el, { onOpenSite })`.
   Restyle it by overriding the `--asst-*` CSS variables.
 - Tests: `python3 -m unittest assistant/test_assistant.py`
 
@@ -104,6 +114,14 @@ Tasks, categories and the timetable live in the fashion reference tool (run it a
 - London tickers end in `.L` (e.g. `VUSA.L`); prices quoted in pence are shown in pounds.
 - Add tickers by name or symbol in the box at the top; "Edit" to remove or drag to reorder. The list is kept in localStorage `dash.stocks`.
 - Tests: `python3 -m unittest stocks/test_stocksvc.py`
+
+### Interactive Brokers holdings (read-only)
+"Holdings" in the left column shows your IBKR positions: value, unrealised profit/loss against IBKR's cost basis, and live prices from Yahoo where the ticker maps across (`stocks/ibkr.py`).
+- Setup (once): in IBKR's Client Portal, Performance & Reports → Flex Queries, create an Activity Flex Query with only Open Positions (Summary, all fields), format XML, period Last Business Day. Then Flex Web Service Configuration → turn it on and generate a token. Paste the Query ID and token in Holdings → Set up.
+- The token only fetches Flex reports: it can't trade, move money or change the account. It is saved in `stocks/ibkr.json` (git-ignored, readable only by you, never sent to the browser). Positions are cached in `stocks/data/positions.json`.
+- The page syncs by itself when the last report is over 12 hours old, or press Sync. IBKR tokens expire; when one does, Holdings shows IBKR's message and you generate a new one.
+- No token: run the Flex Query by hand, download it (XML or CSV) and use "Load a report file…".
+- Tests: `python3 -m unittest stocks/test_ibkr.py`
 
 ## Forge (a small idle game)
 "Forge →" on the glass opens `forge/` over the homepage; the 3D room stops rendering while it is open, and the game is unloaded when you close it (Esc or "Window").

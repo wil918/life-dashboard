@@ -5,3 +5,6 @@ __pycache__/
 .DS_Store
 # Assistant: local settings
 assistant/assistant.json
+# Markets: IBKR token and positions stay on this Mac
+stocks/ibkr.json
+stocks/data/
