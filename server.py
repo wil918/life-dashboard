@@ -223,7 +223,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    mailsvc.start_background_sync(interval_minutes=15)
+    mailsvc.start_background_sync()
     print(f"Dashboard running at http://localhost:{PORT}  (Ctrl+C to stop)")
     try:
         srv.serve_forever()

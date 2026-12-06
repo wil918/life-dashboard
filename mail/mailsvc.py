@@ -500,6 +500,11 @@ def handle_api(method, path, query, body=b""):
         res = drafts.handle_api(method, route, query, body)
         if res is not None:
             return res
+    if route.startswith("alerts"):
+        import alerts
+        res = alerts.handle_api(method, route, query)
+        if res is not None:
+            return res
     if route.startswith("digest"):
         import digest
         res = digest.handle_api(method, route, query)
@@ -507,18 +512,31 @@ def handle_api(method, path, query, body=b""):
             return res
     if method == "POST" and route == "sync":
         results = sync_all()
+        _live_alerts()
         import digest
         digest.run_in_background()
         return 200, {"results": results}
     return 404, {"error": "unknown mail route"}
 
 
-def start_background_sync(interval_minutes=15):
-    """Sync every few minutes while the dashboard server runs."""
+def _live_alerts():
+    try:
+        import alerts
+        alerts.check_live()
+    except Exception as e:
+        print("mail alert failed:", friendly_error(e))
+
+
+def start_background_sync(interval_minutes=5):
+    """Sync every few minutes while the dashboard server runs. Five, not fifteen,
+    because an important sender's alert is only as live as the last sync."""
+    import alerts
+    alerts.start()
     def loop():
         while True:
             if load_accounts():
                 sync_all()
+                _live_alerts()   # before the model run, which can take minutes
                 try:
                     import digest
                     digest.process_new()   # sorts new mail with the local model, if it is running

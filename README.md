@@ -73,6 +73,12 @@ A model running on this Mac sorts new mail into Needs a reply, Dates and deadlin
 - "Draft reply" on any open email: the local model suggests a reply, you edit it, and "Save to Drafts" puts it in that inbox's Drafts folder. Nothing is ever sent from the dashboard.
 - Optional in `mail/digest.json`: `"my_name": "..."` (sign-off) and `"reply_tone": "friendly, brief"`.
 - Tests: `python3 -m unittest mail/test_outlook_drafts.py`
+## Mail alerts
+
+Mark a sender important (open one of their emails and choose "Mark sender important", or add an address or a whole `@domain` in the Alerts card on the Mail page) and your Mac shows a notification when they email. Mail is checked every 5 minutes while `server.py` runs, and each email notifies once. At 8:00, 13:00 and 18:00 a digest notification sums up what needs a reply, upcoming dates and money items, and is skipped when there's nothing.
+
+The first time, macOS may ask to allow notifications (they come from Script Editor). To open the email by clicking its notification, install terminal-notifier: `brew install terminal-notifier`, then restart `server.py`. Optional keys in `mail/digest.json`: `"alerts": false` turns them off, and `"digest_times": ["08:00", "13:00", "18:00"]` changes the times. Code: `mail/alerts.py`, tests: `python3 -m unittest mail/test_alerts.py`.
+
 ## Assistant (chat with a local model)
 `/assistant/` (and "Ask" on the homepage glass) is a chat with a model running on this Mac through Ollama (default qwen3:14b).
 - It looks things up by itself: the mail digest, cached mail headers (last 30 days), the text of one email
