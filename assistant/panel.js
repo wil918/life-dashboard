@@ -18,7 +18,8 @@
   function snapshot() {
     const t = readJSON(localStorage, TRACKERS, {}) || {};
     return { settings: t.settings || {}, subs: t.subs || [],
-             series: t.series || [], sites: readJSON(localStorage, SITES, []) || [] };
+             series: t.series || [], sites: readJSON(localStorage, SITES, []) || [],
+             stocks: (readJSON(localStorage, "dash.stocks", {}) || {}).list || [] };
   }
 
   function editTrackers(fn) {
@@ -99,8 +100,8 @@
       d.querySelector(".asst-yes").onclick = async (e) => {
         e.target.disabled = true;
         try {
-          if (p.tool === "open_site") {
-            const site = snapshot().sites.find((s) => s.id === p.args.id) || p.args;
+          if (p.tool === "open_site" || p.tool === "open_fashion") {
+            const site = (p.tool === "open_site" && snapshot().sites.find((s) => s.id === p.args.id)) || p.args;
             if (opts.onOpenSite) opts.onOpenSite(site);
             else if (window.parent !== window) window.parent.postMessage({ type: "dash:open-site", id: site.id, url: site.url }, location.origin);
             else window.open(new URL(site.url, location.origin + "/").href, "_blank", "noopener");
@@ -125,7 +126,7 @@
       if (!messages.length) {
         log.innerHTML = `<div class="asst-empty">Runs on this Mac. It can read your mail digest and trackers,
           and suggests changes for you to confirm.<div class="asst-try">
-          <button type="button">What needs a reply?</button><button type="button">What renews this month?</button>
+          <button type="button">Morning brief</button><button type="button">What needs a reply?</button><button type="button">What renews this month?</button>
           <button type="button">What's due before Friday?</button></div></div>`;
         log.querySelectorAll(".asst-try button").forEach((b) => { b.onclick = () => send(b.textContent); });
       }
@@ -196,6 +197,14 @@
     }).catch(() => { lamp.title = "Dashboard server not reachable"; });
 
     render();
+    // Morning brief by itself: the first time the panel opens on a day, before noon, with an empty chat.
+    // Turn off with localStorage "dash.assistant.autobrief" = "off".
+    const day = new Date().toLocaleDateString("en-CA");
+    if (!messages.length && new Date().getHours() < 12 && opts.autoBrief !== false
+        && localStorage.getItem("dash.assistant.autobrief") !== "off" && localStorage.getItem("dash.assistant.briefDay") !== day) {
+      localStorage.setItem("dash.assistant.briefDay", day);
+      send("Morning brief");
+    }
     return { send, focus: () => input.focus() };
   }
 

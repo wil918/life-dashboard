@@ -87,6 +87,11 @@ The first time, macOS may ask to allow notifications (they come from Script Edit
 - It looks things up by itself: the mail digest, cached mail headers (last 30 days), the text of one email
   (fetched live, not saved), your tasks and timetable (shared with the fashion tool, via `/api/fashion/*`),
   and subscriptions, series and saved sites (sent from the browser's localStorage with each message).
+- Fashion: it searches the fashion tool's archive and projects by title, tags and description (read-only, the
+  same matching as the Archive page; the tool's CLIP search is never used) and can offer to open a project.
+- Morning brief: ask for one, or it runs by itself the first time the panel opens each day before noon
+  (turn that off with localStorage `dash.assistant.autobrief` = `off`). It covers today's timetable, tasks due
+  in the next 3 days, mail needing a reply, watchlist prices (`dash.stocks`) and IBKR holdings if connected.
 - It only *suggests* changes. Each is a card with Confirm / Not now; nothing happens until you confirm.
   Allowed: add a task, tick one off, set series progress, save a reply in that inbox's Drafts folder (through
   `mail/drafts.py`, never sent), open a saved site, open an app from an allowed list.

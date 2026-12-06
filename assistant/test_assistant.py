@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import assistsvc  # noqa: E402
@@ -16,9 +17,12 @@ SNAP = {
     "sites": [{"id": "w1", "name": "Twitch", "url": "https://www.twitch.tv/"}],
 }
 CFG = dict(assistsvc.DEFAULTS)
-TASKS = [{"id": "t1", "title": "Essay draft", "deadline": "2026-12-10T17:00", "importance": 5, "status": "pending",
+TASKS = [{"id": "t1", "title": "Essay draft", "deadline": "2030-12-10T17:00", "importance": 5, "status": "pending",
           "categories": [{"id": "c1", "name": "University"}]},
          {"id": "t2", "title": "Old thing", "status": "done", "categories": []}]
+REFS = [{"id": "r1", "title": "Margiela pleated coat", "tags": ["wool", "outerwear"], "description": "AW98", "type": "image"},
+        {"id": "r2", "title": "Denim jacket", "tags": ["denim"], "is_own_work": True}]
+PROJECTS = [{"id": "p1", "title": "Graduate collection", "description": "Pleated wool outerwear", "reference_count": 40}]
 CATS = [{"id": "c1", "name": "University"}, {"id": "c2", "name": "Money"}]
 
 
@@ -35,6 +39,12 @@ def fake_fashion(calls=None):
             return t
         if route == "categories":
             return CATS
+        if route == "references":
+            return REFS
+        if route == "projects":
+            return PROJECTS
+        if route == "commitments":
+            return [{"title": "Pattern cutting", "start": datetime.now().strftime("%Y-%m-%dT10:00")}]
         return {"ok": True}
     return f
 
@@ -75,7 +85,7 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(events, [{"type": "status", "text": "Checking your tasks…"}])
         tool_msg = json.loads(m.seen[1][-1]["content"])
         self.assertEqual([t["title"] for t in tool_msg["tasks"]], ["Essay draft"])  # done items hidden
-        self.assertEqual(tool_msg["tasks"][0], {"id": "t1", "title": "Essay draft", "due": "2026-12-10",
+        self.assertEqual(tool_msg["tasks"][0], {"id": "t1", "title": "Essay draft", "due": "2030-12-10",
                                                 "high_priority": True, "status": "pending", "categories": ["University"]})
 
     def test_system_prompt_stable_time_on_last_message(self):
@@ -130,6 +140,41 @@ class ChatTests(unittest.TestCase):
         m = scripted(call("open_site", name="twitch"), {"content": "ok"})
         out = assistsvc.chat([{"role": "user", "content": "open twitch"}], SNAP, model=m, cfg=CFG)
         self.assertEqual(out["proposals"][0]["args"]["url"], "https://www.twitch.tv/")
+
+
+class FashionAndBriefTests(unittest.TestCase):
+    def setUp(self):
+        assistsvc._fashion_cache.clear()
+
+    def test_search_fashion_matches_all_words(self):
+        res = assistsvc.tool_search_fashion({"query": "pleated wool"}, SNAP)
+        self.assertEqual([r["title"] for r in res["archive"]], ["Margiela pleated coat"])
+        self.assertEqual([p["id"] for p in res["projects"]], ["p1"])
+        self.assertEqual(assistsvc.tool_search_fashion({"query": "denim", "where": "projects"}, SNAP), {"projects": []})
+
+    def test_open_fashion_project(self):
+        ok, summary, clean = assistsvc.check_action("open_fashion", {"project_id": "p1"}, SNAP, CFG)
+        self.assertTrue(ok)
+        self.assertEqual(clean["url"], "fashion/index.html#project=p1")
+        ok, *_ = assistsvc.check_action("open_fashion", {"project_id": "nope"}, SNAP, CFG)
+        self.assertFalse(ok)
+
+    def test_morning_brief_parts_fail_alone(self):
+        tomorrow = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d")
+        old = list(TASKS)
+        TASKS.append({"id": "t3", "title": "Hand in sketchbook", "deadline": tomorrow, "status": "pending"})
+        orig_digest, orig_market = assistsvc.tool_get_mail_digest, assistsvc._market_line
+        assistsvc.tool_get_mail_digest = lambda a, s: (_ for _ in ()).throw(RuntimeError("mail down"))
+        assistsvc._market_line = lambda sym, name="": {"symbol": sym, "price": 1.0}
+        try:
+            b = assistsvc.tool_get_morning_brief({}, dict(SNAP, stocks=[{"symbol": "NVDA", "name": "NVIDIA"}]))
+        finally:
+            TASKS[:] = old
+            assistsvc.tool_get_mail_digest, assistsvc._market_line = orig_digest, orig_market
+        self.assertEqual(b["timetable_today"][0]["title"], "Pattern cutting")
+        self.assertEqual([t["title"] for t in b["tasks"]["next_3_days"]], ["Hand in sketchbook"])
+        self.assertIn("unavailable", b["mail"])
+        self.assertEqual(b["markets"], [{"symbol": "NVDA", "price": 1.0}])
 
 
 class RunTests(unittest.TestCase):
