@@ -85,3 +85,8 @@ A model running on this Mac sorts new mail into Needs a reply, Dates and deadlin
 - Embed it elsewhere: load `assistant/panel.css` and `assistant/panel.js`, then `AssistantPanel.mount(el, { onOpenSite })`.
   Restyle it by overriding the `--asst-*` CSS variables.
 - Tests: `python3 -m unittest assistant/test_assistant.py`
+
+## Shared tasks and timetable
+Tasks, categories and the timetable live in the fashion reference tool (run it as usual on port 5050). The dashboard reaches them through `/api/fashion/*` (see `fashion_proxy.py`), which forwards only task, category, timetable and schedule routes. Every route that calls an AI model is blocked, and timetable imports always skip the model.
+- Needs the Referencetool branch `claude/task-categories` (categories + `?no_model=1` import).
+- `GET /api/fashion/tasks?category=Money`, `POST /api/fashion/tasks` with `{"title", "deadline", "categories": ["University"]}`, `PUT /api/fashion/tasks/<id>`, `GET /api/fashion/categories`, `POST /api/fashion/commitments/import` (multipart field `file`, an .ics).

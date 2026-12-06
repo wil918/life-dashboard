@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tra
 import mal  # noqa: E402  (MyAnimeList import: /api/mal/*)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "assistant"))
 import assistsvc  # noqa: E402  (local chat assistant: /api/assistant/*)
+import fashion_proxy  # noqa: E402  (shared tasks + timetable from the fashion tool: /api/fashion/*)
 
 PORT = int(os.environ.get("DASH_PORT", "8787"))
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -111,14 +112,48 @@ class Handler(SimpleHTTPRequestHandler):
         self._send_json(*assistsvc.handle_api(method, parsed.path, body))
         return True
 
+    def _fashion(self, method):
+        parsed = urllib.parse.urlparse(self.path)
+        if not parsed.path.startswith(fashion_proxy.PREFIX):
+            return False
+        if method != "GET" and self.headers.get("Origin") not in (None, f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}"):
+            self._send_json(403, {"error": "cross-origin request refused"})
+            return True
+        body = b""
+        if method in ("POST", "PUT"):
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > 5_000_000:
+                self._send_json(413, {"error": "request too large"})
+                return True
+            body = self.rfile.read(length) if length else b""
+        status, ctype, data = fashion_proxy.forward(method, parsed.path, parsed.query, body,
+                                                    self.headers.get("Content-Type"))
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+        return True
+
+    def do_PUT(self):
+        if not self._fashion("PUT"):
+            self.send_error(404)
+
+    def do_DELETE(self):
+        if not self._fashion("DELETE"):
+            self.send_error(404)
+
     def do_POST(self):
+        if self._fashion("POST"):
+            return
         if self._assistant("POST"):
             return
         if not self._mail("POST"):
             self.send_error(404)
 
     def do_GET(self):
-        if self._mail("GET") or self._assistant("GET"):
+        if self._fashion("GET") or self._mail("GET") or self._assistant("GET"):
             return
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path.startswith("/api/mal/"):
