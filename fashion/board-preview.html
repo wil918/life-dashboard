@@ -5,7 +5,7 @@
 <title>Moodboard: lit paper preview</title>
 <!-- Not linked from the dashboard. A bench for paper-board.js: a steel sheet leant on a wall,
      one sun with shadows and a sky fill, so the paper can be judged before it goes in the room.
-     ?t=day|dusk|night changes the light. -->
+     ?t=day|dusk|night changes the light; ?cam=side looks along the sheet. -->
 <script type="importmap">{ "imports": { "three": "../vendor/three/three.module.js", "three/addons/": "../vendor/three/addons/" } }</script>
 <style>
   html, body { margin: 0; height: 100%; background: #111; overflow: hidden; font: 12px "Helvetica Neue", Arial, sans-serif; }
@@ -24,7 +24,9 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.05, 50);
-camera.position.set(0.25, 1.15, 2.7); camera.lookAt(0, 0.95, 0);
+// ?cam=side looks along the sheet from low on the right, which shows the curl and the layering.
+if (new URLSearchParams(location.search).get("cam") === "side") { camera.position.set(0.95, 0.7, 0.75); camera.lookAt(-0.05, 1.2, 0.1); }
+else { camera.position.set(0.25, 1.15, 2.7); camera.lookAt(0, 0.95, 0); }
 const t = new URLSearchParams(location.search).get("t") || "day";
 const light = { day: [0xfff4e6, 2.6, 0xdfe6f0, 1.1], dusk: [0xffb27a, 1.8, 0x8a7fa0, 0.6], night: [0xffd9a8, 1.2, 0x2a3350, 0.35] }[t];
 scene.background = new THREE.Color(t === "night" ? 0x0e1018 : 0xd9d7d1);

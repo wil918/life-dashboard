@@ -14,7 +14,11 @@ import * as THREE from "three";
 import { listProjects, chooseProject, rememberProject, layoutBoard, hash } from "./board-layout.js";
 
 const PAPER = 0xf3f1eb, NOTE = "#efe6a3", TAPE = 0xe2d6b4;
-const LAYER = 0.0007; // metres between stacked pieces, enough to avoid z-fighting at room distance
+// Stacking follows the canvas's z-order. Each piece sits LAYER above the one below; where a
+// piece is covered, its curl is capped CLEAR below the surface of whatever lies on top, so a
+// lower piece is pressed flat while an upper one can lift and show the paper beneath it.
+const LAYER = 0.0012;   // metres between stacked pieces: no z-fighting at room distance
+const CLEAR = 0.0006;   // the least gap left under a covering piece (the photo layer sits 0.3 mm up)
 
 export function createPaperBoard({ width = 1.0, height = 1.9, renderer = null } = {}) {
   const group = new THREE.Group();
@@ -39,37 +43,76 @@ export function createPaperBoard({ width = 1.0, height = 1.9, renderer = null } 
     if (mine !== token) return;
     clear();
     api.title = board.title;
+    descs = board.pieces.map(describe);
+    zMemo = new Map();
     board.pieces.forEach((p, i) => group.add(buildPiece(p, i)));
     api.onChange?.(api);
   }
 
-  // Sheet units (u, v from the top-left) to metres in sheet space.
+  // Each piece's frame in sheet space (metres): centre, rotation, size, base height and curl.
+  let descs = [], zMemo = new Map();
+  function describe(p, i) {
+    const w = p.w * width, h = p.h * height, r = hash(p.id + "c");
+    const curl = p.kind === "note" ? 0.035 + r * 0.04 : p.kind === "scrap" ? 0.01 + r * 0.01 : 0.012 + r * 0.02;
+    return { i, w, h, curl, rot: -p.rot, base: 0.0015 + i * LAYER, corner: hash(p.id + "k") < 0.5 ? -1 : 1,
+      cx: -width / 2 + p.u * width + w / 2, cy: height / 2 - p.v * height - h / 2 };
+  }
+  function toLocal(d, sx, sy) {
+    const dx = sx - d.cx, dy = sy - d.cy, c = Math.cos(-d.rot), s = Math.sin(-d.rot);
+    return [dx * c - dy * s, dx * s + dy * c];
+  }
+  function toSheet(d, lx, ly) {
+    const c = Math.cos(d.rot), s = Math.sin(d.rot);
+    return [d.cx + lx * c - ly * s, d.cy + lx * s + ly * c];
+  }
+  // A free curl: z grows with the square of the distance down from the stuck top edge,
+  // a touch more at one corner, which is how paper held along one edge sits.
+  function freeCurl(d, lx, ly) {
+    const t = Math.min(1, Math.max(0, (d.h / 2 - ly) / d.h)), s = Math.min(1, Math.max(0, lx / d.w + 0.5));
+    return d.curl * Math.min(d.h, 0.25) * t * t * (1 + 0.6 * (d.corner > 0 ? s : 1 - s));
+  }
+  // Lift of piece i above its own base at sheet point (sx, sy), held down by every piece above.
+  function lift(i, sx, sy) {
+    const key = i + ":" + sx.toFixed(4) + ":" + sy.toFixed(4);
+    if (zMemo.has(key)) return zMemo.get(key);
+    const d = descs[i];
+    const [lx, ly] = toLocal(d, sx, sy);
+    let z = freeCurl(d, lx, ly);
+    for (let j = i + 1; j < descs.length; j++) {
+      const u = descs[j];
+      const [ux, uy] = toLocal(u, sx, sy);
+      if (Math.abs(ux) > u.w / 2 || Math.abs(uy) > u.h / 2) continue;
+      z = Math.min(z, u.base - d.base + lift(j, sx, sy) - CLEAR);
+    }
+    z = Math.max(0, z);
+    zMemo.set(key, z);
+    return z;
+  }
+
   function place(obj, p, i) {
-    const w = p.w * width, h = p.h * height;
-    obj.position.set(-width / 2 + (p.u * width) + w / 2, height / 2 - (p.v * height) - h / 2, 0.0015 + i * LAYER);
-    obj.rotation.z = -p.rot;
-    return { w, h };
+    const d = descs[i];
+    obj.position.set(d.cx, d.cy, d.base);
+    obj.rotation.z = d.rot;
+    return { w: d.w, h: d.h };
   }
 
   function buildPiece(p, i) {
     const piece = new THREE.Group();
     const { w, h } = place(piece, p, i);
-    const r = hash(p.id + "c");
-    // Every layer of a piece (backing, photo) bends along the same curve, measured in the
-    // piece's own frame, or the backing would show through where the photo lifts less.
-    const frame = { w, h, corner: hash(p.id + "k") < 0.5 ? -1 : 1 };
+    // Every layer of a piece (backing, photo) bends along the same surface, measured in
+    // sheet space, or the backing would show through where the photo lifts less.
+    const frame = descs[i];
     if (p.kind === "note") {
       // A sticky note is held along its top edge, so the bottom lifts the most.
-      piece.add(sheetMesh(w, h, noteTexture(p.text, w, h), 0.035 + r * 0.04, 0.9, null, frame));
+      piece.add(sheetMesh(w, h, noteTexture(p.text, w, h), 0.9, null, frame));
     } else if (p.kind === "scrap") {
-      const mesh = sheetMesh(w, h, null, 0.01 + r * 0.01, 0.95, new THREE.Color(p.colour), frame);
+      const mesh = sheetMesh(w, h, null, 0.95, new THREE.Color(p.colour), frame);
       if (p.ellipse) mesh.material.alphaMap = ellipseMask(), mesh.material.transparent = true;
       piece.add(mesh);
     } else {
-      const curl = 0.012 + r * 0.02;
-      if (!p.bare) piece.add(sheetMesh(w, h, null, curl, 0.92, new THREE.Color(PAPER), frame));
+      if (!p.bare) piece.add(sheetMesh(w, h, null, 0.92, new THREE.Color(PAPER), frame));
       const inset = p.bare ? 1 : 0.92;
-      const photo = sheetMesh(w * inset, h * (1 - (1 - inset) * w / h), null, curl, 0.6, new THREE.Color(0xffffff), frame);
+      const photo = sheetMesh(w * inset, h * (1 - (1 - inset) * w / h), null, 0.6, new THREE.Color(0xffffff), frame);
       photo.position.z = 0.0003;
       photo.visible = false; // until its image has loaded, so no white squares flash up
       loader.load(p.src, (tex) => {
@@ -84,15 +127,14 @@ export function createPaperBoard({ width = 1.0, height = 1.9, renderer = null } 
     return piece;
   }
 
-  // A plane that curls away from its top edge: z grows with the square of the distance down
-  // the piece, a touch more at one corner, which is how paper stuck along one edge sits.
-  function sheetMesh(w, h, map, curl, roughness, color, frame) {
-    const geo = new THREE.PlaneGeometry(w, h, 6, 8);
+  // A plane shaped to the piece's surface (see lift). Dense enough that a covering
+  // piece's edge doesn't let a lower one poke through between vertices.
+  function sheetMesh(w, h, map, roughness, color, frame) {
+    const geo = new THREE.PlaneGeometry(w, h, 12, 16);
     const pos = geo.attributes.position;
     for (let k = 0; k < pos.count; k++) {
-      const t = (frame.h / 2 - pos.getY(k)) / frame.h;   // 0 at the piece's top edge, 1 at the bottom
-      const s = pos.getX(k) / frame.w + 0.5;             // 0 left, 1 right
-      pos.setZ(k, curl * Math.min(frame.h, 0.25) * (t * t) * (1 + 0.6 * (frame.corner > 0 ? s : 1 - s)));
+      const [sx, sy] = toSheet(frame, pos.getX(k), pos.getY(k));
+      pos.setZ(k, lift(frame.i, sx, sy));
     }
     geo.computeVertexNormals();
     const mat = new THREE.MeshStandardMaterial({ map, color: color || 0xffffff, roughness, metalness: 0, side: THREE.DoubleSide });
