@@ -1,8 +1,8 @@
 """Notification previews from macOS Notification Centre, read-only, for the assistant.
 
-Used for Instagram direct messages: when iPhone notifications are mirrored to this Mac
-(iPhone Mirroring, or the app's own Mac notifications), their preview text lands in the
-Notification Centre database. Only what the notification showed is there (sender and the
+Used for Instagram direct messages: with instagram.com added to the Dock as a Safari web app
+and its notifications allowed, their preview text lands in the Notification Centre database.
+(Notifications mirrored from the iPhone are only shown, never saved, so they can't be read.) Only what the notification showed is there (sender and the
 first line or so), not the conversation. Nothing is written, copied or kept.
 
 Where the database lives:
@@ -13,6 +13,7 @@ macOS versions may refuse it even then. Check from the dashboard folder with:
   python3 assistant/notifications.py check
 which prints whether it can be read and which apps have notifications (no message text).
 """
+import glob
 import os
 import plistlib
 import sqlite3
@@ -23,7 +24,8 @@ from datetime import datetime, timedelta, timezone
 APPLE_EPOCH = datetime(2001, 1, 1, tzinfo=timezone.utc)
 NEED_ACCESS = ("Notifications can't be read. Give Terminal Full Disk Access (System Settings > Privacy & Security > "
                "Full Disk Access), then restart the dashboard. Some macOS versions block this file even then.")
-# Instagram's app ids: iOS app (mirrored from the iPhone) and anything else naming it. Guess, checked by `check`.
+# Instagram's app ids. iPhone Mirroring notifications turned out not to be saved on the Mac (checked on the
+# user's Mac 2026-12-06), so in practice this is the Instagram Safari web app, matched by name (web_app_names).
 INSTAGRAM = ("com.burbn.instagram", "instagram")
 
 
@@ -88,9 +90,37 @@ def _when(v):
         return None
 
 
+def web_app_names(app_dirs=None):
+    """{lower-case bundle id: app name} for Safari web apps (File > Add to Dock).
+    Their notifications are filed under com.apple.Safari.WebApp.<UUID>, which doesn't say which site
+    it is, so the name comes from the web app's own Info.plist in ~/Applications."""
+    names = {}
+    for d in app_dirs or [os.path.expanduser("~/Applications"), os.path.expanduser("~/Applications/Safari Web Apps")]:
+        for app in glob.glob(os.path.join(d, "*.app")):
+            try:
+                with open(os.path.join(app, "Contents", "Info.plist"), "rb") as f:
+                    info = plistlib.load(f)
+            except Exception:
+                continue
+            bid = str(info.get("CFBundleIdentifier") or "").lower()
+            if bid.startswith("com.apple.safari.webapp"):
+                names[bid] = info.get("CFBundleName") or info.get("CFBundleDisplayName") or os.path.basename(app)[:-4]
+    return names
+
+
+_web_apps = None
+
+
 def is_instagram(identifier):
+    global _web_apps
     ident = (identifier or "").lower()
-    return any(k in ident for k in INSTAGRAM)
+    if any(k in ident for k in INSTAGRAM):
+        return True
+    if ident.startswith("com.apple.safari.webapp"):
+        if _web_apps is None or ident not in _web_apps:
+            _web_apps = web_app_names()
+        return "instagram" in str(_web_apps.get(ident, "")).lower()
+    return False
 
 
 def recent(app="instagram", days=2, limit=40, paths=None, now=None):
@@ -137,8 +167,9 @@ def access(paths=None):
         conn.close()
     ig = any(is_instagram(a) for a in apps)
     return {"ok": True, "instagram": ig, "apps": len(apps),
-            "problem": None if ig else "No Instagram notifications on this Mac yet. Turn on iPhone notifications "
-                                       "on the Mac (iPhone Mirroring) and allow Instagram there."}
+            "problem": None if ig else "No Instagram on this Mac yet. Open instagram.com in Safari, choose File > "
+                                       "Add to Dock, and allow its notifications. (iPhone Mirroring notifications "
+                                       "aren't saved on the Mac, so they can't be read.)"}
 
 
 def check():
@@ -154,7 +185,8 @@ def check():
         finally:
             conn.close()
         print("Apps with notifications (count, no message text shown):")
-        for r in rows[:40]:
+        rows = [r for r in rows if r["n"] or is_instagram(r["identifier"])] or rows[:20]
+        for r in rows:
             print(f"  {r['n']:4}  {r['identifier']}{'   <- Instagram' if is_instagram(r['identifier']) else ''}")
 
 

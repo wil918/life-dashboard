@@ -55,6 +55,24 @@ class NotificationTests(unittest.TestCase):
         a = notifications.access(paths=[os.path.join(self.tmp.name, "missing", "db2", "db")])
         self.assertFalse(a["ok"])
 
+    def test_safari_web_app_recognised_by_name(self):
+        import plistlib as pl
+        apps = os.path.join(self.tmp.name, "Applications")
+        for name, bid in (("Instagram", "com.apple.Safari.WebApp.66FC6A0D"), ("YouTube", "com.apple.Safari.WebApp.AAAA")):
+            os.makedirs(os.path.join(apps, name + ".app", "Contents"))
+            with open(os.path.join(apps, name + ".app", "Contents", "Info.plist"), "wb") as f:
+                pl.dump({"CFBundleIdentifier": bid, "CFBundleName": name}, f)
+        orig = notifications.web_app_names
+        notifications.web_app_names = lambda app_dirs=None: orig([apps])
+        notifications._web_apps = None
+        try:
+            self.assertTrue(notifications.is_instagram("com.apple.safari.webapp.66fc6a0d"))
+            self.assertFalse(notifications.is_instagram("com.apple.safari.webapp.aaaa"))
+            self.assertFalse(notifications.is_instagram("com.apple.mail"))
+        finally:
+            notifications.web_app_names = orig
+            notifications._web_apps = None
+
     def test_read_only(self):
         conn = notifications._open([self.db])
         with self.assertRaises(sqlite3.OperationalError):
