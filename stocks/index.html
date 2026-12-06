@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Markets</title>
+<script src="../shared/theme.js"></script>
+<link rel="stylesheet" href="../shared/theme.css">
+<link rel="stylesheet" href="stocks.css">
+<link rel="stylesheet" href="../shared/rams.css">
+</head>
+<body class="markets">
+<header class="top">
+  <h1><a id="homeLink" href="../index.html" title="Back to homepage" target="_top">Markets</a></h1>
+  <nav class="tabs" id="ranges" aria-label="Chart range">
+    <a href="#" data-range="1d">1D</a><a href="#" data-range="5d">5D</a><a href="#" data-range="1mo">1M</a><a href="#" data-range="6mo">6M</a><a href="#" data-range="ytd">YTD</a><a href="#" data-range="1y">1Y</a><a href="#" data-range="5y">5Y</a>
+  </nav>
+  <form class="add" id="addForm" autocomplete="off">
+    <input id="addInput" placeholder="Add ticker or name" aria-label="Add a ticker">
+    <ul class="suggest" id="suggest" hidden></ul>
+  </form>
+</header>
+
+<main class="layout">
+  <aside class="watch">
+    <div class="col-head"><span>Watchlist</span><button class="link" id="editBtn" type="button">Edit</button></div>
+    <ol class="list" id="watchlist"></ol>
+    <p class="note" id="sourceNote">Prices from Yahoo Finance, delayed up to 15 minutes.</p>
+  </aside>
+
+  <section class="detail">
+    <div class="quote" id="quote"></div>
+    <figure class="chart" id="chart" aria-label="Price chart"></figure>
+    <div class="stats" id="stats"></div>
+  </section>
+
+  <section class="news">
+    <div class="col-head"><span>News</span>
+      <div class="seg" id="newsScope"><button type="button" data-scope="one" aria-pressed="true" id="scopeOne">—</button><button type="button" data-scope="all" aria-pressed="false">Watchlist</button></div>
+    </div>
+    <ol class="list" id="newsList"></ol>
+  </section>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
