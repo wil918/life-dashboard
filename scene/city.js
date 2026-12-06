@@ -51,21 +51,30 @@ export function createCity() {
   const beacons = [];
   const rand = rng(42);
 
-  function facadeMat(w, h, tint = 0xb8c0cc) {
-    const map = tb.clone(), emissiveMap = tg.clone();
-    for (const t of [map, emissiveMap]) { t.repeat.set(Math.max(1, w / 60), h / 260); t.offset.set(rand(), rand()); t.needsUpdate = true; }
-    const m = new THREE.MeshStandardMaterial({ color: tint, map, emissiveMap, emissive: 0xffffff, emissiveIntensity: 0, metalness: 0.65, roughness: 0.32 });
+  // Towers fade fully into the cloud colour just below the cloud tops, so the cloud layers
+  // (stacked translucent shells) don't cut hard lines across them where they meet.
+  function cloudFade(m) {
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, shared);
       sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying float vWorldY;")
         .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWorldY = (modelMatrix * vec4(transformed, 1.0)).y;");
       sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vWorldY;\nuniform float uCloudY;\nuniform vec3 uCloudTint;")
-        .replace("#include <fog_fragment>", "#include <fog_fragment>\ngl_FragColor.rgb = mix(gl_FragColor.rgb, uCloudTint, smoothstep(uCloudY + 140.0, uCloudY, vWorldY) * 0.9);");
+        .replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\n"
+          // dissolve into the cloud tops with a fine, stable dither, so the clouds show through
+          + "float cloudK = smoothstep(uCloudY + 70.0, uCloudY - 6.0, vWorldY);\n"
+          + "if (cloudK > 0.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < cloudK) discard;")
+        .replace("#include <fog_fragment>", "#include <fog_fragment>\ngl_FragColor.rgb = mix(gl_FragColor.rgb, uCloudTint, smoothstep(uCloudY + 160.0, uCloudY, vWorldY) * 0.6);");
     };
+    return m;
+  }
+  function facadeMat(w, h, tint = 0xb8c0cc) {
+    const map = tb.clone(), emissiveMap = tg.clone();
+    for (const t of [map, emissiveMap]) { t.repeat.set(Math.max(1, w / 60), h / 260); t.offset.set(rand(), rand()); t.needsUpdate = true; }
+    const m = cloudFade(new THREE.MeshStandardMaterial({ color: tint, map, emissiveMap, emissive: 0xffffff, emissiveIntensity: 0, metalness: 0.65, roughness: 0.32 }));
     materials.push(m);
     return m;
   }
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0x1b1f27, metalness: 0.9, roughness: 0.25, emissive: 0x9fe2ff, emissiveIntensity: 0 });
+  const trimMat = cloudFade(new THREE.MeshStandardMaterial({ color: 0x1b1f27, metalness: 0.9, roughness: 0.25, emissive: 0x9fe2ff, emissiveIntensity: 0 }));
   materials.push(trimMat);
 
   const BASE = -760;

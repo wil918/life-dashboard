@@ -12,6 +12,7 @@ const DROP = RADIUS + 500; // free them beyond this
 const KEEP_CLEAR = 1300;   // no new towers this close to the room (the window's own skyline is there)
 const BASE = -760;         // towers start well below the clouds
 const SPEED = 82;          // cruising speed, m/s
+const INTRO_T = 5;         // seconds from the room out to the glide
 
 // small, fast, seedable random numbers
 function mulberry(a) {
@@ -142,7 +143,7 @@ export function createFlight({ scene, camera, city, clouds, sky }) {
   function buildCell(ix, iz) {
     const r = mulberry(cellSeed(ix, iz));
     const cell = { group: new THREE.Group(), towers: [] };
-    const n = r() < 0.5 ? 1 : r() < 0.6 ? 0 : 2;
+    const n = r() < 0.42 ? 1 : r() < 0.85 ? 0 : 2; // about 0.6 towers a cell
     for (let i = 0; i < n; i++) {
       const x = (ix + 0.15 + r() * 0.7) * CELL, z = (iz + 0.15 + r() * 0.7) * CELL;
       if (Math.hypot(x, z) < KEEP_CLEAR) continue;
@@ -262,17 +263,21 @@ export function createFlight({ scene, camera, city, clouds, sky }) {
     if (!st.active) return;
     st.t += dt;
     if (st.phase === "intro") {
-      // ease in, then match the cruise speed as it hands over
+      // speed up from rest and arrive at cruising speed: distance s(t) = a t^2 + b t^3 with
+      // s(T) = path length and s'(T) = SPEED, so the hand-over to the glide is seamless
       st.introT += dt;
-      const dur = 9;
-      const k = Math.min(1, st.introT / dur), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      const T = INTRO_T, L = st.introLen;
+      const b = (SPEED * T - 2 * L) / (T * T * T), a = (L - b * T * T * T) / (T * T);
+      const tt = Math.min(T, st.introT), k = Math.min(1, st.introT / T);
+      const e = Math.min(1, Math.max(0, (a * tt * tt + b * tt * tt * tt) / L));
       st.intro.getPointAt(e, camera.position);
       const ahead = st.intro.getPointAt(Math.min(1, e + 0.02), tmp);
       const dir = ahead.sub(camera.position);
       const yaw = Math.atan2(-dir.x, -dir.z), pitch = Math.atan2(dir.y, Math.hypot(dir.x, dir.z));
-      const turnIn = Math.min(1, st.introT / 2.5);
-      camera.rotation.set(THREE.MathUtils.lerp(st.fromRot.pitch, pitch * 0.7, turnIn), THREE.MathUtils.lerp(st.fromRot.yaw, yaw, turnIn), 0, "YXZ");
-      if (k >= 1) { st.phase = "cruise"; st.pos.copy(camera.position); }
+      const turnIn = Math.min(1, st.introT / 1.6);
+      camera.rotation.set(THREE.MathUtils.lerp(st.fromRot.pitch, THREE.MathUtils.lerp(pitch * 0.7, Math.atan2(THREE.MathUtils.clamp(st.slope ?? 0, -14 / SPEED, 14 / SPEED) * SPEED, SPEED) * 0.8 - 0.03, k * k), turnIn), THREE.MathUtils.lerp(st.fromRot.yaw, yaw, turnIn), 0, "YXZ");
+      st.slope = dir.y / Math.max(1e-3, Math.hypot(dir.x, dir.z));
+      if (k >= 1) { st.phase = "cruise"; st.pos.copy(camera.position); st.climb = THREE.MathUtils.clamp(st.slope * SPEED, -14, 14); }
     } else cruise(dt);
     for (let i = 0; i < 3; i++) beaconMats[i].opacity = Math.sin(st.t * 2.2 + i * 2.1) > 0.2 ? 1 : 0.1;
     updateCells(camera.position, st.t);
