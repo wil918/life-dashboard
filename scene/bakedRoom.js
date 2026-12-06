@@ -59,6 +59,12 @@ vec3 boxProject( vec3 v ) {
   group.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = true; o.receiveShadow = true;
+    // The blurred shapes behind the cabinet's frosted front were baked flush with its face,
+    // which z-fights (flickers) as the camera moves. Lift them 2 mm into the room.
+    if ([].concat(o.material).some((m) => m.name === "FrostShade") && !o.userData.lifted) {
+      o.userData.lifted = true;
+      o.geometry.translate(0.002, 0, 0);
+    }
     for (const m of [].concat(o.material)) {
       if (m.userData.baked) continue;
       m.userData.baked = true;

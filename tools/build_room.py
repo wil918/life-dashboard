@@ -460,7 +460,7 @@ for k, (dz, y0, y1) in enumerate([(-0.08, 1.42, 1.74), (0.17, 1.42, 1.74), (0.02
     box(f"CabDiv{k}", 0.004, y1 - y0, 0.008, wx("L", 0.428), (y0 + y1) / 2, CZ + dz, M["frostLine"])
 for k, (dz, y, w, h) in enumerate([(-0.2, 1.5, 0.12, 0.09), (0.05, 1.53, 0.06, 0.15), (0.25, 1.52, 0.07, 0.12),
                                     (-0.15, 1.14, 0.09, 0.1), (0.15, 1.16, 0.04, 0.18), (-0.18, 0.82, 0.11, 0.16), (0.2, 0.84, 0.06, 0.2)]):
-    box(f"CabShape{k}", 0.003, h, w, wx("L", 0.4245), y, CZ + dz, M["frostShade"], 0.012)
+    box(f"CabShape{k}", 0.003, h, w, wx("L", 0.4275), y, CZ + dz, M["frostShade"], 0.012)
 
 # ---- right wall: hi-fi wall unit (speaker, receiver, tape deck, speaker) on rails
 R = WALLS["R"]["z"]
