@@ -13,6 +13,7 @@ Only listens on 127.0.0.1, so nothing outside this computer can reach it.
 import json
 import os
 import re
+import signal
 import sys
 import urllib.error
 import urllib.parse
@@ -25,6 +26,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tra
 import mal  # noqa: E402  (MyAnimeList import: /api/mal/*)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "assistant"))
 import assistsvc  # noqa: E402  (local chat assistant: /api/assistant/*)
+import fashion_launcher  # noqa: E402  (starts the fashion tool in its light mode)
 import fashion_proxy  # noqa: E402  (shared tasks + timetable from the fashion tool: /api/fashion/*)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "stocks"))
 import stocksvc  # noqa: E402  (Markets page prices and news: /api/stocks/*)
@@ -298,8 +300,16 @@ class Handler(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     mailsvc.start_background_sync()
+    print(fashion_launcher.start())
+    # Closing the Terminal window (SIGHUP) or a kill (SIGTERM) should stop the fashion
+    # tool too, so turn both into a normal exit that runs the finally below.
+    for sig in (signal.SIGTERM, getattr(signal, "SIGHUP", None)):
+        if sig:
+            signal.signal(sig, lambda *_: sys.exit(0))
     print(f"Dashboard running at http://localhost:{PORT}  (Ctrl+C to stop)")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        fashion_launcher.stop()

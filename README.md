@@ -111,6 +111,11 @@ Tasks, categories and the timetable live in the fashion reference tool (run it a
 - "Open tool" and "Open project" open the fashion tool itself in a new tab.
 - Tests: `python3 -m unittest test_fashion_proxy.py`
 
+### Starting the fashion tool with the dashboard
+`server.py` (and so `start.command`) also starts the fashion reference tool in the background, in its light mode (`app.py --light`, on the tool's branch `claude/dashboard-light-start` until merged): the archive, projects, moodboard and tasks are served straight away, but no browser opens and the image model and capture queue stay unloaded until you open the tool itself ("Open tool"). It stops when the dashboard stops.
+- Looks for the tool in `~/Desktop/fashion-reference-tool` (or `FASHION_TOOL_DIR`) and uses its `venv/` if there is one. Output goes to `fashion-tool.log`.
+- If the tool is already running, it is left alone. `FASHION_TOOL_AUTOSTART=0` turns this off.
+
 ### Moodboard (a project's canvas on a steel sheet)
 The canvas of a project you choose, pinned to the steel sheet leant against the room's wall: images as taped prints, simple text as sticky notes, filled shapes as paper scraps, a portfolio spread as its first page. Widgets and connecting lines are left off. Read-only.
 - In the room every piece is a live, lit mesh (`fashion/paper-board.js`): it takes the room's light, curls slightly and casts a shadow on the steel. Only the sheet is baked, so changing project just rebuilds the paper. The choice is remembered in `dash.board.project`.
