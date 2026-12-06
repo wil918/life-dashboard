@@ -267,15 +267,27 @@ async function addMoodboard() {
     fillBoardPick();
     if (moved && cam.at === "moodboard") goTo("moodboard");
   };
-  try { await api.init(); } catch (err) { console.warn("Moodboard projects unavailable:", err); }
+  await loadBoard();
+}
+// The fashion tool may still be starting (the dashboard starts it in the background), so if
+// the projects can't be read yet, try again every few seconds and whenever you fly over.
+let boardRetry = null;
+async function loadBoard() {
+  const api = board.api;
+  if (!api || api.projects.length) return;
+  try { await api.init(); } catch (err) { console.warn("Moodboard projects unavailable (will retry):", err.message || err); }
   fillBoardPick();
+  clearTimeout(boardRetry);
+  if (!api.projects.length) boardRetry = setTimeout(loadBoard, 8000);
 }
 const boardPick = document.getElementById("boardPick");
 function fillBoardPick() {
   const sel = boardPick?.querySelector("select");
   const api = board.api;
   if (!sel || !api) return;
-  if (sel.options.length !== api.projects.length) sel.replaceChildren(...api.projects.map((p) => new Option(p.title, p.id)));
+  if (!api.projects.length) { sel.replaceChildren(new Option("Waiting for the fashion tool…", "")); sel.disabled = true; return; }
+  sel.disabled = false;
+  if (sel.options.length !== api.projects.length || !sel.options[0].value) sel.replaceChildren(...api.projects.map((p) => new Option(p.title, p.id)));
   sel.value = api.current ?? "";
 }
 boardPick?.querySelector("select")?.addEventListener("change", (e) => board.api?.setProject(e.target.value));
@@ -364,6 +376,7 @@ function goTo(id, hash = "") {
   walls.load(id, hash);
   const from = currentPose();
   cam.fly = { from, to: { pos: st.eye.clone(), yaw: nearAngle(st.yaw, from.yaw), pitch: st.pitch || 0, fov: 52 }, t: 0, dur: 1.5, then: id };
+  if (id === "moodboard") loadBoard();
   cam.at = null;
   walls.setActive(null);
   if (boardPick) boardPick.hidden = true;
