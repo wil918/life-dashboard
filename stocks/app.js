@@ -97,6 +97,7 @@
     document.querySelectorAll("#leftPane button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.pane === db.leftPane));
     if (!onWatch) editing = false;
     renderHoldings();
+    if (current) renderDca();
     document.body.classList.toggle("editing", editing);
     $("#editBtn").textContent = editing ? "Done" : "Edit";
     if (!db.list.length) { ol.innerHTML = `<li class="empty">Add a ticker above to start.</li>`; return; }
@@ -253,7 +254,69 @@
       <div class="card"><div class="label">52-week range</div><div class="value">${m.yearLow != null ? plain(m.yearLow, cur) + " – " + plain(m.yearHigh, cur) : "—"}</div>${bar(m.yearLow, m.yearHigh, m.price)}</div>
       <div class="card"><div class="label">Previous close</div><div class="value">${money(day.prevClose, cur)}</div></div>
       <div class="card"><div class="label">Volume</div><div class="value">${compact(m.volume)}</div></div>`;
+    renderDca();
   }
+
+  // ---------- average down (DCA) for a holding at a loss ----------
+  const dcaIn = {}; // per symbol: what was typed, kept while the page is open
+  function heldPosition(sym) {
+    const ps = (hold.positions || []).filter((p) => p.yahoo === sym && p.qty > 0);
+    if (!ps.length) return null;
+    const qty = ps.reduce((a, p) => a + p.qty, 0);
+    const cost = ps.every((p) => p.cost != null) ? ps.reduce((a, p) => a + p.cost, 0)
+      : ps.every((p) => p.costPrice != null) ? ps.reduce((a, p) => a + p.costPrice * p.qty, 0) : null;
+    const price = livePrice(ps[0]) ?? ps[0].price;
+    if (cost == null || price == null) return null;
+    return { qty, avg: cost / qty, price, currency: ps[0].currency };
+  }
+  const num = (v) => { const n = parseFloat(String(v).replace(/[^0-9.]/g, "")); return Number.isFinite(n) ? n : null; };
+  const fix2 = (v) => (Math.round(v * 100) / 100).toFixed(2);
+
+  function renderDca() {
+    const box = $("#dca"), detail = box.closest(".detail");
+    const sym = current?.meta?.symbol;
+    const h = sym && heldPosition(sym);
+    const under = h && h.price < h.avg;
+    box.hidden = !under;
+    detail.classList.toggle("has-dca", !!under);
+    if (!under) { box.innerHTML = ""; box.dataset.sym = ""; return; }
+    if (box.contains(document.activeElement) && box.dataset.sym === sym) return dcaOut(); // don't wipe what's being typed
+    const st = dcaIn[sym] || (dcaIn[sym] = { target: fix2((h.price + h.avg) / 2), buyAt: fix2(h.price), extra: "" });
+    const c = h.currency, loss = (h.price - h.avg) * h.qty, back = (h.avg / h.price - 1) * 100;
+    box.dataset.sym = sym;
+    box.innerHTML = `
+      <div class="dca-head"><span class="label">Average down</span>
+        <span>${(+h.qty).toLocaleString("en-GB")} at ${money(h.avg, c)} avg · now ${money(h.price, c)} · <span class="down">${signed(loss, c)} (${((h.price / h.avg - 1) * 100).toFixed(1).replace("-", "−")}%)</span> · even again at +${back.toFixed(1)}%</span></div>
+      <div class="dca-row">To be even if it gets back to <input name="target" value="${esc(st.target)}" inputmode="decimal" aria-label="Target price">
+        buying at <input name="buyAt" value="${esc(st.buyAt)}" inputmode="decimal" aria-label="Price you'd buy at">
+        <output id="dcaA"></output></div>
+      <div class="dca-row">Or buy <input name="extra" value="${esc(st.extra)}" inputmode="numeric" placeholder="n" aria-label="Shares to buy" class="short"> more at that price
+        <output id="dcaB"></output></div>
+      <p class="dca-note">Uses IBKR's cost basis, before commissions${c !== "GBP" ? ` and in ${esc(c)}, so currency moves aren't included` : ""}.</p>`;
+    dcaOut();
+  }
+  function dcaOut() {
+    const box = $("#dca"), sym = box.dataset.sym, h = heldPosition(sym);
+    if (!h) return;
+    const st = dcaIn[sym], c = h.currency;
+    const target = num(st.target), buyAt = num(st.buyAt), extra = num(st.extra);
+    const r = DCA.sharesToReach({ qty: h.qty, avg: h.avg, buyAt, target });
+    $("#dcaA").innerHTML =
+      r.kind === "ok" ? `→ buy <b>${r.shares}</b> more${Math.abs(r.exact - r.shares) > 1e-6 ? ` <span class="sub">(${r.exact.toFixed(2)} exactly)</span>` : ""} for <b>${money(r.spend, c)}</b>. New average ${money(r.newAvg, c)}.`
+      : r.kind === "already" ? "→ you're even at that price without buying more."
+      : r.kind === "impossible" ? "→ not possible: the target has to be above the price you buy at."
+      : "";
+    const a = extra ? DCA.afterBuying({ qty: h.qty, avg: h.avg, buyAt, extra }) : null;
+    $("#dcaB").innerHTML = a && buyAt
+      ? `→ new average <b>${money(a.newAvg, c)}</b> for ${money(a.spend, c)}; even again at ${a.newAvg > h.price ? "+" : ""}${((a.newAvg / h.price - 1) * 100).toFixed(1)}% from now.`
+      : "";
+  }
+  $("#dca").addEventListener("input", (e) => {
+    const sym = $("#dca").dataset.sym;
+    if (!sym || !e.target.name) return;
+    dcaIn[sym][e.target.name] = e.target.value;
+    dcaOut();
+  });
 
   function chartMsg(text) {
     $("#chart").innerHTML = `<div class="msg">${esc(text)}</div>`;
@@ -499,7 +562,7 @@
       hold = await (await fetch("/api/stocks/ibkr")).json();
     } catch { hold = { positions: [], error: "local server unavailable" }; }
     hold.positions = hold.positions || [];
-    renderWatch();
+    renderWatch(); renderDca();
     const stale = !hold.fetchedAt || Date.now() / 1000 - hold.fetchedAt > 12 * 3600;
     if (hold.configured && stale) syncHoldings();
     else refreshWatch();

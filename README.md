@@ -132,6 +132,9 @@ The canvas of a project you choose, pinned to the steel sheet leant against the 
 - No token: run the Flex Query by hand, download it (XML or CSV) and use "Load a report file…".
 - Tests: `python3 -m unittest stocks/test_ibkr.py`
 
+### Average down
+When the selected chart is a holding below your average cost, an "Average down" panel under the chart shows the loss and works out how many more shares, bought at a price you choose (today's by default), bring your average down to a target price, so you're even if it recovers that far. It also shows the new average for any number of extra shares. Uses IBKR's cost basis; commissions and currency moves aren't included (`stocks/dca.js`, tests: `node stocks/test_dca.js`).
+
 ## Forge (a small idle game)
 "Forge →" on the glass opens `forge/` over the homepage; the 3D room stops rendering while it is open, and the game is unloaded when you close it (Esc or "Window").
 - Each weapon starts at the workbench: spend build points on modules from the shop (one head, then grips and cores), up to your slot count (3 to start). Each module adds stats, and its price in points follows its stats. The build locks when you forge it.

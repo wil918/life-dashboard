@@ -262,7 +262,7 @@ class Handler(SimpleHTTPRequestHandler):
         # Markets: the IBKR token and saved positions stay private; serve only the page files.
         stocks_dir = os.path.realpath(os.path.join(ROOT, "stocks")).lower()
         if real.startswith(stocks_dir + os.sep):
-            allowed = {os.path.join(stocks_dir, f) for f in ("index.html", "stocks.css", "app.js")}
+            allowed = {os.path.join(stocks_dir, f) for f in ("index.html", "stocks.css", "app.js", "dca.js")}
             if real not in allowed:
                 self.send_error(404)
                 return
