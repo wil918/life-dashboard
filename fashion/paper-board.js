@@ -18,6 +18,7 @@ const PAPER = 0xf3f1eb, NOTE = "#efe6a3", TAPE = 0xe2d6b4;
 // piece is covered, its curl is capped CLEAR below the surface of whatever lies on top, so a
 // lower piece is pressed flat while an upper one can lift and show the paper beneath it.
 const LAYER = 0.0012;   // metres between stacked pieces: no z-fighting at room distance
+const RELEASE = 0.05, SLOPE = 0.2; // how far past a covering edge, and how steeply, a lower piece frees up
 const CLEAR = 0.0006;   // the least gap left under a covering piece (the photo layer sits 0.3 mm up)
 
 export function createPaperBoard({ width = 1.0, height = 1.9, renderer = null } = {}) {
@@ -81,8 +82,13 @@ export function createPaperBoard({ width = 1.0, height = 1.9, renderer = null } 
     for (let j = i + 1; j < descs.length; j++) {
       const u = descs[j];
       const [ux, uy] = toLocal(u, sx, sy);
-      if (Math.abs(ux) > u.w / 2 || Math.abs(uy) > u.h / 2) continue;
-      z = Math.min(z, u.base - d.base + lift(j, sx, sy) - CLEAR);
+      // Past the covering piece's edge the hold eases off over a few centimetres, as real
+      // paper does, rather than letting the lower sheet spring up in a step at the edge.
+      const ox = Math.max(0, Math.abs(ux) - u.w / 2), oy = Math.max(0, Math.abs(uy) - u.h / 2);
+      const out = Math.hypot(ox, oy);
+      if (out > RELEASE) continue;
+      const [ex, ey] = toSheet(u, Math.max(-u.w / 2, Math.min(u.w / 2, ux)), Math.max(-u.h / 2, Math.min(u.h / 2, uy)));
+      z = Math.min(z, u.base - d.base + lift(j, ex, ey) - CLEAR + out * SLOPE);
     }
     z = Math.max(0, z);
     zMemo.set(key, z);
@@ -130,7 +136,7 @@ export function createPaperBoard({ width = 1.0, height = 1.9, renderer = null } 
   // A plane shaped to the piece's surface (see lift). Dense enough that a covering
   // piece's edge doesn't let a lower one poke through between vertices.
   function sheetMesh(w, h, map, roughness, color, frame) {
-    const geo = new THREE.PlaneGeometry(w, h, 12, 16);
+    const geo = new THREE.PlaneGeometry(w, h, 20, 26);
     const pos = geo.attributes.position;
     for (let k = 0; k < pos.count; k++) {
       const [sx, sy] = toSheet(frame, pos.getX(k), pos.getY(k));
