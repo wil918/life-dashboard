@@ -136,3 +136,79 @@ body.mail-page { background: #e8e6e0; }
 .mail-widget .mw-sync { border-radius: 2px !important; }
 .mail-widget .mw-acct { border-radius: 2px; color: #e2561c; border-color: #e2561c; text-transform: uppercase; letter-spacing: .08em; font-size: 10px; }
 .mail-widget .mw-list li { border-top-color: #d3d0c8; }
+
+/* ======================================================================
+   Drawn on a wall of the 3D homepage (theme.js sets html[data-wall]).
+   The page has no background of its own: the lit surface of the room
+   shows through, and only paper, keys and readouts are drawn on it.
+   ====================================================================== */
+html[data-wall], html[data-wall] body { background: transparent !important; }
+html[data-wall] body { overflow-x: hidden; }
+
+/* ---- pinboard (trackers): paper sheets held on a steel board by magnets */
+html[data-wall="pinboard"] .top { background: transparent !important; border: 0; padding: 22px 34px 8px; }
+html[data-wall="pinboard"] .top::after { display: none; }
+html[data-wall="pinboard"] .top h1 { color: #f1eee6; text-shadow: 0 1px 0 rgba(0,0,0,.25); }
+html[data-wall="pinboard"] .top h1 a { color: #f1eee6 !important; }
+html[data-wall="pinboard"] .tabs { background: rgba(0,0,0,.18); box-shadow: inset 0 1px 2px rgba(0,0,0,.25); }
+html[data-wall="pinboard"] .tabs a { color: #e3e0d8; }
+html[data-wall="pinboard"] .tabs a.active { background: #f1eee6; color: #262626; }
+html[data-wall="pinboard"] .data-menu .btn, html[data-wall="pinboard"] .data-menu button { background: #f1eee6; }
+html[data-wall="pinboard"] main { padding: 14px 34px 40px; }
+html[data-wall="pinboard"] .card,
+html[data-wall="pinboard"] .stats,
+html[data-wall="pinboard"] .list:not(.grid),
+html[data-wall="pinboard"] .list.grid .row-item,
+html[data-wall="pinboard"] .series-card {
+  position: relative; background: #f3f0e8 !important; border: 0 !important; border-radius: 1px !important;
+  box-shadow: 0 1px 1px rgba(0,0,0,.28), 0 8px 18px -6px rgba(0,0,0,.35) !important;
+}
+html[data-wall="pinboard"] .card::before,
+html[data-wall="pinboard"] .stats::before,
+html[data-wall="pinboard"] .list:not(.grid)::before { /* magnet */
+  content: ""; position: absolute; top: -6px; left: 50%; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; z-index: 2;
+  background: radial-gradient(circle at 35% 30%, #4a4a48, #1c1c1c 70%); box-shadow: 0 2px 3px rgba(0,0,0,.4);
+}
+html[data-wall="pinboard"] .stats::before { background: radial-gradient(circle at 35% 30%, #f08050, #c9461a 70%); }
+html[data-wall="pinboard"] .list:not(.grid) { border-top: 0; padding: 6px 16px; margin-top: 18px; }
+html[data-wall="pinboard"] .list:not(.grid) .row-item:last-child { border-bottom: 0; }
+html[data-wall="pinboard"] #tab-todos .list:not(.grid) { background: #efe39a !important; } /* a sticky-note pad */
+html[data-wall="pinboard"] #tab-todos .list:not(.grid) .row-item { border-bottom-color: rgba(120,100,20,.2); }
+html[data-wall="pinboard"] .row-item:hover { background: rgba(0,0,0,.035); }
+html[data-wall="pinboard"] .empty { border-bottom: 0; }
+html[data-wall="pinboard"] .stats > * { border-right-color: #ddd8cc !important; }
+html[data-wall="pinboard"] form.card { transform: rotate(-.25deg); }
+html[data-wall="pinboard"] .stats { transform: rotate(.2deg); }
+html[data-wall="pinboard"] h2:not(.card h2):not(.list-head h2) { color: #e3e0d8; }
+html[data-wall="pinboard"] .list-head h2 { color: #f1eee6; }
+
+/* ---- braun (mail): printed straight onto a module of the hi-fi wall unit */
+html[data-wall="braun"] body.mail-page { color: #2b2b29; }
+html[data-wall="braun"] .mail-page main { max-width: none; padding: 34px 48px 40px; }
+html[data-wall="braun"] .mail-page h1 { font-size: 13px; letter-spacing: .3em; text-transform: uppercase; color: #3a3a37; }
+html[data-wall="braun"] .mail-page .card {
+  background: transparent !important; border: 0 !important; border-radius: 0 !important; padding: 16px 0 18px;
+  border-top: 1px solid rgba(0,0,0,.16) !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.35) !important;
+}
+html[data-wall="braun"] .mail-page th { color: #6e6c66; border-bottom-color: #2b2b29; }
+html[data-wall="braun"] .mail-page td { border-top-color: rgba(0,0,0,.12); }
+html[data-wall="braun"] .mail-page tbody tr:hover td { background: rgba(255,255,255,.28); }
+html[data-wall="braun"] .mail-widget .mw-list li { border-top-color: rgba(0,0,0,.12); }
+html[data-wall="braun"] .mail-page code { background: rgba(0,0,0,.06); }
+html[data-wall="braun"] .mail-page .reader { /* the open email sits in a lit window, like the tuner scale */
+  background: #f6f4ee !important; padding: 18px 20px; box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 0 18px rgba(255,240,212,.35) !important;
+}
+html[data-wall="braun"] button, html[data-wall="braun"] .btn { background: #e6e4de; }
+html[data-wall="pinboard"] .stats > .card::before, html[data-wall="pinboard"] .stats > *::before { display: none; }
+html[data-wall="braun"] { --muted: #57554f; }
+html[data-wall="braun"] .mail-page h2, html[data-wall="braun"] .mail-page h3, html[data-wall="braun"] .mail-widget .mw-title,
+html[data-wall="braun"] .mail-page th, html[data-wall="braun"] .mail-page .toggle { color: #4a4844 !important; }
+html[data-wall="braun"] .mail-widget, html[data-wall="braun"] .mail-widget * { --muted: #57554f; }
+html[data-wall="braun"] .mail-widget .mw-acct { color: #a83d12; border-color: #a83d12; }
+html[data-wall="braun"] .mail-widget .mw-time, html[data-wall="braun"] .mail-widget .mw-meta { color: #57554f !important; }
+html[data-wall="braun"] body.mail-page, html[data-wall="braun"] .mail-page td, html[data-wall="braun"] .mail-page p { color: #1f1f1d; }
+html[data-wall="braun"] .mail-widget .mw-time { opacity: 1 !important; color: #3f3e3a !important; }
+html[data-wall="braun"] .mail-widget .mw-counts { color: #3f3e3a !important; opacity: 1 !important; }
+html[data-wall="braun"] .mail-widget .mw-acct { background: #c9461a; color: #fff !important; border-color: #c9461a; }
+/* keep the printed module readable whatever the light: a faint coat of the face colour */
+html[data-wall="braun"] body.mail-page { background: rgba(236,234,229,.62) !important; min-height: 100vh; }

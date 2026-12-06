@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,500&family=Inter:wght@300;400;500;600&family=Rajdhani:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="shared/theme.css">
   <link rel="stylesheet" href="mail/mail.css">
+  <link rel="stylesheet" href="assistant/panel.css">
   <link rel="stylesheet" href="app.css">
   <script type="importmap">
     { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
@@ -47,6 +48,7 @@
       <p class="greeting" id="greeting"></p>
       <form class="search" id="searchForm" autocomplete="off">
         <input id="search" type="search" placeholder="Filter sites, or search the web  /" aria-label="Filter sites or search the web">
+        <button class="ask-btn" id="askBtn" type="button" title="Ask the local assistant">Ask</button>
       </form>
       <ol class="grid" id="grid" aria-label="Sites"></ol>
       <p class="edit-hint" id="editHint" hidden>Drag tiles to reorder · click to edit · <kbd>E</kbd> when done</p>
@@ -55,6 +57,11 @@
       <div class="holo-email" id="holoEmail" hidden>
         <button class="holo-close" id="holoEmailClose" type="button" title="Close (Esc)" aria-label="Close email"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
         <div class="holo-email-body" id="holoEmailBody"></div>
+      </div>
+      <!-- The local assistant chat replaces the clock and tiles while it is open (assistant/panel.js) -->
+      <div class="holo-email holo-ask" id="holoAsk" hidden>
+        <button class="holo-close" id="holoAskClose" type="button" title="Close (Esc)" aria-label="Close assistant"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <div class="holo-ask-body" id="holoAskBody"></div>
       </div>
     </section>
 
@@ -65,9 +72,14 @@
       <a class="holo-link" href="trackers/index.html#todos" data-station="trackers" data-hash="#todos">Open to-dos →</a>
     </section>
 
-    <!-- Right pane: recent mail from people across all inboxes (mail/widget.js) -->
+    <!-- Right pane: the email digest (mail/digest.js) and recent mail from people (mail/widget.js) -->
     <section class="holo holo-side holo-inbox" id="holoRight">
-      <div id="inbox"></div>
+      <div class="holo-seg" role="tablist" aria-label="Mail view">
+        <button type="button" role="tab" data-pane="digest" aria-selected="true">Digest</button>
+        <button type="button" role="tab" data-pane="inbox" aria-selected="false">Inbox</button>
+      </div>
+      <div id="digest" data-pane-el="digest"></div>
+      <div id="inbox" data-pane-el="inbox" hidden></div>
       <a class="holo-link" href="mail/" data-station="mail">Open mail →</a>
     </section>
   </main>
@@ -124,6 +136,8 @@
 
   <script src="mail/widget.js"></script>
   <script src="mail/reader.js"></script>
+  <script src="mail/digest.js"></script>
+  <script src="assistant/panel.js"></script>
   <script src="app.js"></script>
   <script type="module" src="scene/main.js"></script>
 </body>

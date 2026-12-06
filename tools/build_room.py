@@ -1,7 +1,8 @@
 """Builds the Syd Mead style room in Blender, bakes its lighting and exports it.
 
 Run with Blender's Python module (pip install bpy numpy pillow pyoidn):
-    python build_room.py <output_dir> [--samples 256] [--size 2048] [--preview]
+    python build_room.py <output_dir> [--samples 256] [--size 2048]
+    python build_room.py <output_dir> --models [--shots mail,trackers]   (previews only, no bake)
 
 Writes to <output_dir>:
     room.glb          the room geometry and materials (one UV set = lightmap UVs)
@@ -354,76 +355,237 @@ for k, a in enumerate((0, 2.1, 4.2)):
     tube(f"Hose{k}", [(6.25, 0.1, 3.0), (6.25 + math.cos(a) * 0.45, 1.2, 3.0 + math.sin(a) * 0.45),
                       (6.25 + math.cos(a) * 0.3, 2.6, 3.0 + math.sin(a) * 0.3), (6.25, 3.95, 3.0)], 0.035, M["frame"])
 
-# ---------------------------------------------------------------- wall screens with Rams style pieces
-# Pages are shown on these screens (the web scene places them at the same spots:
-# scene/walls.js). Left wall: trackers. Right wall: mail.
-SCREEN_W, SCREEN_H, SCREEN_Y = 2.05, 1.37, 1.7
-WALLS = {"L": dict(x=X0, s=1, z=4.3), "R": dict(x=X1, s=-1, z=4.6)}
+# ---------------------------------------------------------------- walls where the pages live (Dieter Rams references)
+# The pages are drawn straight onto these surfaces by the web scene (scene/walls.js
+# uses the same numbers). Left wall: trackers on a steel pinboard. Right wall: mail
+# on a module of a Braun style hi-fi wall unit hung on aluminium rails.
+M.update({
+    "braunFace": material("BraunFace", "#ebe9e4", 0.45),
+    "braunGrille": material("BraunGrille", "#a3a29d", 0.85),
+    "grilleDark": material("GrilleDark", "#8f8e89", 0.85),
+    "scale": material("TunerScale", "#f6f4ee", 0.4, emit="#fff0d4", strength=1.5),
+    "slot": material("Slot", "#3a3a38", 0.6),
+    "steel": material("SteelBoard", "#7e7d79", 0.5),
+    "steelDark": material("SteelDark", "#55544f", 0.45),
+    "stone": material("Stone", "#cbc4b8", 0.6),
+    "wood": material("Wood", "#b07f52", 0.55),
+    "woodDark": material("WoodDark", "#4b3f36", 0.5),
+    "frost": material("Frost", "#f2ece2", 0.3, emit="#ffe7c7", strength=3.0),
+    "frostShade": material("FrostShade", "#cfc6b8", 0.4, emit="#e9d3b5", strength=1.2),
+    "frostLine": material("FrostLine", "#d6cec0", 0.4),
+    "paper": material("Paper", "#f1eee6", 0.7),
+    "photo": material("Photo", "#5b5a57", 0.4),
+    "black": material("Black", "#1c1c1c", 0.5),
+    "vinylCream": material("SleeveCream", "#e7dcc4", 0.7),
+    "vinylBlue": material("SleeveBlue", "#46546b", 0.6),
+    # named LightStrip* so the web scene dims it with the other strips
+    "barLight": material("LightStripBar", "#fff6ea", 0.4, emit="#ffd9b0", strength=30.0),
+})
 
 
-def on_wall(side, name, w, h, d, along, y, depth_off, mat, bevel=0.0, segs=3):
+def light_bar(side, name, along, y, length, out=0.26):
+    """Slim aluminium bar light on two arms, shining down onto the wall below it."""
+    on_wall(side, f"{name}Body", length, 0.035, 0.06, along, y, out - 0.06, M["alu"], 0.004)
+    on_wall(side, f"{name}Diffuser", length - 0.02, 0.006, 0.046, along, y - 0.02, out - 0.053, M["barLight"])
+    for k, dz in enumerate((-length * 0.38, length * 0.38)):
+        on_wall(side, f"{name}Arm{k}", 0.014, 0.014, out - 0.06, along + dz, y, 0.0, M["alu"])
+        on_wall(side, f"{name}Plate{k}", 0.05, 0.08, 0.008, along + dz, y, 0.0, M["alu"], 0.002)
+# the shell is solidified about its centre, so the inside faces of the side walls sit 0.125 in
+XL, XR = X0 + 0.125, X1 - 0.125
+WALLS = {"L": dict(x=XL, s=1, z=4.0), "R": dict(x=XR, s=-1, z=4.6)}
+PAGE = {"L": dict(w=2.0, h=1.32, y=1.55), "R": dict(w=1.64, h=1.04, y=1.55)}
+
+
+def on_wall(side, name, w, h, d, along, y, depth_off, mat, bevel=0.0, segs=3, rot=(0, 0, 0)):
     """Box against a side wall. along = position along z, depth_off = distance out from the wall."""
     W = WALLS[side]
-    return box(name, d, h, w, W["x"] + W["s"] * (depth_off + d / 2), y, along, mat, bevel, segs)
+    return box(name, d, h, w, W["x"] + W["s"] * (depth_off + d / 2), y, along, mat, bevel, segs, rot)
 
 
-def dot_grid(side, name, z0, y0, cols, rows, pitch, r, out, mat):
+def wall_disc(side, name, r, t, along, y, out, mat, segs=40):
+    """Disc facing out of a side wall, its back face `out` metres from the wall."""
     W = WALLS[side]
-    for i in range(cols):
-        for j in range(rows):
-            c = cylinder(f"{name}{i}_{j}", r, r, 0.006, W["x"] + W["s"] * out, y0 + j * pitch, z0 + i * pitch, mat, 10)
-            c.rotation_euler = (0, math.pi / 2, 0)
-
-
-for side, W in WALLS.items():
-    z = W["z"]
-    # screen: aluminium bezel, dark glass
-    on_wall(side, f"Bezel{side}", SCREEN_W + 0.12, SCREEN_H + 0.12, 0.04, z, SCREEN_Y, 0.0, M["alu"], 0.01)
-    on_wall(side, f"Screen{side}", SCREEN_W, SCREEN_H, 0.01, z, SCREEN_Y, 0.04, M["screen"])
-    # shelving: two aluminium rails, a long shelf below the screen and a short one above
-    for k, dz in enumerate((-1.55, 1.55)):
-        on_wall(side, f"Rail{side}{k}", 0.025, 3.0, 0.02, z + dz, 1.75, 0.0, M["alu"])
-    on_wall(side, f"ShelfLow{side}", 3.2, 0.025, 0.32, z, 0.78, 0.0, M["ramsWhite"], 0.004)
-    on_wall(side, f"ShelfHigh{side}", 1.0, 0.025, 0.28, z + (1.0 if side == "L" else -1.0), 2.75, 0.0, M["ramsWhite"], 0.004)
-
-L, R = WALLS["L"]["z"], WALLS["R"]["z"]
-# Left wall: receiver with a speaker grille and knobs, a turntable, books, a small speaker up high
-on_wall("L", "Radio", 0.62, 0.24, 0.24, L - 1.0, 0.913, 0.03, M["ramsGrey"], 0.01)
-dot_grid("L", "RadioDot", L - 1.24, 0.84, 7, 5, 0.032, 0.008, 0.272, M["ramsDark"])
-for k in range(3):
-    c = cylinder(f"Knob{k}", 0.022, 0.022, 0.03, WALLS["L"]["x"] + 0.285, 0.95 - k * 0.0, L - 0.92 + k * 0.08, M["alu"], 24)
+    c = cylinder(name, r, r, t, W["x"] + W["s"] * (out + t / 2), y, along, mat, segs)
     c.rotation_euler = (0, math.pi / 2, 0)
-c = cylinder("RadioSwitch", 0.012, 0.012, 0.03, WALLS["L"]["x"] + 0.285, 0.86, L - 0.76, M["ramsOrange"], 16)
-c.rotation_euler = (0, math.pi / 2, 0)
-on_wall("L", "TurntablePlinth", 0.52, 0.09, 0.3, L + 0.15, 0.838, 0.0, M["ramsWhite"], 0.01)
-platter = cylinder("Platter", 0.13, 0.13, 0.012, WALLS["L"]["x"] + 0.15, 0.89, L + 0.1, M["ramsDark"], 48)
-cylinder("Spindle", 0.006, 0.006, 0.02, WALLS["L"]["x"] + 0.15, 0.9, L + 0.1, M["alu"], 12)
-on_wall("L", "Tonearm", 0.012, 0.012, 0.16, L + 0.33, 0.9, 0.08, M["alu"])
-for k, (w, h, m) in enumerate([(0.03, 0.26, "ramsDark"), (0.025, 0.23, "ramsWhite"), (0.04, 0.27, "ramsOrange"), (0.03, 0.22, "ramsGrey"), (0.028, 0.25, "ramsDark")]):
-    on_wall("L", f"Book{k}", w, h, 0.2, L + 0.9 + k * 0.045, 0.79 + h / 2, 0.04, M[m])
-on_wall("L", "SpeakerHigh", 0.26, 0.34, 0.2, L + 0.95, 2.935, 0.02, M["ramsWhite"], 0.01)
-dot_grid("L", "SpkDot", L + 0.85, 2.84, 5, 6, 0.04, 0.009, 0.222, M["ramsGrey"])
+    return c
 
-# Right wall: pair of speakers, a calculator-style control box, a clock (hands are live in the browser)
-for k, dz in enumerate((-1.25, 1.25)):
-    on_wall("R", f"Speaker{k}", 0.24, 0.46, 0.22, R + dz, 0.793 + 0.23, 0.02, M["ramsWhite"], 0.01)
-    dot_grid("R", f"SpkR{k}_", R + dz - 0.08, 0.86, 5, 9, 0.04, 0.009, 0.242, M["ramsGrey"])
-on_wall("R", "CalcBody", 0.4, 0.06, 0.24, R, 0.823, 0.02, M["ramsDark"], 0.008)
-for i in range(4):
-    for j in range(3):
-        m = M["ramsOrange"] if (i, j) == (3, 0) else M["ramsGrey"]
-        b = cylinder(f"Key{i}{j}", 0.018, 0.018, 0.012, WALLS["R"]["x"] - 0.07 - j * 0.06, 0.86, R - 0.12 + i * 0.08, m, 16)
-cylinder("ClockFace", 0.3, 0.3, 0.03, WALLS["R"]["x"] - 0.015, 3.1, R, M["ramsWhite"], 64).rotation_euler = (0, math.pi / 2, 0)
+
+def wx(side, out):
+    W = WALLS[side]
+    return W["x"] + W["s"] * out
+
+
+# ---- left wall: steel pinboard, stone shelf with tins, tool rail, frosted cabinet
+L = WALLS["L"]["z"]
+on_wall("L", "Pinboard", 2.3, 1.55, 0.02, L, 1.55, 0.0, M["steel"], 0.003)
+# stone shelf below the board with tin cups of pencils and a stack of notebooks
+on_wall("L", "StoneShelf", 1.5, 0.04, 0.34, L - 0.25, 0.74, 0.0, M["stone"], 0.004)
+for k, dz in enumerate((-0.6, 0.1)):
+    on_wall("L", f"ShelfBracket{k}", 0.02, 0.12, 0.26, L - 0.25 + dz, 0.66, 0.0, M["alu"])
+for k, (dz, r, h) in enumerate([(-0.85, 0.045, 0.12), (-0.74, 0.04, 0.1), (-0.63, 0.045, 0.13), (0.25, 0.04, 0.11)]):
+    cx, cz = wx("L", 0.17), L + dz
+    cylinder(f"Tin{k}", r, r, h, cx, 0.76 + h / 2, cz, M["alu"], 32)
+    for p in range(6):
+        a = p / 6 * math.tau + k
+        ph = 0.15 + ((p * 7 + k) % 4) * 0.02
+        pc = cylinder(f"Pencil{k}_{p}", 0.0045, 0.0045, ph, cx + math.cos(a) * r * 0.5, 0.77 + ph / 2, cz + math.sin(a) * r * 0.5,
+                      M["black"] if (p + k) % 3 else M["wood"], 8)
+        pc.rotation_euler = (math.cos(a) * 0.12, math.sin(a) * 0.12, 0)
+for k in range(3):
+    box(f"Notebook{k}", 0.15, 0.022, 0.21, wx("L", 0.17) + (k % 2) * 0.01, 0.771 + k * 0.023, L - 0.25 + 0.22 + k * 0.012, M["black"], 0.003)
+# tool rail above the board's right edge: a ruler and two knives
+on_wall("L", "ToolRail", 0.62, 0.04, 0.03, L - 0.75, 2.85, 0.0, M["steelDark"], 0.003)
+on_wall("L", "Ruler", 0.035, 0.42, 0.004, L - 0.55, 2.66, 0.03, M["alu"])
+for k, dz in enumerate((-0.95, -0.88)):
+    c = cylinder(f"KnifeHandle{k}", 0.012, 0.012, 0.11, wx("L", 0.047), 2.75, L + dz, M["wood"], 16)
+    on_wall("L", f"KnifeBlade{k}", 0.014, 0.08, 0.003, L + dz, 2.85, 0.045, M["alu"])
+# a photo and two paper swatches on the wall above the board
+on_wall("L", "Photo", 0.22, 0.16, 0.002, L + 0.55, 2.62, 0.0, M["photo"])
+on_wall("L", "PhotoBorder", 0.24, 0.18, 0.0015, L + 0.55, 2.62, 0.0, M["paper"])
+for k in range(2):
+    on_wall("L", f"Swatch{k}", 0.1, 0.07, 0.002, L + 0.95, 2.66 - k * 0.09, 0.0, M["grilleDark"] if k else M["braunFace"])
+# light bar over the board
+light_bar("L", "BarL", L, 2.5, 2.2, 0.34)
+# frosted glass cabinet on thin legs, lit from inside
+CZ = L + 1.55
+for k, (dx, dz) in enumerate([(0.06, -0.33), (0.06, 0.33), (0.4, -0.33), (0.4, 0.33)]):
+    box(f"CabLeg{k}", 0.022, 0.7, 0.022, wx("L", dx), 0.35, CZ + dz, M["alu"])
+box("CabFrame", 0.4, 0.025, 0.7, wx("L", 0.23), 0.7, CZ, M["alu"])
+on_wall("L", "CabBody", 0.7, 1.05, 0.38, CZ, 1.24, 0.04, M["woodDark"], 0.006)
+box("CabFront", 0.006, 1.0, 0.66, wx("L", 0.423), 1.24, CZ, M["frost"])
+# shelves and dividers seen through the frosted front, and blurred shapes of objects
+for k, (y, dz0, dz1) in enumerate([(1.42, -0.33, 0.33), (1.06, -0.33, 0.33)]):
+    box(f"CabShelf{k}", 0.004, 0.008, dz1 - dz0, wx("L", 0.428), y, CZ + (dz0 + dz1) / 2, M["frostLine"])
+for k, (dz, y0, y1) in enumerate([(-0.08, 1.42, 1.74), (0.17, 1.42, 1.74), (0.02, 1.06, 1.42), (0.05, 0.74, 1.06)]):
+    box(f"CabDiv{k}", 0.004, y1 - y0, 0.008, wx("L", 0.428), (y0 + y1) / 2, CZ + dz, M["frostLine"])
+for k, (dz, y, w, h) in enumerate([(-0.2, 1.5, 0.12, 0.09), (0.05, 1.53, 0.06, 0.15), (0.25, 1.52, 0.07, 0.12),
+                                    (-0.15, 1.14, 0.09, 0.1), (0.15, 1.16, 0.04, 0.18), (-0.18, 0.82, 0.11, 0.16), (0.2, 0.84, 0.06, 0.2)]):
+    box(f"CabShape{k}", 0.003, h, w, wx("L", 0.4245), y, CZ + dz, M["frostShade"], 0.012)
+
+# ---- right wall: hi-fi wall unit (speaker, receiver, tape deck, speaker) on rails
+R = WALLS["R"]["z"]
+for k, dz in enumerate((-0.92, 0.92)):
+    on_wall("R", f"Rail{k}", 0.03, 3.3, 0.015, R + dz, 1.8, 0.0, M["alu"])
+    for j in range(60):
+        on_wall("R", f"RailSlot{k}_{j}", 0.008, 0.025, 0.002, R + dz, 0.25 + j * 0.052, 0.015, M["slot"])
+BY = 2.32
+
+
+def module(name, dz):
+    on_wall("R", name, 0.6, 0.3, 0.2, R + dz, BY, 0.03, M["braunFace"], 0.006)
+
+
+for k, (dz, outer) in enumerate([(-0.93, -1), (0.93, 1)]):
+    module(f"Speaker{k}", dz)
+    on_wall("R", f"Grille{k}", 0.56, 0.26, 0.004, R + dz, BY, 0.23, M["braunGrille"], 0.002)
+    wall_disc("R", f"Woofer{k}", 0.095, 0.002, R + dz + outer * 0.1, BY, 0.234, M["grilleDark"], 48)
+    wall_disc("R", f"Tweeter{k}", 0.035, 0.002, R + dz - outer * 0.16, BY + 0.03, 0.234, M["grilleDark"], 32)
+# receiver: vent slots, two tuning scales, knobs, an orange switch
+RZ = R - 0.31
+module("Receiver", -0.31)
+for j in range(9):
+    on_wall("R", f"Vent{j}", 0.005, 0.13, 0.002, RZ - 0.25 + j * 0.012, BY + 0.03, 0.23, M["slot"])
+for k, y in enumerate((BY + 0.07, BY - 0.015)):
+    on_wall("R", f"Scale{k}", 0.2, 0.05, 0.003, RZ + 0.02, y, 0.23, M["scale"])
+    for t in range(9):
+        on_wall("R", f"ScaleTick{k}_{t}", 0.0015, 0.012, 0.001, RZ - 0.06 + t * 0.02, y - 0.012, 0.233, M["slot"])
+    wall_disc("R", f"TuneKnob{k}", 0.016, 0.02, RZ + 0.17, y, 0.23, M["alu"], 24)
+for j in range(5):
+    wall_disc("R", f"Knob{j}", 0.011, 0.016, RZ - 0.06 + j * 0.045, BY - 0.1, 0.23, M["ramsDark"], 20)
+wall_disc("R", "PowerSwitch", 0.008, 0.012, RZ - 0.2, BY - 0.1, 0.23, M["ramsOrange"], 16)
+# tape deck: two reels, head block, piano keys
+TZ = R + 0.31
+module("TapeDeck", 0.31)
+for k, dz in enumerate((-0.13, 0.13)):
+    wall_disc("R", f"Reel{k}", 0.085, 0.006, TZ + dz, BY + 0.045, 0.23, M["chrome"], 48)
+    wall_disc("R", f"Hub{k}", 0.02, 0.008, TZ + dz, BY + 0.045, 0.236, M["ramsDark"], 24)
+    for h in range(3):
+        a = h / 3 * math.tau + 0.4
+        wall_disc("R", f"ReelHole{k}_{h}", 0.022, 0.001, TZ + dz + math.cos(a) * 0.05, BY + 0.045 + math.sin(a) * 0.05, 0.2365, M["ramsDark"], 20)
+on_wall("R", "HeadBlock", 0.13, 0.03, 0.02, TZ, BY - 0.055, 0.23, M["ramsDark"], 0.003)
+for j in range(6):
+    on_wall("R", f"PianoKey{j}", 0.022, 0.016, 0.01, TZ - 0.07 + j * 0.028, BY - 0.11, 0.23, M["ramsDark"] if j in (2, 5) else M["ramsWhite"], 0.002)
+on_wall("R", "VuMeter", 0.06, 0.025, 0.003, TZ + 0.2, BY - 0.1, 0.23, M["scale"])
+# the page module, hung between the rails under the band
+on_wall("R", "PageModule", 1.7, 1.1, 0.03, R, PAGE["R"]["y"], 0.02, M["braunFace"], 0.004)
+# turntable shelf with records
+on_wall("R", "TrayShelf", 1.84, 0.02, 0.38, R, 0.59, 0.0, M["alu"], 0.003)
+on_wall("R", "TrayLip", 1.84, 0.05, 0.012, R, 0.615, 0.37, M["alu"], 0.002)
+on_wall("R", "TurntablePlinth", 0.5, 0.1, 0.34, R - 0.45, 0.65, 0.02, M["braunFace"], 0.008)
+cylinder("Platter", 0.15, 0.15, 0.014, wx("R", 0.19), 0.707, R - 0.48, M["ramsDark"], 64)
+cylinder("RecordLabel", 0.045, 0.045, 0.003, wx("R", 0.19), 0.715, R - 0.48, M["ramsOrange"], 32)
+cylinder("Spindle", 0.005, 0.005, 0.02, wx("R", 0.19), 0.72, R - 0.48, M["alu"], 12)
+cylinder("ArmPivot", 0.018, 0.018, 0.03, wx("R", 0.3), 0.715, R - 0.28, M["alu"], 20)
+box("Tonearm", 0.012, 0.01, 0.2, wx("R", 0.27), 0.728, R - 0.36, M["alu"], rot=(0, 0.35, 0))
+for k in range(6):
+    m = [M["black"], M["vinylCream"], M["ramsOrange"], M["braunGrille"], M["vinylBlue"], M["black"]][k]
+    on_wall("R", f"Sleeve{k}", 0.006, 0.31, 0.31, R + 0.2 + k * 0.035, 0.76, 0.03, m, rot=(0.0, 0.0, 0.0))
+on_wall("R", "RecordStop", 0.01, 0.12, 0.3, R + 0.42, 0.66, 0.04, M["alu"])
+# light bar under the hi-fi band, washing down over the page module
+light_bar("R", "BarR", R, 2.135, 1.6, 0.3)
+# wall clock above the unit (hands are live in the browser)
+cylinder("ClockFace", 0.3, 0.3, 0.03, XR - 0.015, 3.1, R, M["ramsWhite"], 64).rotation_euler = (0, math.pi / 2, 0)
 for h in range(12):
     a = h / 12 * math.tau
     long = h % 3 == 0
-    tick = box(f"Tick{h}", 0.006, 0.06 if long else 0.035, 0.012, WALLS["R"]["x"] - 0.033, 3.1 + math.cos(a) * 0.24, R + math.sin(a) * 0.24, M["ramsDark"], rot=(a, 0, 0))
+    box(f"Tick{h}", 0.006, 0.06 if long else 0.035, 0.012, XR - 0.033, 3.1 + math.cos(a) * 0.24, R + math.sin(a) * 0.24, M["ramsDark"], rot=(a, 0, 0))
 
 # ---------------------------------------------------------------- ceiling light strips and downlights
 box("StripWin", 12.0, 0.03, 0.14, 0, H - 0.015, Z0 + 0.55, M["strip"])
 box("StripBack", 12.0, 0.03, 0.14, 0, H - 0.015, Z1 - 0.6, M["strip"])
 for x in (-3.5, 0, 3.5):
     cylinder(f"Down{x}", 0.16, 0.16, 0.02, x, H - 0.01, 4.5, M["strip"], 32)
+
+# ---------------------------------------------------------------- model previews (no bake)
+# --models: render quick Cycles previews of the wall stations and stop, so the
+# models can be reviewed before the slow bake.
+if "--models" in args:
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = int(args[args.index("--samples") + 1]) if "--samples" in args else 48
+    scene.cycles.use_denoising = True
+    scene.cycles.max_bounces = 4
+    scene.render.resolution_x, scene.render.resolution_y = 1440, 900
+    scene.view_settings.view_transform = "AgX"
+    scene.view_settings.exposure = 1.0
+    world = bpy.data.worlds.new("World")
+    scene.world = world
+    world.use_nodes = True
+    world.node_tree.nodes["Background"].inputs["Color"].default_value = (*lin("#eef2ff"), 1)
+    NIGHT = "--night" in args
+    world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.02 if NIGHT else 2.0
+    fills = [(-3.5, 4.5), (0, 4.5), (3.5, 4.5)] if NIGHT else [(-3.5, 1.5), (0, 1.5), (3.5, 1.5), (-3.5, 5.0), (0, 5.0), (3.5, 5.0), (-5.5, 4.0), (5.5, 4.6)]
+    for i, (x, z) in enumerate(fills):
+        ld = bpy.data.lights.new(f"Fill{i}", "AREA")
+        ld.energy = 220 if NIGHT else 260
+        ld.size = 0.6 if NIGHT else 1.2
+        ld.color = lin("#ffcf9a" if NIGHT else "#ffe2c0")
+        lo = bpy.data.objects.new(f"Fill{i}", ld)
+        lo.location = T(x, H - 0.05, z)
+        coll.objects.link(lo)
+    shots = {
+        "trackers": ((-4.9, 1.6, 4.0), (-6.875, 1.6, 4.0), 52),
+        "mail": ((5.07, 1.65, 4.6), (6.875, 1.65, 4.6), 52),
+        "hifi": ((5.75, 2.32, 4.6), (6.875, 2.32, 4.6), 50),
+        "left-wide": ((-2.0, 1.7, 7.4), (-7.0, 1.3, 4.0), 58),
+        "right-wide": ((2.0, 1.7, 7.4), (7.0, 1.4, 4.4), 58),
+    }
+    only = args[args.index("--shots") + 1].split(",") if "--shots" in args else list(shots)
+    cd = bpy.data.cameras.new("Cam")
+    cd.sensor_fit = "VERTICAL"
+    cam = bpy.data.objects.new("Cam", cd)
+    coll.objects.link(cam)
+    scene.camera = cam
+    for name in only:
+        eye, at, fov = shots[name]
+        cd.angle = math.radians(fov)
+        cam.location = T(*eye)
+        cam.rotation_euler = (T(*at) - T(*eye)).to_track_quat("-Z", "Y").to_euler()
+        scene.render.filepath = os.path.join(OUT, f"model-{name}{'-night' if NIGHT else ''}.png")
+        t = time.time()
+        bpy.ops.render.render(write_still=True)
+        print(f"rendered {name} in {time.time() - t:.0f}s")
+    sys.exit(0)
 
 # ---------------------------------------------------------------- finalize geometry
 bpy.ops.object.select_all(action="DESELECT")

@@ -56,7 +56,7 @@ export async function createBakedRoom() {
       if (/^LightStrip/.test(m.name)) emissive.strip.push(m);
       else if (/^DomeLight/.test(m.name)) emissive.dome.push(m);
       else if (/^Globe/.test(m.name)) emissive.globe.push(m);
-      if (m.emissiveIntensity !== undefined && /^(LightStrip|DomeLight|Globe)/.test(m.name)) m.userData.emissiveBase = Math.min(m.emissiveIntensity, 6);
+      if (m.emissiveIntensity !== undefined && /^(LightStrip|DomeLight|Globe)/.test(m.name)) m.userData.emissiveBase = Math.min(m.emissiveIntensity, /^LightStripBar/.test(m.name) ? 1.6 : 6);
       m.needsUpdate = true;
     }
   });

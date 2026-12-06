@@ -311,6 +311,8 @@ function frame() {
   room.update(elapsed, sunDir, moonDir, p, moonLight);
   grade.uniforms.uTime.value = elapsed;
   for (const el of panels) { el.style.setProperty("--holo-alpha", (0.1 + 0.26 * p.daylight).toFixed(3)); el.style.setProperty("--email-bright", (1 - 0.25 * p.night).toFixed(3)); }
+  // pages drawn on the walls take the room's light: dimmer and warmer at night
+  for (const s of Object.values(walls.screens)) { s.el.style.setProperty("--wall-light", (1 - 0.25 * p.night).toFixed(3)); s.el.style.setProperty("--wall-warm", (0.2 * p.night).toFixed(3)); }
 
   if (elapsed - lastEnv > (timelapse ? 0.5 : 20)) { updateEnvironment(); lastEnv = elapsed; }
   if (elapsed - lastReadout > 1) { updateReadout(now, altDeg); lastReadout = elapsed; }

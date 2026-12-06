@@ -207,19 +207,12 @@
   function openEmail(m) {
     if (!window.MailReader) { location.href = "mail/?open=" + encodeURIComponent(window.MailWidget.keyOf(m)); return; }
     reader?.close();
+    if (!$("#holoAsk").hidden) { $("#holoAsk").hidden = true; }
     $("#holoHome").hidden = true;
     $("#holoEmail").hidden = false;
     $("#holoMain").classList.add("reading");
     const body = $("#holoEmailBody");
     reader = window.MailReader.open(body, m, { hideClose: true, onClose: restoreHome });
-    // On the glass, prefer the plain-text version: it reads as part of the hologram.
-    const obs = new MutationObserver(() => {
-      const plainBtn = body.querySelector('[data-act="plain"]');
-      if (plainBtn && body.querySelector("iframe.reader-frame") && !body.dataset.autoPlain) { body.dataset.autoPlain = "1"; plainBtn.click(); }
-      if (body.querySelector(".reader-head")) obs.disconnect();
-    });
-    delete body.dataset.autoPlain;
-    obs.observe(body, { childList: true, subtree: true });
   }
   function restoreHome() {
     reader = null;
@@ -228,6 +221,29 @@
     $("#holoMain").classList.remove("reading");
   }
   $("#holoEmailClose").addEventListener("click", () => (reader ? reader.close() : restoreHome()));
+
+  // ---------- local assistant on the central hologram ----------
+  let asst = null;
+  function openAsk() {
+    if (!window.AssistantPanel) { location.href = "assistant/"; return; }
+    reader?.close();
+    $("#holoHome").hidden = true;
+    $("#holoAsk").hidden = false;
+    $("#holoMain").classList.add("reading");
+    if (!asst) asst = window.AssistantPanel.mount($("#holoAskBody"), { onOpenSite: (site) => { closeAsk(); openSite(site); } });
+    setTimeout(() => $("#holoAskBody textarea, #holoAskBody input")?.focus(), 50);
+  }
+  function closeAsk() {
+    if ($("#holoAsk").hidden) return;
+    $("#holoAsk").hidden = true;
+    $("#holoHome").hidden = false;
+    $("#holoMain").classList.remove("reading");
+  }
+  $("#askBtn").addEventListener("click", openAsk);
+  $("#holoAskClose").addEventListener("click", closeAsk);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("#holoAsk").hidden && !document.body.classList.contains("at-wall") && $("#viewer").hidden) { e.stopImmediatePropagation(); closeAsk(); }
+  }, true);
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && reader && !document.body.classList.contains("at-wall") && $("#viewer").hidden) { e.stopImmediatePropagation(); reader.close(); }
   }, true);
@@ -559,10 +575,20 @@
   if (window.MailWidget && $("#inbox")) {
     window.MailWidget.mount($("#inbox"), {
       limit: 7,
-      // open the email on the mail wall screen instead of leaving the homepage
       // open the email on the glass, in place of the clock and tiles
       onOpen: (m) => openEmail(m),
     });
   }
+  if (window.MailDigest && $("#digest")) window.MailDigest.mount($("#digest"), { onOpen: (m) => openEmail(m) });
+  // Digest / Inbox switch on the right-hand hologram (remembers the last choice)
+  const showPane = (name) => {
+    for (const b of document.querySelectorAll("#holoRight .holo-seg button")) b.setAttribute("aria-selected", String(b.dataset.pane === name));
+    for (const el of document.querySelectorAll("#holoRight [data-pane-el]")) el.hidden = el.dataset.paneEl !== name;
+    try { localStorage.setItem("dash.mailPane", name); } catch (e) {}
+  };
+  for (const b of document.querySelectorAll("#holoRight .holo-seg button")) b.addEventListener("click", () => showPane(b.dataset.pane));
+  let pane = "inbox";
+  try { pane = window.MailDigest ? localStorage.getItem("dash.mailPane") || "digest" : "inbox"; } catch (e) {}
+  showPane(pane);
   checkAll();
 })();

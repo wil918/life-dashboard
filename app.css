@@ -237,13 +237,14 @@ body:not(.scene-on) .holo-side { order: 1; }
 
 
 /* ---------- wall screens (scene/walls.js) ---------- */
-.wall-screen { background: #0d0e10; overflow: hidden; pointer-events: none; }
-.wall-screen iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #e8e6e0; }
+.wall-screen { background: transparent; overflow: hidden; pointer-events: none; }
+.wall-screen iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: light;
+  filter: brightness(var(--wall-light, 1)) sepia(var(--wall-warm, 0)); }
 .wall-screen.active { pointer-events: auto; }
 
 .wall-standby {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 14px;
-  font: 500 28px/1 "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: .3em; text-transform: uppercase; color: #6f6c65;
+  font: 500 28px/1 "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: .3em; text-transform: uppercase; color: rgba(40,40,38,.35);
 }
 .wall-standby .dot, .wall-back .dot { width: 12px; height: 12px; border-radius: 50%; background: #e2561c; }
 .wall-back {
@@ -292,4 +293,52 @@ body.at-wall .look-hint { display: none; }
   font: 400 20px/1.5 "Rajdhani", var(--font-body); white-space: pre-wrap; color: var(--holo); text-shadow: 0 0 10px rgba(140,215,255,.35);
   scrollbar-width: thin; scrollbar-color: rgba(170,222,255,.4) transparent;
 }
-.holo .reader-frame { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--holo-line); border-radius: 2px; background: #fff; filter: brightness(var(--email-bright, 1)); }
+.holo .reader-frame { flex: 1; min-height: 0; width: 100%; border: 1px solid rgba(220,245,255,.55); border-radius: 8px; background: #fff; opacity: .96; filter: brightness(var(--email-bright, 1)); box-shadow: 0 0 0 1px rgba(140,215,255,.25), 0 0 26px rgba(140,215,255,.3); }
+
+/* ---------- right hologram: Digest / Inbox switch and the digest card ---------- */
+.holo-seg { display: flex; gap: 0; margin: 0 0 14px; border: 1px solid var(--holo-line); border-radius: 3px; width: max-content; }
+.holo-seg button { background: transparent; border: 0; color: var(--holo-dim); font: 600 14px "Rajdhani", sans-serif; letter-spacing: .32em; text-transform: uppercase; padding: 6px 16px; cursor: pointer; }
+.holo-seg button[aria-selected="true"] { color: var(--holo); background: rgba(140,205,255,.14); box-shadow: inset 0 0 12px rgba(140,215,255,.18); }
+.holo-seg button:hover { color: var(--holo); }
+.holo .mail-digest { font-family: "Rajdhani", sans-serif; color: var(--holo); }
+.holo .md-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 6px; }
+.holo .md-title { font: 600 18px "Rajdhani", sans-serif; letter-spacing: .5em; text-transform: uppercase; color: var(--holo-dim); }
+.holo .md-status, .holo .md-counts, .holo .md-empty { color: var(--holo-dim); font-size: 14px; letter-spacing: .06em; }
+.holo .md-section { margin-top: 14px; }
+.holo .md-section h3 { font: 600 13px "Rajdhani", sans-serif; letter-spacing: .3em; text-transform: uppercase; color: var(--holo-dim); margin: 0 0 6px; }
+.holo .md-list li { font-size: 17px; padding: 7px 10px; margin: 0 -10px; border-top: 1px solid var(--holo-line); border-radius: 3px; transition: box-shadow .18s, background .18s; }
+.holo .md-list li:hover, .holo .md-list li:focus-visible {
+  background: rgba(140,205,255,.10); outline: none;
+  box-shadow: inset 0 0 0 1px rgba(220,245,255,.8), 0 0 22px rgba(140,215,255,.35), inset 0 0 16px rgba(140,215,255,.15);
+}
+.holo .md-lead { font-weight: 600; letter-spacing: .03em; }
+.holo .md-text { color: var(--holo-dim); }
+.holo .md-text small { color: var(--holo-dim); opacity: .7; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; }
+.holo .md-x { color: var(--holo-dim); font-size: 18px; }
+.holo .md-x:hover { color: var(--holo); }
+.holo .md-problem { color: #ffb08a; font-size: 14px; }
+.holo .md-title { display: none; }
+
+/* ---------- local assistant on the glass ---------- */
+.search { display: flex; gap: 10px; }
+.search input { flex: 1; min-width: 0; }
+.ask-btn {
+  flex: none; padding: 0 22px; border-radius: 2px; border: 1px solid var(--holo-line); background: rgba(140,205,255,.07); color: var(--holo);
+  font: 600 16px "Rajdhani", sans-serif; letter-spacing: .32em; text-transform: uppercase; cursor: pointer; transition: box-shadow .18s, border-color .18s;
+}
+.ask-btn:hover, .ask-btn:focus-visible { outline: none; border-color: rgba(220,245,255,.9); box-shadow: 0 0 22px rgba(140,215,255,.35), inset 0 0 14px rgba(140,215,255,.15); }
+.holo-ask-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-right: 50px; }
+.holo-ask-body > * { flex: 1; min-height: 0; }
+.holo-ask-body {
+  --asst-bg: transparent; --asst-fg: var(--holo); --asst-muted: var(--holo-dim); --asst-line: var(--holo-line);
+  --asst-field: rgba(140,205,255,.07); --asst-you: rgba(140,205,255,.12); --asst-accent: #ffb08a; --asst-ok: #8fe3b0;
+  --asst-font: "Rajdhani", sans-serif; font-size: 19px;
+}
+.holo-ask-body button { color: var(--holo); border-color: var(--holo-line); background: rgba(140,205,255,.08); }
+.holo-ask-body textarea, .holo-ask-body input { color: var(--holo); }
+/* draft reply box inside the email reader */
+.holo .reader-draft textarea { background: rgba(140,205,255,.07) !important; color: var(--holo) !important; border: 1px solid var(--holo-line) !important; font: 500 18px "Rajdhani", sans-serif; }
+.holo .reader-draft button { color: var(--holo); border: 1px solid var(--holo-line); background: rgba(140,205,255,.08); font: 600 13px "Rajdhani", sans-serif; letter-spacing: .2em; text-transform: uppercase; padding: 5px 12px; }
+.holo .reader-note { color: var(--holo-dim); }
+.holo-ask-body > * { zoom: 1.3; border: 0 !important; }
+.wall-standby[hidden] { display: none; }
