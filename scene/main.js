@@ -129,7 +129,8 @@ function goTo(id, hash = "") {
   const st = STATIONS[id];
   if (!st) return;
   walls.load(id, hash);
-  cam.fly = { from: currentPose(), to: { pos: st.eye.clone(), yaw: st.yaw, pitch: 0, fov: 52 }, t: 0, dur: 1.5, then: id };
+  const from = currentPose();
+  cam.fly = { from, to: { pos: st.eye.clone(), yaw: nearAngle(st.yaw, from.yaw), pitch: 0, fov: 52 }, t: 0, dur: 1.5, then: id };
   cam.at = null;
   walls.setActive(null);
   document.body.classList.add("at-wall");
@@ -138,7 +139,8 @@ function goTo(id, hash = "") {
 function goHome() {
   if (!cam.at && !cam.fly) return;
   look.yaw = look.yawT = 0; look.pitch = look.pitchT = 0.02; look.fovT = 52;
-  cam.fly = { from: currentPose(), to: { pos: EYE.clone(), yaw: 0, pitch: 0.02, fov: look.base || 52 }, t: 0, dur: 1.3, then: null };
+  const from = currentPose();
+  cam.fly = { from, to: { pos: EYE.clone(), yaw: nearAngle(0, from.yaw), pitch: 0.02, fov: look.base || 52 }, t: 0, dur: 1.3, then: null };
   cam.at = null;
   walls.setActive(null);
   document.getElementById("wallBack").hidden = true;
@@ -149,7 +151,9 @@ document.getElementById("wallBack").addEventListener("click", goHome);
 
 // ---------- looking around ----------
 const look = { yaw: 0, pitch: 0.02, yawT: 0, pitchT: 0.02, px: 0, py: 0, fov: 52, fovT: 52 };
-const LIMIT = { yaw: 1.3, up: 0.38, down: -0.5 };
+const LIMIT = { up: 0.38, down: -0.5 };
+// the nearest angle to `from` that points the same way as `a` (so turns take the short way round)
+const nearAngle = (a, from) => a + Math.PI * 2 * Math.round((from - a) / (Math.PI * 2));
 const isUi = (t) => t.closest?.(".holo, .topbar, .viewer, dialog, .toast, .wall-screen.active, .wall-back");
 let drag = null;
 addEventListener("pointerdown", (e) => {
@@ -162,7 +166,7 @@ addEventListener("pointermove", (e) => {
   look.py = (e.clientY / innerHeight) * 2 - 1;
   if (!drag || e.pointerId !== drag.id) return;
   const k = 0.0032 * (look.fov / 52);
-  look.yawT = THREE.MathUtils.clamp(look.yawT + (e.clientX - drag.x) * k, -LIMIT.yaw, LIMIT.yaw);
+  look.yawT += (e.clientX - drag.x) * k;
   look.pitchT = THREE.MathUtils.clamp(look.pitchT + (e.clientY - drag.y) * k, LIMIT.down, LIMIT.up);
   drag.x = e.clientX; drag.y = e.clientY;
   document.getElementById("lookHint").classList.add("gone");
@@ -250,8 +254,8 @@ addEventListener("keydown", (e) => {
   if (e.key === "Escape" && (cam.at || cam.fly)) { e.stopImmediatePropagation(); goHome(); return; }
   if (k === "t") toggleTimelapse();
   else if (k === "c") { look.yawT = 0; look.pitchT = 0.02; look.fovT = 52; }
-  else if (e.key === "ArrowLeft") look.yawT = Math.min(LIMIT.yaw, look.yawT + 0.25);
-  else if (e.key === "ArrowRight") look.yawT = Math.max(-LIMIT.yaw, look.yawT - 0.25);
+  else if (e.key === "ArrowLeft") look.yawT += 0.25;
+  else if (e.key === "ArrowRight") look.yawT -= 0.25;
 });
 
 // ---------- pause while a site is open ----------
@@ -344,6 +348,8 @@ function frame() {
 
   // camera: smoothed look + a little parallax from the pointer
   const s = 1 - Math.exp(-dt * 6);
+  // free 360° look: keep the angles near zero so "recenter" turns the short way
+  if (Math.abs(look.yaw) > Math.PI && Math.abs(look.yawT) > Math.PI) { const w = Math.PI * 2 * Math.sign(look.yaw); look.yaw -= w; look.yawT -= w; }
   look.yaw += (look.yawT - look.yaw) * s;
   look.pitch += (look.pitchT - look.pitch) * s;
   look.fov += ((look.fovT - 52 + (look.base || 52)) - look.fov) * s;
