@@ -28,6 +28,8 @@ import assistsvc  # noqa: E402  (local chat assistant: /api/assistant/*)
 import fashion_proxy  # noqa: E402  (shared tasks + timetable from the fashion tool: /api/fashion/*)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "stocks"))
 import stocksvc  # noqa: E402  (Markets page prices and news: /api/stocks/*)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "forge"))
+import forgesvc  # noqa: E402  (Forge game: weapon names from the local model, /api/forge/*)
 
 PORT = int(os.environ.get("DASH_PORT", "8787"))
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -114,6 +116,23 @@ class Handler(SimpleHTTPRequestHandler):
         self._send_json(*assistsvc.handle_api(method, parsed.path, body))
         return True
 
+    def _forge(self, method):
+        parsed = urllib.parse.urlparse(self.path)
+        if not parsed.path.startswith(forgesvc.PREFIX):
+            return False
+        body = b""
+        if method == "POST":
+            if self.headers.get("Origin") not in (None, f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}"):
+                self._send_json(403, {"error": "cross-origin request refused"})
+                return True
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > 20_000:
+                self._send_json(413, {"error": "request too large"})
+                return True
+            body = self.rfile.read(length)
+        self._send_json(*forgesvc.handle_api(method, parsed.path, body))
+        return True
+
     def _fashion(self, method):
         parsed = urllib.parse.urlparse(self.path)
         if not parsed.path.startswith(fashion_proxy.PREFIX):
@@ -150,13 +169,13 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         if self._fashion("POST"):
             return
-        if self._assistant("POST"):
+        if self._assistant("POST") or self._forge("POST"):
             return
         if not self._mail("POST"):
             self.send_error(404)
 
     def do_GET(self):
-        if self._fashion("GET") or self._mail("GET") or self._assistant("GET"):
+        if self._fashion("GET") or self._mail("GET") or self._assistant("GET") or self._forge("GET"):
             return
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path.startswith(stocksvc.PREFIX):

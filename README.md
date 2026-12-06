@@ -104,3 +104,13 @@ Tasks, categories and the timetable live in the fashion reference tool (run it a
 - London tickers end in `.L` (e.g. `VUSA.L`); prices quoted in pence are shown in pounds.
 - Add tickers by name or symbol in the box at the top; "Edit" to remove or drag to reorder. The list is kept in localStorage `dash.stocks`.
 - Tests: `python3 -m unittest stocks/test_stocksvc.py`
+
+## Forge (a small idle game)
+"Forge →" on the glass opens `forge/` over the homepage; the 3D room stops rendering while it is open, and the game is unloaded when you close it (Esc or "Window").
+- Build a weapon from three modules (head, core, grip), fight waves of monsters, and spend the scrap they drop on upgrades. When a wave's timer runs out the weapon has stalled: you drop back a wave and farm until you upgrade or rebuild.
+- Heads change how you fight: Blade (sword) cleaves, Barrel (gun) is fast but weak on armour, Point (spear) pierces armour, Weight (hammer) is slow and shakes the foes behind. Swapping a module is free once it is unlocked, so rebuild for the waves ahead.
+- From wave 25 you can retire the weapon to the rack for permanent marks (+10% damage and scrap each).
+- Tap the arena or press Space to strike; `1` `2` `3` upgrade head, core, grip; `P` toggles Advance.
+- The local model (the same Ollama model as the assistant) names a weapon and gives it one small temper trait, only when you name, rename or retire it. Never during play. If Ollama is off, the game names it itself.
+- Light on the Mac: one 2D canvas drawn at most 30 times a second, nothing runs while the tab or page is hidden, and time away (up to 8 hours) is settled in one step when you come back. Saved in localStorage (`dash.forge`).
+- Rules are in `forge/core.js` (no DOM). Tests: `node forge/test_core.mjs` and `python3 -m unittest forge/test_forgesvc.py`.
