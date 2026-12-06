@@ -27,7 +27,24 @@ export async function createBakedRoom() {
     uLampMap: { value: lampMap },
     uSkyTint: { value: new THREE.Color(1, 1, 1) },
     uLampI: { value: 0 },
+    // reflections: a cube map of the room, parallax-corrected to the room's box
+    uBoxMin: { value: new THREE.Vector3(-6.875, -0.45, -2.0) },
+    uBoxMax: { value: new THREE.Vector3(6.875, 4.0, 9.175) },
+    uCubePos: { value: new THREE.Vector3(0, 1.5, 3.6) },
   };
+  const envChunk = THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
+    "reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );",
+    "reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix ); reflectVec = boxProject( reflectVec );");
+  if (envChunk === THREE.ShaderChunk.envmap_physical_pars_fragment) console.warn("room reflections: shader chunk changed, box projection off");
+  const boxFn = `
+uniform vec3 uBoxMin; uniform vec3 uBoxMax; uniform vec3 uCubePos; varying vec3 vBoxPos;
+vec3 boxProject( vec3 v ) {
+  vec3 n = normalize( v );
+  vec3 a = ( uBoxMax - vBoxPos ) / n, b = ( uBoxMin - vBoxPos ) / n;
+  vec3 f = max( a, b );
+  float t = min( min( f.x, f.y ), f.z );
+  return vBoxPos + n * t - uCubePos;
+}`;
   const lightmapChunk = THREE.ShaderChunk.lights_fragment_maps
     .replace(
       "vec4 lightMapTexel = texture2D( lightMap, vLightMapUv );\n\t\tvec3 lightMapIrradiance = lightMapTexel.rgb * lightMapIntensity;",
@@ -37,20 +54,37 @@ export async function createBakedRoom() {
     .replace("iblIrradiance += getIBLIrradiance( geometryNormal );", "/* diffuse light is baked */");
 
   const emissive = { strip: [], dome: [], globe: [] };
+  const materials = [];
   const group = gltf.scene;
   group.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = true; o.receiveShadow = true;
+    // The blurred shapes behind the cabinet's frosted front were baked flush with its face,
+    // which z-fights (flickers) as the camera moves. Lift them 2 mm into the room.
+    if ([].concat(o.material).some((m) => m.name === "FrostShade") && !o.userData.lifted) {
+      o.userData.lifted = true;
+      o.geometry.translate(0.002, 0, 0);
+    }
     for (const m of [].concat(o.material)) {
       if (m.userData.baked) continue;
       m.userData.baked = true;
       m.lightMap = skyMap;
       m.lightMapIntensity = 1;
-      m.envMapIntensity = m.metalness > 0.5 ? 1.0 : 0.6;
+      m.envMapIntensity = 1.0;
+      // a polished floor and glossy pieces: stronger, sharper reflections than the bake gives
+      const gloss = { Floor: [0.06, 2.4], PitFloor: [0.05, 2.4], TableTop: [0.04, 1.6], Leather: [null, 1.4], BrushedAlu: [0.55, 1.0] }[m.name];
+      if (gloss) { if (gloss[0] != null) m.roughness = gloss[0]; m.envMapIntensity = gloss[1]; }
+      // the gallery board is satin aluminium: mostly its lit colour, with a soft sheen, so prints and text stay readable
+      if (m.name === "BrushedAlu") m.metalness = 0.3;
+      materials.push(m);
       m.onBeforeCompile = (sh) => {
         Object.assign(sh.uniforms, shared);
+        sh.vertexShader = sh.vertexShader
+          .replace("#include <common>", "#include <common>\nvarying vec3 vBoxPos;")
+          .replace("#include <project_vertex>", "#include <project_vertex>\nvBoxPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;");
         sh.fragmentShader = sh.fragmentShader
-          .replace("#include <common>", "#include <common>\nuniform sampler2D uLampMap;\nuniform vec3 uSkyTint;\nuniform float uLampI;")
+          .replace("#include <common>", "#include <common>\nuniform sampler2D uLampMap;\nuniform vec3 uSkyTint;\nuniform float uLampI;" + boxFn)
+          .replace("#include <envmap_physical_pars_fragment>", envChunk)
           .replace("#include <lights_fragment_maps>", lightmapChunk);
       };
       // Most glowing surfaces fade in with the lamps. Their light on the room is already baked,
@@ -101,5 +135,24 @@ export async function createBakedRoom() {
     for (const m of emissive.globe) m.emissiveIntensity = m.userData.emissiveBase * lampsOn;
     holoSpill.intensity = 0.6 + 1.4 * n;
   }
-  return { group, update };
+  // Live reflections of the room itself: render a cube map from the middle of the room
+  // (sky, sun light and lamps included), prefilter it and give it to every room material.
+  // Refreshed with the sky environment, so reflections follow the time of day.
+  let cube = null, env = null;
+  function updateReflections(renderer, scene, pmrem, size = 256) {
+    if (!cube) {
+      const rt = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false });
+      cube = new THREE.CubeCamera(0.05, 30000, rt);
+      cube.position.copy(shared.uCubePos.value);
+    }
+    const hidden = [];
+    scene.traverse((o) => { if (o.userData.noReflect && o.visible) { o.visible = false; hidden.push(o); } });
+    cube.update(renderer, scene);
+    for (const o of hidden) o.visible = true;
+    const next = pmrem.fromCubemap(cube.renderTarget.texture);
+    for (const m of materials) { m.envMap = next.texture; m.needsUpdate = m.needsUpdate || !env; }
+    env?.dispose(); env = next;
+  }
+  glass.userData.noReflect = true;
+  return { group, update, updateReflections };
 }

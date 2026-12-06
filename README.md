@@ -97,6 +97,7 @@ Tasks, categories and the timetable live in the fashion reference tool (run it a
 - No AI: a text search in the fashion tool loads CLIP, so the proxy drops `?q=` and the page filters title, tags and description itself.
 - "Open tool" and "Open project" open the fashion tool itself in a new tab.
 - Tests: `python3 -m unittest test_fashion_proxy.py`
+
 ## Markets (stocks and ETFs)
 `/stocks/` shows a watchlist with today's move, a price chart (1D to 5Y, hover for the price on any day) and headlines for the selected ticker or the whole watchlist.
 - Data: Yahoo Finance's public chart and search endpoints through `/api/stocks/*` (`stocks/stocksvc.py`). No account or key. Prices are delayed (about 15 minutes for most exchanges). The endpoints are unofficial, so if Yahoo changes them the page says so instead of breaking.

@@ -117,3 +117,7 @@ html[data-wall] body.markets { background: rgba(236,234,229,.62) !important; min
   .stats .value { font-size: 13.5px; }
   .nrow .t { font-size: 13px; }
 }
+
+/* pin the current chart to the homepage glass */
+.quote .pin { align-self: center; order: 3; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; padding: 7px 12px; }
+.quote .pin[aria-pressed="true"] { background: #262626; color: #f4f3ef; border-color: #262626; }

@@ -460,7 +460,7 @@ for k, (dz, y0, y1) in enumerate([(-0.08, 1.42, 1.74), (0.17, 1.42, 1.74), (0.02
     box(f"CabDiv{k}", 0.004, y1 - y0, 0.008, wx("L", 0.428), (y0 + y1) / 2, CZ + dz, M["frostLine"])
 for k, (dz, y, w, h) in enumerate([(-0.2, 1.5, 0.12, 0.09), (0.05, 1.53, 0.06, 0.15), (0.25, 1.52, 0.07, 0.12),
                                     (-0.15, 1.14, 0.09, 0.1), (0.15, 1.16, 0.04, 0.18), (-0.18, 0.82, 0.11, 0.16), (0.2, 0.84, 0.06, 0.2)]):
-    box(f"CabShape{k}", 0.003, h, w, wx("L", 0.4245), y, CZ + dz, M["frostShade"], 0.012)
+    box(f"CabShape{k}", 0.003, h, w, wx("L", 0.4275), y, CZ + dz, M["frostShade"], 0.012)
 
 # ---- right wall: hi-fi wall unit (speaker, receiver, tape deck, speaker) on rails
 R = WALLS["R"]["z"]
@@ -530,6 +530,65 @@ for h in range(12):
     long = h % 3 == 0
     box(f"Tick{h}", 0.006, 0.06 if long else 0.035, 0.012, XR - 0.033, 3.1 + math.cos(a) * 0.24, R + math.sin(a) * 0.24, M["ramsDark"], rot=(a, 0, 0))
 
+# ---- back wall: gallery wall for the fashion references (a large, evenly lit panel)
+ZB = Z1 - 0.125  # inside face of the back wall
+M.update({
+    "brushed": material("BrushedAlu", "#c6c6c1", 0.42, 0.7),
+    "oak": material("Oak", "#c9a57a", 0.55),
+})
+GAL = dict(w=3.2, h=1.8, y=1.65)  # page area; scene/walls.js uses the same numbers
+
+
+def on_back(name, w, h, d, x, y, out, mat, bevel=0.0, segs=3):
+    """Box against the back wall; out = distance from the wall to its back face."""
+    return box(name, w, h, d, x, y, ZB - out - d / 2, mat, bevel, segs)
+
+
+on_back("GalleryBoard", GAL["w"] + 0.2, GAL["h"] + 0.2, 0.03, 0, GAL["y"], 0.0, M["brushed"], 0.003)
+for k, (w, h, x, y) in enumerate([(GAL["w"] + 0.24, 0.012, 0, GAL["y"] + GAL["h"] / 2 + 0.106), (GAL["w"] + 0.24, 0.012, 0, GAL["y"] - GAL["h"] / 2 - 0.106),
+                                   (0.012, GAL["h"] + 0.224, -(GAL["w"] / 2 + 0.106), GAL["y"]), (0.012, GAL["h"] + 0.224, GAL["w"] / 2 + 0.106, GAL["y"])]):
+    on_back(f"GalleryEdge{k}", w, h, 0.036, x, y, 0.0, M["alu"])
+# wall-washer bar above, on two arms, lighting the board evenly
+on_back("GalBarBody", 3.3, 0.035, 0.06, 0, 2.85, 0.36, M["alu"], 0.004)
+on_back("GalBarDiffuser", 3.28, 0.006, 0.046, 0, 2.83, 0.367, M["barLight"])
+for k, x in enumerate((-1.2, 1.2)):
+    on_back(f"GalBarArm{k}", 0.014, 0.014, 0.36, x, 2.85, 0.0, M["alu"])
+    on_back(f"GalBarPlate{k}", 0.05, 0.08, 0.008, x, 2.85, 0.0, M["alu"], 0.002)
+# low sideboard (Vitsoe 620 style) with a few things on it
+on_back("Sideboard", 2.6, 0.46, 0.44, 0, 0.29, 0.03, M["ramsWhite"], 0.006)
+on_back("SideboardPlinth", 2.5, 0.06, 0.4, 0, 0.03, 0.05, M["alu"])
+for k, x in enumerate((-0.65, 0.65)):
+    on_back(f"SideboardSeam{k}", 0.004, 0.42, 0.002, x, 0.29, 0.47, M["seam"])
+for k in range(4):
+    on_back(f"LookBook{k}", 0.34 - k * 0.02, 0.035, 0.26, -0.85 + k * 0.01, 0.537 + k * 0.036, 0.12, M[["black", "paper", "ramsGrey", "black"][k]], 0.003)
+cylinder("Vase", 0.07, 0.05, 0.32, 0.7, 0.68, ZB - 0.25, M["ramsDark"], 40)
+cylinder("VaseBowl", 0.13, 0.08, 0.07, 0.25, 0.555, ZB - 0.22, M["oak"], 40)
+on_back("SideClock", 0.12, 0.12, 0.06, 1.05, 0.58, 0.2, M["black"], 0.01)
+c = cylinder("SideClockFace", 0.045, 0.045, 0.004, 1.05, 0.58, ZB - 0.262, M["ramsWhite"], 32)
+c.rotation_euler = (math.pi / 2, 0, 0)
+
+# ---- back wall, left: a hi-fi style module for markets, with a pocket calculator and radio below
+M.update({"anthracite": material("Anthracite", "#2d2d2c", 0.5)})
+SX = -4.4
+STK = dict(w=1.64, h=1.04, y=1.55)
+for k, dx in enumerate((-0.92, 0.92)):
+    on_back(f"StkRail{k}", 0.03, 3.3, 0.015, SX + dx, 1.8, 0.0, M["alu"])
+    for j in range(60):
+        on_back(f"StkRailSlot{k}_{j}", 0.008, 0.025, 0.002, SX + dx, 0.25 + j * 0.052, 0.015, M["slot"])
+on_back("StkModule", 1.7, 1.1, 0.03, SX, STK["y"], 0.02, M["braunFace"], 0.004)
+on_back("StkBarBody", 1.6, 0.035, 0.06, SX, 2.2, 0.26, M["alu"], 0.004)
+on_back("StkBarDiffuser", 1.58, 0.006, 0.046, SX, 2.18, 0.267, M["barLight"])
+for k, dx in enumerate((-0.6, 0.6)):
+    on_back(f"StkBarArm{k}", 0.014, 0.014, 0.26, SX + dx, 2.2, 0.0, M["alu"])
+# tray below with a pocket calculator and a pocket radio
+on_back("StkTray", 1.84, 0.02, 0.3, SX, 0.82, 0.0, M["alu"], 0.003)
+on_back("Calculator", 0.08, 0.012, 0.14, SX - 0.3, 0.836, 0.08, M["anthracite"], 0.004)
+for i in range(4):
+    for j in range(4):
+        cylinder(f"CalcKey{i}{j}", 0.006, 0.006, 0.004, SX - 0.327 + j * 0.018, 0.844, ZB - 0.12 - i * 0.022,
+                 M["ramsOrange"] if (i, j) == (0, 3) else M["braunGrille"], 12)
+on_back("PocketRadio", 0.16, 0.1, 0.045, SX + 0.35, 0.88, 0.1, M["ramsWhite"], 0.006)
+
 # ---------------------------------------------------------------- ceiling light strips and downlights
 box("StripWin", 12.0, 0.03, 0.14, 0, H - 0.015, Z0 + 0.55, M["strip"])
 box("StripBack", 12.0, 0.03, 0.14, 0, H - 0.015, Z1 - 0.6, M["strip"])
@@ -569,6 +628,9 @@ if "--models" in args:
         "hifi": ((5.75, 2.32, 4.6), (6.875, 2.32, 4.6), 50),
         "left-wide": ((-2.0, 1.7, 7.4), (-7.0, 1.3, 4.0), 58),
         "right-wide": ((2.0, 1.7, 7.4), (7.0, 1.4, 4.4), 58),
+        "fashion": ((0.0, 1.65, 6.5), (0.0, 1.65, 9.2), 52),
+        "stocks": ((-4.4, 1.6, 7.39), (-4.4, 1.6, 9.2), 52),
+        "back-wide": ((1.5, 1.7, 3.2), (-1.8, 1.3, 9.2), 62),
     }
     only = args[args.index("--shots") + 1].split(",") if "--shots" in args else list(shots)
     cd = bpy.data.cameras.new("Cam")
