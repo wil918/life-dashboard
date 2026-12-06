@@ -47,10 +47,10 @@
   <section id="tab-todos" class="tab">
     <div class="todo-layout">
       <aside class="card lists-panel">
-        <h2>Lists</h2>
+        <h2>Categories</h2>
         <ul id="todoLists"></ul>
         <form id="listForm" class="inline">
-          <input name="name" placeholder="New list" required>
+          <input name="name" placeholder="New category" required>
           <button type="submit">+</button>
         </form>
       </aside>
@@ -58,16 +58,17 @@
         <div class="list-head">
           <h2 id="todoListTitle"></h2>
           <div>
-            <button id="clearDone" class="ghost">Clear completed</button>
-            <button id="deleteList" class="ghost danger">Delete list</button>
+            <button id="clearDone" class="ghost">Hide completed</button>
+            <button id="deleteList" class="ghost danger">Delete category</button>
           </div>
         </div>
+        <div id="todoNotice"></div>
         <form id="todoForm" class="card form-grid">
           <input name="text" placeholder="Add a task" required class="grow">
           <input name="due" type="date" title="Due date (optional)">
           <select name="priority" title="Priority">
-            <option value="0">Normal</option>
-            <option value="1">High</option>
+            <option value="3">Normal</option>
+            <option value="5">High</option>
           </select>
           <button type="submit">Add</button>
         </form>

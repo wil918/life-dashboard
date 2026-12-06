@@ -37,6 +37,8 @@ function openEdit(title, fields, onSave, onDelete) {
     const lab = `<label>${esc(x.label)}`;
     if (x.type === "select")
       return `${lab}<select name="${x.name}">${x.options.map(([v, l]) => `<option value="${v}" ${String(x.value) === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>`;
+    if (x.type === "checks")
+      return `${lab}<div class="cat-checks">${x.options.length ? x.options.map(([v, l]) => `<label><input type="checkbox" name="${x.name}" value="${esc(v)}" ${x.value.includes(v) ? "checked" : ""}>${esc(l)}</label>`).join("") : '<span class="sub">None yet</span>'}</div></label>`;
     if (x.type === "textarea") return `${lab}<textarea name="${x.name}" rows="3">${esc(x.value)}</textarea></label>`;
     return `${lab}<input name="${x.name}" type="${x.type || "text"}" value="${esc(x.value)}" ${x.step ? `step="${x.step}"` : ""}></label>`;
   }).join("") + `<div class="row">${onDelete ? '<button type="button" class="ghost danger" data-act="del" style="margin-right:auto">Delete</button>' : ""}<button type="button" class="ghost" data-act="cancel">Cancel</button><button value="ok">Save</button></div>`;
@@ -46,7 +48,7 @@ function openEdit(title, fields, onSave, onDelete) {
     if (act === "cancel") d.close();
     if (act === "del" && confirm("Delete this item?")) { onDelete(); d.close(); }
   };
-  f.onsubmit = () => onSave(Object.fromEntries(new FormData(f)));
+  f.onsubmit = () => { const fd = new FormData(f); onSave(Object.fromEntries(fd), fd); };
   d.showModal();
 }
 
@@ -125,78 +127,143 @@ $("#subList").onclick = (e) => {
   () => { db.subs = db.subs.filter((x) => x !== s); save(); renderSubs(); });
 };
 
-// ---------- to-dos ----------
-function currentList() {
-  let l = db.lists.find((x) => x.id === db.settings.activeList);
-  if (!l) {
-    if (!db.lists.length) db.lists.push({ id: uid(), name: "Personal" });
-    l = db.lists[0]; db.settings.activeList = l.id; save();
-  }
-  return l;
+// ---------- to-dos (shared with the fashion reference tool) ----------
+// Tasks and categories live in the fashion tool's database, reached through
+// the dashboard server's /api/fashion/* proxy. Nothing is kept in localStorage
+// except which category is open and whether completed tasks are shown.
+// Old browser-only lists/todos stay in db.lists/db.todos until moved across.
+const FA = "/api/fashion";
+const todo = { tasks: [], cats: [], error: null, loaded: false };
+async function api(method, path, body) {
+  let r;
+  try {
+    r = await fetch(FA + path, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  } catch { throw new Error("The dashboard server isn't running. Start it with python3 server.py."); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || (r.status === 404 ? "The dashboard server needs restarting to reach your tasks." : `Error ${r.status}`));
+  return data;
 }
+async function loadTodos() {
+  try {
+    [todo.tasks, todo.cats] = await Promise.all([api("GET", "/tasks"), api("GET", "/categories")]);
+    todo.error = null;
+  } catch (e) { todo.error = e.message; }
+  todo.loaded = true; renderTodos();
+}
+const due = (t) => (t.deadline || "").slice(0, 10);
+const isDone = (t) => t.status === "done";
 function renderTodos() {
-  const list = currentList();
-  $("#todoLists").innerHTML = db.lists.map((l) => {
-    const open = db.todos.filter((t) => t.list === l.id && !t.done).length;
-    return `<li data-id="${l.id}" class="${l.id === list.id ? "active" : ""}"><span>${esc(l.name)}</span><span class="sub">${open || ""}</span></li>`;
+  const sel = db.settings.todoCat || "all";
+  const cat = todo.cats.find((c) => c.id === sel);
+  if (sel !== "all" && todo.loaded && !todo.error && !cat) { db.settings.todoCat = "all"; save(); return renderTodos(); }
+  const open = (t) => !isDone(t) && t.status !== "abandoned";
+  const inCat = (t, id) => id === "all" || (t.categories || []).some((c) => c.id === id);
+  $("#todoLists").innerHTML = [{ id: "all", name: "All tasks" }, ...todo.cats].map((c) => {
+    const n = todo.tasks.filter((t) => open(t) && inCat(t, c.id)).length;
+    const dot = c.colour ? `<span class="cat-dot" style="background:${esc(c.colour)}"></span>` : "";
+    return `<li data-id="${esc(c.id)}" class="${c.id === sel ? "active" : ""}"><span>${dot}${esc(c.name)}</span><span class="sub">${n || ""}</span></li>`;
   }).join("");
-  $("#todoListTitle").textContent = list.name;
+  $("#todoListTitle").textContent = cat ? cat.name : "All tasks";
+  $("#deleteList").hidden = !cat;
+  $("#clearDone").textContent = db.settings.showDone === false ? "Show completed" : "Hide completed";
+
+  const local = db.todos.length;
+  $("#todoNotice").innerHTML = todo.error
+    ? `<div class="card notice bad"><span>Can't reach your tasks: ${esc(todo.error)}</span><button class="ghost" data-act="retry">Try again</button></div>`
+    : local ? `<div class="card notice"><span>${local} task${local > 1 ? "s" : ""} from before are only saved in this browser.</span><button data-act="migrate">Move them to the shared list</button></div>` : "";
+  $("#todoForm").hidden = !!todo.error;
+
   const today = todayISO();
-  const items = db.todos.filter((t) => t.list === list.id).sort((a, b) =>
-    (a.done - b.done) || (b.priority - a.priority) || ((a.due || "9999") .localeCompare(b.due || "9999")) || (a.created - b.created));
-  $("#todoItems").innerHTML = items.length ? items.map((t) => {
-    let due = "";
-    if (t.due) {
-      const cls = t.done ? "muted" : t.due < today ? "warn" : t.due === today ? "warn" : "";
-      const label = t.due < today && !t.done ? "Overdue · " + fmtDate(t.due) : t.due === today ? "Today" : fmtDate(t.due);
-      due = `<span class="pill ${cls}">${label}</span>`;
+  const items = todo.tasks.filter((t) => inCat(t, sel) && t.status !== "abandoned" && (db.settings.showDone !== false || !isDone(t)))
+    .sort((a, b) => (isDone(a) - isDone(b)) || ((b.importance || 0) - (a.importance || 0)) || (due(a) || "9999").localeCompare(due(b) || "9999") || String(a.created_at).localeCompare(String(b.created_at)));
+  $("#todoItems").innerHTML = !todo.loaded ? '<div class="empty">Loading…</div>' : todo.error ? "" : items.length ? items.map((t) => {
+    const d = due(t), done = isDone(t);
+    let pill = "";
+    if (d) {
+      const late = d < today && !done;
+      pill = `<span class="pill ${done ? "muted" : late || d === today ? "warn" : ""}">${late ? "Overdue · " + fmtDate(d) : d === today ? "Today" : fmtDate(d)}</span>`;
     }
-    return `<div class="row-item todo ${t.done ? "done" : ""}" data-id="${t.id}">
-      <input type="checkbox" data-act="toggle" ${t.done ? "checked" : ""}>
-      <div class="main"><div class="title">${t.priority ? '<span class="high">!</span>' : ""}${esc(t.text)}</div>${t.notes ? `<div class="sub">${esc(t.notes)}</div>` : ""}</div>
-      ${due}<button class="icon" data-act="edit" title="Edit">✎</button></div>`;
+    const cats = (t.categories || []).filter((c) => c.id !== sel).map((c) => c.name).join(", ");
+    const sub = [cats, t.description].filter(Boolean).map(esc).join(" · ");
+    return `<div class="row-item todo ${done ? "done" : ""}" data-id="${esc(t.id)}">
+      <input type="checkbox" data-act="toggle" ${done ? "checked" : ""}>
+      <div class="main"><div class="title">${(t.importance || 0) >= 4 ? '<span class="high">!</span>' : ""}${esc(t.title)}</div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>
+      ${pill}<button class="icon" data-act="edit" title="Edit">✎</button></div>`;
   }).join("") : '<div class="empty">Nothing here. Add a task above.</div>';
+}
+async function todoDo(fn) {
+  try { await fn(); } catch (e) { alert(e.message); }
+  await loadTodos();
+}
+$("#todoNotice").onclick = (e) => {
+  if (e.target.dataset.act === "retry") { todo.loaded = false; renderTodos(); loadTodos(); }
+  if (e.target.dataset.act === "migrate") todoDo(migrateLocalTodos);
+};
+async function migrateLocalTodos() {
+  // Each old list becomes a category with the same name (created if missing).
+  const byName = Object.fromEntries(todo.cats.map((c) => [c.name.toLowerCase(), c.id]));
+  for (const l of db.lists) {
+    const key = l.name.toLowerCase();
+    if (!db.todos.some((t) => t.list === l.id) || byName[key]) continue;
+    // "Uni" -> University: reuse a category whose name starts with the list's name.
+    const near = key.length >= 3 && todo.cats.find((c) => c.name.toLowerCase().startsWith(key));
+    if (near) { byName[key] = near.id; continue; }
+    const c = await api("POST", "/categories", { name: l.name });
+    byName[c.name.toLowerCase()] = c.id;
+  }
+  for (const t of [...db.todos]) {
+    const l = db.lists.find((x) => x.id === t.list);
+    const created = await api("POST", "/tasks", {
+      client_id: "dash-todo-" + t.id, title: t.text, deadline: t.due || null, description: t.notes || null,
+      importance: t.priority ? 5 : 3, importance_source: "user", categories: l ? [byName[l.name.toLowerCase()]] : [],
+    });
+    if (t.done) await api("POST", `/tasks/${created.id}/complete`, { client_id: "dash-todo-done-" + t.id });
+    db.todos = db.todos.filter((x) => x !== t); save(); // drop each one as it lands, so a retry can't duplicate it
+  }
 }
 $("#todoLists").onclick = (e) => {
   const li = e.target.closest("li"); if (!li) return;
-  db.settings.activeList = li.dataset.id; save(); renderTodos();
+  db.settings.todoCat = li.dataset.id; save(); renderTodos();
 };
 $("#listForm").onsubmit = (e) => {
   e.preventDefault();
   const name = new FormData(e.target).get("name").trim();
-  const l = { id: uid(), name }; db.lists.push(l); db.settings.activeList = l.id;
-  save(); e.target.reset(); renderTodos();
+  todoDo(async () => { const c = await api("POST", "/categories", { name }); db.settings.todoCat = c.id; save(); e.target.reset(); });
 };
 $("#deleteList").onclick = () => {
-  const l = currentList();
-  if (db.lists.length === 1) return alert("Keep at least one list.");
-  if (!confirm(`Delete "${l.name}" and all its tasks?`)) return;
-  db.lists = db.lists.filter((x) => x !== l); db.todos = db.todos.filter((t) => t.list !== l.id);
-  db.settings.activeList = db.lists[0].id; save(); renderTodos();
+  const c = todo.cats.find((x) => x.id === db.settings.todoCat); if (!c) return;
+  if (!confirm(`Delete the category "${c.name}"? Its tasks stay, they just lose this tag. This also changes it in your fashion tool.`)) return;
+  todoDo(async () => { await api("DELETE", `/categories/${c.id}`); db.settings.todoCat = "all"; save(); });
 };
-$("#clearDone").onclick = () => {
-  const l = currentList();
-  db.todos = db.todos.filter((t) => !(t.list === l.id && t.done)); save(); renderTodos();
-};
+$("#clearDone").onclick = () => { db.settings.showDone = db.settings.showDone === false; save(); renderTodos(); };
 $("#todoForm").onsubmit = (e) => {
   e.preventDefault();
   const v = Object.fromEntries(new FormData(e.target));
-  db.todos.push({ id: uid(), list: currentList().id, text: v.text.trim(), due: v.due, priority: +v.priority, done: false, created: Date.now() });
-  save(); e.target.reset(); renderTodos();
+  const body = { title: v.text.trim(), deadline: v.due || null, importance: +v.priority, importance_source: "user" };
+  if (db.settings.todoCat && db.settings.todoCat !== "all") body.categories = [db.settings.todoCat];
+  todoDo(async () => { await api("POST", "/tasks", body); e.target.reset(); });
 };
 $("#todoItems").onclick = (e) => {
   const act = e.target.dataset.act; if (!act) return;
-  const t = db.todos.find((x) => x.id === e.target.closest("[data-id]").dataset.id);
-  if (act === "toggle") { t.done = e.target.checked; t.doneAt = t.done ? Date.now() : null; save(); renderTodos(); }
+  const t = todo.tasks.find((x) => x.id === e.target.closest("[data-id]").dataset.id);
+  if (act === "toggle") {
+    t.status = e.target.checked ? "done" : "pending"; renderTodos(); // show it straight away
+    todoDo(() => e.target.checked ? api("POST", `/tasks/${t.id}/complete`, {}) : api("PUT", `/tasks/${t.id}`, { status: "pending" }));
+  }
   if (act === "edit") openEdit("Edit task", [
-    { name: "text", label: "Task", value: t.text },
-    { name: "due", label: "Due", type: "date", value: t.due },
-    { name: "priority", label: "Priority", type: "select", value: String(t.priority), options: [["0", "Normal"], ["1", "High"]] },
-    { name: "list", label: "List", type: "select", value: t.list, options: db.lists.map((l) => [l.id, esc(l.name)]) },
-    { name: "notes", label: "Notes", type: "textarea", value: t.notes },
-  ], (v) => { Object.assign(t, v, { priority: +v.priority }); save(); renderTodos(); },
-  () => { db.todos = db.todos.filter((x) => x !== t); save(); renderTodos(); });
+    { name: "title", label: "Task", value: t.title },
+    { name: "deadline", label: "Due", type: "date", value: due(t) },
+    { name: "importance", label: "Priority", type: "select", value: (t.importance || 0) >= 4 ? "5" : "3", options: [["3", "Normal"], ["5", "High"]] },
+    { name: "categories", label: "Categories", type: "checks", value: (t.categories || []).map((c) => c.id), options: todo.cats.map((c) => [c.id, c.name]) },
+    { name: "description", label: "Notes", type: "textarea", value: t.description },
+  ], (v, fd) => {
+    const body = { title: v.title.trim(), deadline: v.deadline || null, description: v.description || null, categories: fd.getAll("categories") };
+    if ((+v.importance >= 4) !== ((t.importance || 0) >= 4)) Object.assign(body, { importance: +v.importance, importance_source: "user" });
+    todoDo(() => api("PUT", `/tasks/${t.id}`, body));
+  }, () => todoDo(() => api("DELETE", `/tasks/${t.id}`)));
 };
+// Pick up changes made in the fashion tool when coming back to this page.
+addEventListener("focus", () => { if (todo.loaded) loadTodos(); });
 
 // ---------- series ----------
 const KIND = { manga: ["Manga", "Ch."], anime: ["Anime", "Ep."], tv: ["TV", "Ep."], webtoon: ["Webtoon", "Ch."], book: ["Books", "Vol."] };
@@ -388,6 +455,7 @@ $("#importInput").onchange = async (e) => {
 };
 
 function renderAll() { renderSubs(); renderTodos(); renderSeries(); }
+loadTodos();
 // Keep tabs in sync if the same page is open twice (e.g. homepage viewer + own tab).
 addEventListener("storage", (e) => { if (e.key === KEY) { db = Object.assign(defaults(), JSON.parse(e.newValue)); renderAll(); } });
 showTab(); renderAll();

@@ -105,3 +105,8 @@ select option { background: var(--bg); color: var(--fg); }
 .mal-help { font-size: 13px; color: var(--muted); line-height: 1.5; margin: 0; max-width: 420px; }
 .mal-help a { color: var(--accent); }
 .mal-msg { font-size: 13px; min-height: 1.2em; }
+.cat-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; vertical-align: middle; }
+.notice { padding: 12px 14px; margin-bottom: 14px; display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.notice.bad { border-color: var(--danger); }
+.cat-checks { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.cat-checks label { flex-direction: row; align-items: center; gap: 6px; color: var(--fg); }
