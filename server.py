@@ -23,6 +23,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "mai
 import mailsvc  # noqa: E402  (email digest: /api/mail/*)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "trackers"))
 import mal  # noqa: E402  (MyAnimeList import: /api/mal/*)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "assistant"))
+import assistsvc  # noqa: E402  (local chat assistant: /api/assistant/*)
 
 PORT = int(os.environ.get("DASH_PORT", "8787"))
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -92,12 +94,31 @@ class Handler(SimpleHTTPRequestHandler):
         self._send_json(*res)
         return True
 
+    def _assistant(self, method):
+        parsed = urllib.parse.urlparse(self.path)
+        if not parsed.path.startswith("/api/assistant/"):
+            return False
+        body = b""
+        if method == "POST":
+            if self.headers.get("Origin") not in (None, f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}"):
+                self._send_json(403, {"error": "cross-origin request refused"})
+                return True
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > 4_000_000:
+                self._send_json(413, {"error": "request too large"})
+                return True
+            body = self.rfile.read(length)
+        self._send_json(*assistsvc.handle_api(method, parsed.path, body))
+        return True
+
     def do_POST(self):
+        if self._assistant("POST"):
+            return
         if not self._mail("POST"):
             self.send_error(404)
 
     def do_GET(self):
-        if self._mail("GET"):
+        if self._mail("GET") or self._assistant("GET"):
             return
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path.startswith("/api/mal/"):
@@ -111,6 +132,13 @@ class Handler(SimpleHTTPRequestHandler):
         if real.startswith(mail_dir + os.sep) or real == mail_dir:
             allowed = {os.path.join(mail_dir, f) for f in ("index.html", "mail.css", "widget.js", "reader.js", "digest.js")}
             if real not in allowed and real != mail_dir:
+                self.send_error(404)
+                return
+        # Assistant: settings stay private; serve only the page files.
+        asst_dir = os.path.realpath(os.path.join(ROOT, "assistant")).lower()
+        if real.startswith(asst_dir + os.sep):
+            allowed = {os.path.join(asst_dir, f) for f in ("index.html", "panel.css", "panel.js")}
+            if real not in allowed:
                 self.send_error(404)
                 return
         if parsed.path == "/api/frame-check":

@@ -73,3 +73,15 @@ A model running on this Mac sorts new mail into Needs a reply, Dates and deadlin
 - "Draft reply" on any open email: the local model suggests a reply, you edit it, and "Save to Drafts" puts it in that inbox's Drafts folder. Nothing is ever sent from the dashboard.
 - Optional in `mail/digest.json`: `"my_name": "..."` (sign-off) and `"reply_tone": "friendly, brief"`.
 - Tests: `python3 -m unittest mail/test_outlook_drafts.py`
+## Assistant (chat with a local model)
+`/assistant/` is a chat panel for the same model the digest uses (Ollama, qwen3:14b), all on this Mac.
+- It can look things up by itself: the mail digest, cached mail headers (last 30 days), the text of one email
+  (fetched live, not saved), and your to-dos, subscriptions, series and saved sites (the page sends these from localStorage with each message).
+- It can only *suggest* changes. Each one is a card with Confirm / Not now, and nothing happens until you confirm.
+  Allowed actions: add a to-do, tick one off, set series progress, save a reply to an email in that inbox's Drafts
+  folder (uses the mail service's draft saving; never sent), open a saved site, open an app from an allowed list.
+- Allowed apps and model settings: create `assistant/assistant.json`, e.g. `{"apps": ["Calendar", "Notes"], "model": "qwen3:14b"}`.
+- Chat history is kept per browser session only (sessionStorage).
+- Embed it elsewhere: load `assistant/panel.css` and `assistant/panel.js`, then `AssistantPanel.mount(el, { onOpenSite })`.
+  Restyle it by overriding the `--asst-*` CSS variables.
+- Tests: `python3 -m unittest assistant/test_assistant.py`

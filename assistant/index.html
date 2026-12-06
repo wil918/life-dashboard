@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assistant</title>
+<script src="../shared/theme.js"></script>
+<link rel="stylesheet" href="panel.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #e8e6e0; }
+  body { display: flex; flex-direction: column; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; color: #262626; }
+  main { flex: 1; min-height: 0; padding: 28px; }
+  .asst-title a { color: inherit; text-decoration: none; }
+  #panel { max-width: 760px; height: 100%; }
+  html[data-wall] body, html[data-wall] { background: transparent; }
+  html[data-wall] main { padding: 0; }
+  html[data-wall] #panel { max-width: none; }
+</style>
+</head>
+<body>
+<main><div id="panel"></div></main>
+<script src="panel.js"></script>
+<script>
+  const panel = AssistantPanel.mount(document.getElementById("panel"));
+  panel.focus();
+  document.querySelector(".asst-title").innerHTML = '<a href="../index.html" target="_top" id="homeLink" title="Back to homepage">Assistant</a>';
+  // When shown inside the homepage, the title flies back home instead of navigating.
+  if (window.parent !== window) document.getElementById("homeLink").onclick = (e) => {
+    e.preventDefault(); window.parent.postMessage({ type: "dash:home" }, location.origin);
+  };
+</script>
+</body>
+</html>

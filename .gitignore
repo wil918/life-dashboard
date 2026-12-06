@@ -3,3 +3,5 @@ mail/data/
 mail/accounts.json
 __pycache__/
 .DS_Store
+# Assistant: local settings
+assistant/assistant.json

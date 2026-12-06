@@ -1,0 +1,194 @@
+/* Assistant chat panel. Mount anywhere:
+     <link rel="stylesheet" href="assistant/panel.css">
+     <script src="assistant/panel.js"></script>
+     AssistantPanel.mount(element, { onOpenSite(site) {...} })
+   The model can look things up by itself but only *suggests* actions. Each suggestion
+   is a card with Confirm / Not now; nothing changes until Confirm is pressed.
+   To-dos and series are written to localStorage "dash.trackers" here in the page
+   (the trackers page picks the change up live). Drafts and opening apps go to the server. */
+(function () {
+  const TRACKERS = "dash.trackers";
+  const SITES = "dash.sites";
+  const HISTORY = "dash.assistant.chat";   // sessionStorage: cleared when the browser closes
+  const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const uid = () => Math.random().toString(36).slice(2, 10);
+  const readJSON = (store, k, d) => { try { return JSON.parse(store.getItem(k) || "null") ?? d; } catch { return d; } };
+
+  function snapshot() {
+    const t = readJSON(localStorage, TRACKERS, {}) || {};
+    return { settings: t.settings || {}, lists: t.lists || [], todos: t.todos || [], subs: t.subs || [],
+             series: t.series || [], sites: readJSON(localStorage, SITES, []) || [] };
+  }
+
+  function editTrackers(fn) {
+    const db = readJSON(localStorage, TRACKERS, null);
+    if (!db) throw new Error("Open the Trackers page once first, so it can set up your lists.");
+    const msg = fn(db);
+    localStorage.setItem(TRACKERS, JSON.stringify(db));
+    return msg;
+  }
+
+  // Actions that run in the page. The server already checked the arguments.
+  const LOCAL = {
+    add_task(a) {
+      return editTrackers((db) => {
+        const want = (a.list || "").toLowerCase();
+        const list = db.lists.find((l) => l.name.toLowerCase() === want)
+          || db.lists.find((l) => l.id === db.settings?.activeList) || db.lists[0];
+        db.todos.push({ id: uid(), list: list.id, text: a.text, due: a.due || "", priority: a.priority || 2, done: false, created: Date.now() });
+        return `Added to ${list.name}`;
+      });
+    },
+    complete_task(a) {
+      return editTrackers((db) => {
+        const t = db.todos.find((x) => x.id === a.id);
+        if (!t) throw new Error("That to-do is gone");
+        t.done = true; return "Ticked off";
+      });
+    },
+    set_series_progress(a) {
+      return editTrackers((db) => {
+        const s = db.series.find((x) => x.id === a.id);
+        if (!s) throw new Error("That series is gone");
+        s.current = a.current; s.updated = Date.now();
+        if (s.total && a.current >= s.total) s.status = "done";
+        return "Updated";
+      });
+    },
+  };
+
+  function mount(root, opts = {}) {
+    root.classList.add("asst");
+    root.innerHTML = `
+      <div class="asst-head">
+        <span class="asst-lamp" title="Model status"></span>
+        <span class="asst-title">Assistant</span>
+        <span class="asst-model"></span>
+        <button class="asst-clear" type="button" title="Start a new conversation">Clear</button>
+      </div>
+      <div class="asst-log" aria-live="polite"></div>
+      <form class="asst-form">
+        <textarea rows="1" placeholder="Ask about your mail, to-dos, subscriptions, series…" aria-label="Message"></textarea>
+        <button type="submit">Send</button>
+      </form>`;
+    const log = root.querySelector(".asst-log");
+    const form = root.querySelector(".asst-form");
+    const input = form.querySelector("textarea");
+    const lamp = root.querySelector(".asst-lamp");
+    let messages = readJSON(sessionStorage, HISTORY, []);
+    let busy = false;
+
+    const save = () => sessionStorage.setItem(HISTORY, JSON.stringify(messages.slice(-40)));
+    const scroll = () => { log.scrollTop = log.scrollHeight; };
+
+    function bubble(m) {
+      const d = document.createElement("div");
+      d.className = "asst-msg asst-" + (m.role === "user" ? "you" : m.role === "note" ? "note" : "bot");
+      d.innerHTML = esc(m.content).replace(/\n/g, "<br>");
+      if (m.looked_at?.length) d.insertAdjacentHTML("beforeend", `<div class="asst-meta">Looked at ${esc(m.looked_at.join(", "))}</div>`);
+      log.append(d);
+      return d;
+    }
+
+    function card(p) {
+      const d = document.createElement("div");
+      d.className = "asst-card";
+      let detail = "";
+      if (p.tool === "save_draft") {
+        detail = `<div class="asst-draft">${p.args.to ? `<div><b>To</b> ${esc(p.args.to)}</div>` : ""}
+          <div><b>Subject</b> ${esc(p.args.subject)}</div><pre>${esc(p.args.body)}</pre></div>`;
+      }
+      d.innerHTML = `<div class="asst-card-what">${esc(p.summary)}</div>${detail}
+        <div class="asst-card-btns"><button type="button" class="asst-yes">Confirm</button>
+        <button type="button" class="asst-no">Not now</button>
+        ${p.tool === "save_draft" ? `<button type="button" class="asst-copy">Copy text</button>` : ""}</div>`;
+      const show = () => { d.querySelector(".asst-card-btns").outerHTML = `<div class="asst-card-result ${p.ok ? "ok" : p.ok === false ? "err" : ""}">${esc(p.result)}</div>`; };
+      const done = (text, ok) => {
+        p.result = text; p.ok = ok; show();
+        messages.push({ role: "note", content: `${ok ? "Confirmed" : ok === false ? "Failed" : "Skipped"}: ${p.summary}. ${text}` });
+        save();
+      };
+      d.querySelector(".asst-no").onclick = () => done("Skipped", null);
+      const copy = d.querySelector(".asst-copy");
+      if (copy) copy.onclick = () => navigator.clipboard.writeText(p.args.body).then(() => { copy.textContent = "Copied"; });
+      d.querySelector(".asst-yes").onclick = async (e) => {
+        e.target.disabled = true;
+        try {
+          if (p.tool === "open_site") {
+            const site = snapshot().sites.find((s) => s.id === p.args.id) || p.args;
+            if (opts.onOpenSite) opts.onOpenSite(site);
+            else if (window.parent !== window) window.parent.postMessage({ type: "dash:open-site", id: site.id, url: site.url }, location.origin);
+            else window.open(new URL(site.url, location.origin + "/").href, "_blank", "noopener");
+            done("Opened", true);
+          } else if (LOCAL[p.tool]) {
+            done(LOCAL[p.tool](p.args), true);
+          } else {
+            const r = await fetch("/api/assistant/run", { method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ tool: p.tool, args: p.args }) });
+            const j = await r.json();
+            if (!r.ok) throw new Error(j.error || r.statusText);
+            done(j.done, true);
+          }
+        } catch (err) { done(err.message, false); }
+      };
+      if (p.result) show();
+      log.append(d);
+    }
+
+    function render() {
+      log.innerHTML = "";
+      if (!messages.length) {
+        log.innerHTML = `<div class="asst-empty">Runs on this Mac. It can read your mail digest and trackers,
+          and suggests changes for you to confirm.<div class="asst-try">
+          <button type="button">What needs a reply?</button><button type="button">What renews this month?</button>
+          <button type="button">What's due before Friday?</button></div></div>`;
+        log.querySelectorAll(".asst-try button").forEach((b) => { b.onclick = () => send(b.textContent); });
+      }
+      for (const m of messages) {
+        bubble(m);
+        for (const p of m.proposals || []) card(p);
+      }
+      scroll();
+    }
+
+    async function send(text) {
+      text = text.trim();
+      if (!text || busy) return;
+      busy = true; root.classList.add("asst-busy");
+      if (!messages.length) log.innerHTML = "";
+      messages.push({ role: "user", content: text }); save(); bubble({ role: "user", content: text });
+      const wait = bubble({ role: "assistant", content: "Thinking…" }); wait.classList.add("asst-wait"); scroll();
+      // The model sees confirmed/skipped notes as part of the conversation.
+      const history = messages.map((m) => m.role === "note" ? { role: "user", content: "(" + m.content + ")" } : { role: m.role, content: m.content });
+      try {
+        const r = await fetch("/api/assistant/chat", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ messages: history, snapshot: snapshot() }) });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || r.statusText);
+        const m = { role: "assistant", content: j.reply || (j.proposals.length ? "Here's what I suggest:" : "…"), looked_at: j.looked_at, proposals: j.proposals };
+        messages.push(m); save(); wait.remove(); bubble(m);
+        for (const p of j.proposals) card(p);
+      } catch (err) {
+        wait.remove(); bubble({ role: "note", content: "Could not reach the assistant: " + err.message });
+      }
+      busy = false; root.classList.remove("asst-busy"); scroll();
+    }
+
+    form.onsubmit = (e) => { e.preventDefault(); const t = input.value; input.value = ""; input.style.height = ""; send(t); };
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
+    input.addEventListener("input", () => { input.style.height = ""; input.style.height = Math.min(input.scrollHeight, 140) + "px"; });
+    root.querySelector(".asst-clear").onclick = () => { messages = []; save(); render(); };
+
+    fetch("/api/assistant/status").then((r) => r.json()).then((s) => {
+      root.querySelector(".asst-model").textContent = s.model.model;
+      lamp.classList.toggle("on", s.model.ok);
+      lamp.title = s.model.ok ? "Model ready" : s.model.problem;
+      if (!s.model.ok) bubble({ role: "note", content: s.model.problem });
+    }).catch(() => { lamp.title = "Dashboard server not reachable"; });
+
+    render();
+    return { send, focus: () => input.focus() };
+  }
+
+  window.AssistantPanel = { mount };
+})();
