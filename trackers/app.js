@@ -194,6 +194,7 @@ function renderTodos() {
 async function todoDo(fn) {
   try { await fn(); } catch (e) { alert(e.message); }
   await loadTodos();
+  try { window.top.dispatchEvent(new CustomEvent("dash:tasks")); } catch { /* not framed by the homepage */ }
 }
 $("#todoNotice").onclick = (e) => {
   if (e.target.dataset.act === "retry") { todo.loaded = false; renderTodos(); loadTodos(); }

@@ -114,6 +114,8 @@
             const j = await r.json();
             if (!r.ok) throw new Error(j.error || r.statusText);
             done(j.done, true);
+            // Let the homepage's Today list (and anything else showing tasks) refresh.
+            if (p.tool === "add_task" || p.tool === "complete_task") try { window.top.dispatchEvent(new CustomEvent("dash:tasks")); } catch { /* */ }
           }
         } catch (err) { done(err.message, false); }
       };

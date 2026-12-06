@@ -315,15 +315,31 @@
   addEventListener("storage", (e) => { if (e.key === "dash.stocks") renderCharts(); });
   setInterval(() => renderCharts(), 10 * 60e3);
 
-  // ---------- "Today" panel: open to-dos from the trackers page ----------
+  // ---------- "Today" panel: open tasks from the shared task list ----------
+  // Tasks live in the fashion tool (shared with the Trackers page), reached through /api/fashion/tasks.
+  // Older browser-only to-dos in "dash.trackers" that were never moved across still show too.
+  let todayTasks = [];
+  async function loadToday() {
+    try {
+      const r = await fetch("/api/fashion/tasks", { cache: "no-store" });
+      if (!r.ok) throw new Error(r.status);
+      todayTasks = (await r.json())
+        .filter((t) => t && t.status !== "done" && t.status !== "abandoned")
+        .map((t) => ({ text: t.title, due: (t.deadline || "").slice(0, 10), high: (t.importance || 0) >= 4 }));
+    } catch { /* fashion tool not running: keep what we had */ }
+    renderToday();
+  }
   function renderToday() {
     const list = $("#todayList");
     if (!list) return;
-    let todos = [];
-    try { todos = (JSON.parse(localStorage.getItem("dash.trackers")) || {}).todos || []; } catch { /* none yet */ }
+    let local = [];
+    try {
+      local = ((JSON.parse(localStorage.getItem("dash.trackers")) || {}).todos || []).filter((t) => t && !t.done)
+        .map((t) => ({ text: t.text, due: t.due || "", high: (t.priority || 0) >= 3 }));
+    } catch { /* none */ }
     const today = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD
-    const open = todos.filter((t) => t && !t.done)
-      .sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999") || (b.priority || 0) - (a.priority || 0))
+    const open = [...todayTasks, ...local]
+      .sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999") || (b.high - a.high))
       .slice(0, 5);
     list.replaceChildren();
     if (!open.length) { list.append(el("li", { className: "empty", textContent: "Nothing due. Clear skies." })); return; }
@@ -338,7 +354,10 @@
     }
   }
   window.addEventListener("storage", (e) => { if (e.key === "dash.trackers") renderToday(); });
-  document.addEventListener("dash:viewer", (e) => { if (!e.detail.open) renderToday(); });
+  document.addEventListener("dash:viewer", (e) => { if (!e.detail.open) loadToday(); });
+  window.addEventListener("dash:tasks", loadToday); // sent by the assistant and the Trackers page after a change
+  window.addEventListener("focus", loadToday);
+  setInterval(loadToday, 2 * 60e3);
 
   // ---------- reorder / remove ----------
   function move(id, to) {
@@ -641,6 +660,7 @@
   setInterval(tick, 1000);
   render();
   renderToday();
+  loadToday();
   renderCharts();
   if (window.MailWidget && $("#inbox")) {
     window.MailWidget.mount($("#inbox"), {
