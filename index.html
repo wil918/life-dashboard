@@ -55,6 +55,7 @@
         <button class="ask-btn" id="askBtn" type="button" title="Ask the local assistant">Ask</button>
       </form>
       <ol class="grid" id="grid" aria-label="Sites"></ol>
+      <nav class="holo-rooms" aria-label="Rooms"><a class="holo-link" href="fashion/index.html#archive" data-station="fashion" data-hash="#archive">References →</a><a class="holo-link" href="stocks/index.html" data-station="stocks">Markets →</a></nav>
       <p class="edit-hint" id="editHint" hidden>Drag tiles to reorder · click to edit · <kbd>E</kbd> when done</p>
       </div>
       <!-- A full email replaces the clock and tiles while it is open (mail/reader.js) -->
@@ -74,6 +75,8 @@
       <h2>Today</h2>
       <ul class="todo-list" id="todayList"></ul>
       <a class="holo-link" href="trackers/index.html#todos" data-station="trackers" data-hash="#todos">Open to-dos →</a>
+      <!-- Charts pinned from the Markets page ("Pin to glass") -->
+      <div class="holo-charts" id="holoCharts" hidden></div>
     </section>
 
     <!-- Right pane: the email digest (mail/digest.js) and recent mail from people (mail/widget.js) -->

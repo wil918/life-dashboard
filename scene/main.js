@@ -44,7 +44,7 @@ const city = createCity();
 // only used if the baked files are missing.
 let room = { update() {} };
 scene.add(sky.mesh, clouds.group, city.group);
-createBakedRoom().then((r) => { room = r; scene.add(r.group); })
+createBakedRoom().then((r) => { room = r; scene.add(r.group); lastEnv = -1e9; })
   .catch((err) => { console.warn("Baked room unavailable, using the simple room:", err); room = createRoom(); scene.add(room.group); });
 
 // Environment (reflections) rendered from the sky and clouds only.
@@ -57,6 +57,8 @@ function updateEnvironment() {
   const rt = pmrem.fromScene(envScene, 0.02, 1, 20000);
   scene.environment = rt.texture;
   envRT?.dispose(); envRT = rt;
+  // the room's own reflections (floor, metal), from a cube map of the room
+  if (room?.updateReflections && quality !== "low") room.updateReflections(renderer, scene, pmrem, quality === "high" ? 512 : 256);
 }
 
 // ---------- post-processing ----------

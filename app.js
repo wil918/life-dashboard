@@ -248,6 +248,73 @@
     if (e.key === "Escape" && reader && !document.body.classList.contains("at-wall") && $("#viewer").hidden) { e.stopImmediatePropagation(); reader.close(); }
   }, true);
 
+  // ---------- charts pinned from the Markets page ----------
+  const chartCache = {};
+  function pinnedCharts() {
+    try { return (JSON.parse(localStorage.getItem("dash.stocks")) || {}).pinned || []; } catch { return []; }
+  }
+  function sparkSVG(points, up) {
+    if (points.length < 2) return "";
+    const W = 340, H = 86, xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), lo = Math.min(...ys), hi = Math.max(...ys);
+    const X = (t) => ((t - x0) / (x1 - x0 || 1)) * W, Y = (v) => H - 4 - ((v - lo) / (hi - lo || 1)) * (H - 8);
+    const d = points.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
+    return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+      <path class="area" d="${d}L${W},${H}L0,${H}Z"/><path class="line ${up ? "up" : "down"}" d="${d}"/></svg>`;
+  }
+  function fmtPrice(v, cur) {
+    if (v == null) return "—";
+    if (cur === "GBp" || cur === "GBX") { v /= 100; cur = "GBP"; }
+    try { return new Intl.NumberFormat(undefined, { style: "currency", currency: cur || "USD", maximumFractionDigits: 2 }).format(v); }
+    catch { return v.toFixed(2); }
+  }
+  const RANGE_SHORT = { "1d": "1D", "5d": "5D", "1mo": "1M", "6mo": "6M", ytd: "YTD", "1y": "1Y", "5y": "5Y" };
+  async function renderCharts(force) {
+    const box = $("#holoCharts");
+    if (!box) return;
+    const pins = pinnedCharts();
+    box.hidden = !pins.length;
+    if (!pins.length) { box.innerHTML = ""; return; }
+    box.innerHTML = pins.map((p) => `<button class="holo-chart" type="button" data-sym="${escapeAttr(p.symbol)}" title="Open ${escapeAttr(p.name)} on the Markets wall">
+      <span class="hc-head"><b>${escapeAttr(p.symbol)}</b><span class="hc-price">…</span><span class="hc-move"></span></span>
+      <span class="hc-plot"></span><span class="hc-foot">${escapeAttr(p.name)} · ${RANGE_SHORT[p.range] || "1Y"}</span></button>`).join("");
+    await Promise.all(pins.map(async (p) => {
+      const key = p.symbol + "|" + (p.range || "1y");
+      try {
+        if (force || !chartCache[key] || Date.now() - chartCache[key].at > 10 * 60e3) {
+          const r = await fetch(`/api/stocks/chart?symbol=${encodeURIComponent(p.symbol)}&range=${encodeURIComponent(p.range || "1y")}`);
+          if (!r.ok) throw new Error(r.status);
+          chartCache[key] = { at: Date.now(), data: await r.json() };
+        }
+        const { meta, points } = chartCache[key].data;
+        const first = p.range === "1d" ? meta.prevClose : points[0]?.[1];
+        const pct = first ? ((meta.price - first) / first) * 100 : null;
+        const el = box.querySelector(`[data-sym="${CSS.escape(p.symbol)}"]`);
+        if (!el) return;
+        el.querySelector(".hc-price").textContent = fmtPrice(meta.price, meta.currency);
+        const mv = el.querySelector(".hc-move");
+        mv.textContent = pct == null ? "" : `${pct >= 0 ? "+" : "−"}${Math.abs(pct).toFixed(2)}%`;
+        mv.className = "hc-move " + (pct >= 0 ? "up" : "down");
+        el.querySelector(".hc-plot").innerHTML = sparkSVG(points, pct == null || pct >= 0);
+      } catch {
+        const el = box.querySelector(`[data-sym="${CSS.escape(p.symbol)}"]`);
+        if (el) el.querySelector(".hc-price").textContent = "no data";
+      }
+    }));
+  }
+  function escapeAttr(v) { return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest(".holo-chart");
+    if (!b) return;
+    try { // show this ticker on the Markets wall, then fly there
+      const db = JSON.parse(localStorage.getItem("dash.stocks")) || {};
+      db.selected = b.dataset.sym; localStorage.setItem("dash.stocks", JSON.stringify(db));
+    } catch { /* ignore */ }
+    if (!goToStation("stocks")) location.href = "stocks/index.html";
+  });
+  addEventListener("storage", (e) => { if (e.key === "dash.stocks") renderCharts(); });
+  setInterval(() => renderCharts(), 10 * 60e3);
+
   // ---------- "Today" panel: open to-dos from the trackers page ----------
   function renderToday() {
     const list = $("#todayList");
@@ -387,6 +454,8 @@
     const path = new URL(url, location.href).pathname;
     if (/\/trackers\//.test(path)) return "trackers";
     if (/\/mail\/?/.test(path)) return "mail";
+    if (/\/fashion\//.test(path)) return "fashion";
+    if (/\/stocks\//.test(path)) return "stocks";
     return null;
   }
   function goToStation(station, hash = "") {
@@ -572,6 +641,7 @@
   setInterval(tick, 1000);
   render();
   renderToday();
+  renderCharts();
   if (window.MailWidget && $("#inbox")) {
     window.MailWidget.mount($("#inbox"), {
       limit: 7,

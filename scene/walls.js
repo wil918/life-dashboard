@@ -4,7 +4,9 @@ import * as THREE from "three";
 import { CSS3DObject } from "three/addons/renderers/CSS3DRenderer.js";
 
 // Each page is drawn straight onto a surface of the room: trackers on the steel
-// pinboard (left wall), mail on a module of the hi-fi wall unit (right wall).
+// pinboard (left wall), mail on a module of the hi-fi wall unit (right wall),
+// fashion references on the gallery board and markets on the dark instrument
+// module (both on the back wall).
 // `wall` is passed to the page (?wall=...) so it drops its own background and
 // lets the lit surface show through.
 export const STATIONS = {
@@ -17,6 +19,16 @@ export const STATIONS = {
     url: "mail/?wall=braun", label: "Mail",
     screen: new THREE.Vector3(6.823, 1.55, 4.6), rotY: -Math.PI / 2, pxW: 1120, pxH: 710, metresW: 1.64,
     eye: new THREE.Vector3(5.07, 1.65, 4.6), yaw: -Math.PI / 2,
+  },
+  fashion: {
+    url: "fashion/index.html?wall=gallery", label: "References",
+    screen: new THREE.Vector3(0, 1.65, 9.143), rotY: Math.PI, pxW: 1600, pxH: 900, metresW: 3.2,
+    eye: new THREE.Vector3(0, 1.65, 6.5), yaw: Math.PI,
+  },
+  stocks: {
+    url: "stocks/index.html?wall=braun", label: "Markets",
+    screen: new THREE.Vector3(-4.4, 1.55, 9.123), rotY: Math.PI, pxW: 1120, pxH: 710, metresW: 1.64,
+    eye: new THREE.Vector3(-4.4, 1.6, 7.37), yaw: Math.PI,
   },
 };
 

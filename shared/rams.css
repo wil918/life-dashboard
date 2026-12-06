@@ -212,3 +212,30 @@ html[data-wall="braun"] .mail-widget .mw-counts { color: #3f3e3a !important; opa
 html[data-wall="braun"] .mail-widget .mw-acct { background: #c9461a; color: #fff !important; border-color: #c9461a; }
 /* keep the printed module readable whatever the light: a faint coat of the face colour */
 html[data-wall="braun"] body.mail-page { background: rgba(236,234,229,.62) !important; min-height: 100vh; }
+
+/* ---- gallery (fashion archive): matted prints on a brushed-aluminium board on the back wall */
+html[data-wall="gallery"] body.fashion-page { color: #2b2b29; }
+html[data-wall="gallery"] .top { background: transparent !important; border: 0; padding: 22px 40px 6px; }
+html[data-wall="gallery"] .top::after { display: none; }
+html[data-wall="gallery"] .tabs { background: rgba(0,0,0,.07); }
+html[data-wall="gallery"] main { padding: 14px 40px 40px; }
+html[data-wall="gallery"] .index ul, html[data-wall="gallery"] .deliverables { border-top-color: rgba(0,0,0,.18); }
+html[data-wall="gallery"] .index li, html[data-wall="gallery"] .deliverables li { border-bottom-color: rgba(0,0,0,.12); }
+html[data-wall="gallery"] .index li:hover, html[data-wall="gallery"] .prow:hover { background: rgba(255,255,255,.25); }
+html[data-wall="gallery"] .index { top: 20px; }
+/* each plate a print in a white mat, lifted off the felt by a soft shadow */
+html[data-wall="gallery"] .refgrid { gap: 28px 22px; }
+html[data-wall="gallery"] .ref .plate, html[data-wall="gallery"] .strip .plate {
+  background: #fbfaf7; padding: 9px; border-radius: 0;
+  box-shadow: 0 1px 1px rgba(0,0,0,.12), 0 6px 14px -4px rgba(0,0,0,.28);
+}
+html[data-wall="gallery"] .strip .plate { padding: 5px; }
+html[data-wall="gallery"] .ref .plate.text { border: 0; padding: 16px; }
+html[data-wall="gallery"] .ref .cap { margin-top: 9px; }
+html[data-wall="gallery"] .ref .cap .x, html[data-wall="gallery"] .count,
+html[data-wall="gallery"] .prow .meta, html[data-wall="gallery"] h2 { color: #4f4d48; }
+html[data-wall="gallery"] .projects, html[data-wall="gallery"] .pv-head { border-color: #2b2b29; }
+html[data-wall="gallery"] .prow { border-bottom-color: rgba(0,0,0,.12); }
+html[data-wall="gallery"] .seg { background: rgba(0,0,0,.07); }
+html[data-wall="gallery"] .index li .n, html[data-wall="gallery"] .tabs a:not(.active),
+html[data-wall="gallery"] .seg button:not(.active), html[data-wall="gallery"] .sub { color: #4f4d48; }

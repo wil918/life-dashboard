@@ -21,6 +21,7 @@
   db.range = RANGE_LABEL[db.range] ? db.range : "1y";
   db.selected = db.list.some((x) => x.symbol === db.selected) ? db.selected : db.list[0]?.symbol;
   db.newsScope = db.newsScope === "all" ? "all" : "one";
+  db.pinned = Array.isArray(db.pinned) ? db.pinned : []; // charts shown as holograms on the homepage glass
   const save = () => localStorage.setItem(KEY, JSON.stringify(db));
 
   const rows = {};      // symbol -> {meta, points} from the 1M daily call (watchlist + day change)
@@ -187,6 +188,28 @@
     renderQuote(); drawChart();
   }
 
+  // ---------- pin a chart to the homepage glass ----------
+  const PIN_MAX = 3;
+  function isPinned(sym) { return db.pinned.some((p) => p.symbol === sym); }
+  function togglePin(sym) {
+    if (isPinned(sym)) db.pinned = db.pinned.filter((p) => p.symbol !== sym);
+    else {
+      const name = current?.meta?.name || db.list.find((x) => x.symbol === sym)?.name || sym;
+      db.pinned.push({ symbol: sym, name, range: db.range });
+      if (db.pinned.length > PIN_MAX) db.pinned.shift(); // keep the newest few
+    }
+    save(); renderQuote();
+  }
+  // The homepage can pick the ticker to show (clicking a pinned chart on the glass).
+  addEventListener("storage", (e) => {
+    if (e.key !== KEY || !e.newValue) return;
+    let n; try { n = JSON.parse(e.newValue); } catch { return; }
+    if (Array.isArray(n.pinned)) db.pinned = n.pinned;
+    if (n.selected && n.selected !== db.selected && db.list.some((x) => x.symbol === n.selected)) select(n.selected);
+    else renderQuote();
+  });
+  document.addEventListener("click", (e) => { if (e.target.closest("#pinBtn") && current?.meta?.symbol) togglePin(current.meta.symbol); });
+
   function renderQuote() {
     const q = $("#quote"), st = $("#stats");
     if (!current) { q.innerHTML = ""; st.innerHTML = ""; return; }
@@ -199,6 +222,7 @@
     q.innerHTML = `
       <div class="id"><h2>${esc(m.name || m.symbol)}</h2>
         <div class="meta">${[m.symbol, m.exchange, cur === "GBp" ? "GBP" : cur, m.type === "ETF" ? "ETF" : ""].filter(Boolean).map(esc).join(" · ")}</div></div>
+      <button class="pin" id="pinBtn" type="button" aria-pressed="${isPinned(m.symbol)}" title="Show this chart as a hologram on the homepage window">${isPinned(m.symbol) ? "Pinned to glass" : "Pin to glass"}</button>
       <div class="price">${m.price != null ? money(m.price, cur) : "—"}</div>
       <div class="moves">
         <span><b>Today</b><span class="${today.cls}">${today.text}</span></span>
