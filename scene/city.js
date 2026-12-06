@@ -32,7 +32,7 @@ function facadeTextures() {
   return { tb, tg };
 }
 
-function glowSprite(color) {
+export function glowSprite(color) {
   const c = document.createElement("canvas"); c.width = c.height = 64;
   const x = c.getContext("2d");
   const grd = x.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -167,5 +167,5 @@ export function createCity() {
       c.blink.material.opacity = fade * (Math.sin(c.life * 6) > 0.6 ? 1 : 0);
     }
   }
-  return { group, update };
+  return { group, update, kit: { facadeMat, trimMat } };
 }

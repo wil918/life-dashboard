@@ -13,6 +13,7 @@ import { createClouds } from "./clouds.js";
 import { createCity } from "./city.js";
 import { createRoom, WINDOW } from "./room.js";
 import { createBakedRoom } from "./bakedRoom.js";
+import { createFlight } from "./flight.js";
 import { STATIONS, SHEETS, sheetPose, sheetView, SWITCH, createWallScreens, createWallClock } from "./walls.js";
 
 const params = new URLSearchParams(location.search);
@@ -56,6 +57,88 @@ document.addEventListener("dash:sleep", (e) => {
   if (sleepMode.on && cam.at) goHome();
   setTimeout(() => { lastEnv = -1e9; }, 900); // refresh reflections once the lamps have faded
 });
+
+// ---------- idle fly-through ----------
+// After 30 s with no input the clock and date glide to the top right, the holograms fade,
+// and the camera leaves through the window to glide over the clouds (scene/flight.js).
+// A click on the scene or any key fades back to the room; the top-right buttons still work.
+const flight = createFlight({ scene, camera, city, clouds, sky });
+const qs = new URLSearchParams(location.search);
+const idle = {
+  enabled: localStorage.getItem("dash.flight") !== "off",
+  delay: (Number(qs.get("idle")) || 30) * 1000,
+  last: performance.now(), lastCheck: 0, leaving: false,
+};
+document.getElementById("flightLabel").textContent = idle.enabled ? "on" : "off";
+const hud = document.getElementById("flightHud"), fade = document.getElementById("flightFade");
+function copyHud() {
+  document.getElementById("fhTime").textContent = (document.getElementById("clock")?.textContent || "").replace(/\s*([AP]M)$/i, " $1");
+  document.getElementById("fhGreet").textContent = document.getElementById("greeting")?.textContent || "";
+  document.getElementById("fhDate").textContent = document.getElementById("date")?.textContent || "";
+}
+let hudTimer = null;
+function startFlight() {
+  copyHud();
+  // FLIP: start the corner clock exactly over the clock on the glass, then let it glide
+  const textRect = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
+  const clockEl = document.getElementById("clock");
+  const from = clockEl ? textRect(clockEl) : null;
+  hud.hidden = false;
+  hud.classList.remove("settled");
+  hud.style.transform = "";
+  const to = textRect(document.getElementById("fhTime")), box = hud.getBoundingClientRect();
+  if (from && from.height > 0 && to.height > 0) {
+    const k = from.height / to.height;
+    hud.style.transformOrigin = `${to.left - box.left}px ${to.top - box.top}px`;
+    hud.style.transform = `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${k})`;
+  }
+  requestAnimationFrame(() => requestAnimationFrame(() => { hud.classList.add("settled"); hud.style.transform = ""; }));
+  document.body.classList.add("flying");
+  hudTimer = setInterval(copyHud, 1000);
+  flight.start();
+}
+function endFlight() {
+  if (!flight.active || idle.leaving) return;
+  idle.leaving = true;
+  fade.classList.add("on");
+  setTimeout(() => {
+    flight.stop();
+    clearInterval(hudTimer);
+    hud.hidden = true; hud.classList.remove("settled");
+    document.body.classList.remove("flying");
+    look.yaw = look.yawT = 0; look.pitch = look.pitchT = 0.02;
+    camera.position.copy(EYE); camera.rotation.set(0.02, 0, 0, "YXZ");
+    lastEnv = -1e9;
+    fade.classList.remove("on");
+    idle.leaving = false;
+    idle.last = performance.now();
+  }, 380);
+}
+function poke(e) {
+  idle.last = performance.now();
+  if (!flight.active) return;
+  if (e.type === "pointermove") return;
+  // the buttons in the top right (theme, sleep, menu) keep working during the flight
+  if (e.target?.closest?.(".topbar, .menu, dialog, .toast")) return;
+  if (e.type === "keydown" && (e.metaKey || e.ctrlKey || e.altKey)) return;
+  e.preventDefault?.(); e.stopImmediatePropagation?.();
+  endFlight();
+}
+for (const ev of ["pointerdown", "keydown", "wheel", "touchstart"]) addEventListener(ev, poke, { capture: true, passive: false });
+addEventListener("pointermove", poke, { capture: true, passive: true });
+function checkIdle() {
+  const now = performance.now();
+  if (now - idle.lastCheck < 1000) return;
+  idle.lastCheck = now;
+  if (flight.active || !idle.enabled || now - idle.last < idle.delay) return;
+  const busy = !viewer.hidden || cam.at || cam.fly || sleepMode.on || timelapse || document.hidden
+    || document.querySelector("dialog[open]") || !document.getElementById("menu").hidden
+    || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)
+    || [ "holoEmail", "holoAsk" ].some((id) => { const el = document.getElementById(id); return el && !el.hidden; })
+    || (document.getElementById("editHint") && !document.getElementById("editHint").hidden);
+  if (busy) { idle.last = now; return; }
+  startFlight();
+}
 
 // ---------- the light switch by the door ----------
 // The plate is baked; the rocker is live so it can flip. A larger invisible box takes clicks.
@@ -148,7 +231,7 @@ function updateEnvironment() {
   scene.environment = rt.texture;
   envRT?.dispose(); envRT = rt;
   // the room's own reflections (floor, metal), from a cube map of the room
-  if (room?.updateReflections && quality !== "low") room.updateReflections(renderer, scene, pmrem, quality === "high" ? 512 : 256);
+  if (room?.updateReflections && quality !== "low" && !flight.active) room.updateReflections(renderer, scene, pmrem, quality === "high" ? 512 : 256);
 }
 
 // ---------- post-processing ----------
@@ -346,6 +429,12 @@ document.getElementById("menu").addEventListener("click", (e) => {
   const a = e.target.closest("button")?.dataset.action;
   if (a === "timelapse") toggleTimelapse();
   else if (a === "recenter") { look.yawT = 0; look.pitchT = 0.02; look.fovT = 52; }
+  else if (a === "flight") {
+    idle.enabled = !idle.enabled;
+    localStorage.setItem("dash.flight", idle.enabled ? "on" : "off");
+    document.getElementById("flightLabel").textContent = idle.enabled ? "on" : "off";
+    toast(idle.enabled ? "Fly-through after 30 s idle: on" : "Fly-through: off");
+  }
   else if (a === "quality") {
     quality = QUALITY[(QUALITY.indexOf(quality) + 1) % QUALITY.length];
     localStorage.setItem("dash.quality", quality); applyQuality(); toast(`Graphics quality: ${quality}`);
@@ -468,7 +557,9 @@ function frame() {
   look.yaw += (look.yawT - look.yaw) * s;
   look.pitch += (look.pitchT - look.pitch) * s;
   look.fov += ((look.fovT - 52 + (look.base || 52)) - look.fov) * s;
-  if (cam.fly) {
+  if (flight.active) {
+    // the fly-through drives the camera (below)
+  } else if (cam.fly) {
     const f = cam.fly;
     f.t = Math.min(1, f.t + dt / f.dur);
     const e = ease(f.t);
@@ -495,6 +586,10 @@ function frame() {
     camera.rotation.set(pitch, yaw, 0, "YXZ");
     if (Math.abs(camera.fov - look.fov) > 0.01) { camera.fov = look.fov; camera.updateProjectionMatrix(); }
   }
+  if (flight.active) flight.update(dt);
+  // a little more haze while flying, so towers built at the edge of the city fade in
+  scene.fog.density += ((flight.outside ? 0.00034 : 0.00024) - scene.fog.density) * Math.min(1, dt * 0.5);
+  checkIdle();
   wallClock.update();
 
   composer.render(dt);
@@ -506,5 +601,5 @@ function frame() {
 
 applyQuality();
 updateEnvironment();
-window.__dashScene = { renderer, scene, camera, look, sceneTime, goTo, goHome, cam, setOffset: (ms) => { simOffset = ms; } };
+window.__dashScene = { renderer, scene, camera, look, sceneTime, goTo, goHome, cam, flight, setOffset: (ms) => { simOffset = ms; } };
 requestAnimationFrame(frame);

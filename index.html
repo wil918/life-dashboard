@@ -36,6 +36,7 @@
         <button data-action="timelapse">Preview a day in 60 seconds (T)</button>
         <button data-action="recenter">Look straight ahead (C)</button>
         <button data-action="quality">Graphics quality: <span id="qualityLabel">auto</span></button>
+        <button data-action="flight">Fly over the city when idle: <span id="flightLabel">on</span></button>
         <hr>
         <button data-action="export">Export sites (JSON)</button>
         <button data-action="import">Import sites…</button>
@@ -96,6 +97,14 @@
   </main>
 
   <p class="look-hint" id="lookHint">Drag to look around</p>
+  <!-- Idle fly-through (scene/flight.js): the clock moves here while the camera is outside -->
+  <div class="flight-hud" id="flightHud" hidden aria-hidden="true">
+    <div class="fh-time" id="fhTime"></div>
+    <div class="fh-greet" id="fhGreet"></div>
+    <div class="fh-date" id="fhDate"></div>
+    <div class="fh-hint">Click or press any key to come back</div>
+  </div>
+  <div class="flight-fade" id="flightFade"></div>
   <label class="board-pick" id="boardPick" hidden><span>Project</span><select aria-label="Moodboard project"></select></label>
   <button class="wall-back" id="wallBack" type="button" hidden title="Back to the window (Esc)"><span class="dot"></span>Window</button>
 

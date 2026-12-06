@@ -35,6 +35,9 @@ An email opened from the Digest or Inbox panel on the glass replaces the clock i
 
 Scene code lives in `scene/`: `sun.js` (sun/moon maths and sky colours), `sky.js`, `clouds.js`, `city.js`, `bakedRoom.js` (loads the baked room), `walls.js` (wall pages and clock), `room.js` (simple fallback room), `main.js`.
 
+### Idle fly-through
+After 30 seconds with no input (and nothing open: no site, email, dialog, wall page or Sleep mode) the clock and date glide to the top right, the holograms fade, and the camera flies out through the window to glide over the clouds between towers. The towers are generated from the cell they stand in, so the city never repeats (`scene/flight.js`). Click the scene or press any key to come back; the buttons in the top right keep working. Turn it off in the ⋯ menu ("Fly over the city when idle"); `?idle=5` sets the delay in seconds for testing.
+
 ## Layout
 - `index.html`, `app.css`, `app.js`: homepage UI (clock, site tiles, embedded viewer)
 - `scene/`, `vendor/three/`: the 3D window scene
