@@ -168,7 +168,13 @@ def parse_rss(raw, symbol):
     return out
 
 
-def _news_for(symbol):
+def _search_name(name):
+    """'Vanguard S&P 500 UCITS ETF' -> 'Vanguard S&P 500', 'IonQ, Inc.' -> 'IonQ'."""
+    n = re.sub(r"\b(UCITS|ETF|USD|GBP|Acc|Dist|Inc|Corp|Corporation|Plc|Ltd|Limited|Holdings|Group|Class [A-C])\b\.?", " ", name or "", flags=re.I)
+    return re.sub(r"[\s,()]+", " ", n).strip()[:60]
+
+
+def _news_for(symbol, name=""):
     def fetch():
         items, errors = [], []
         try:
@@ -176,6 +182,13 @@ def _news_for(symbol):
             items = parse_search_news(_get(SEARCH.format(qs=qs)))
         except Exception as e:
             errors.append(e)
+        q = _search_name(name)
+        if not items and q:  # London ETFs often have no ticker news: search by the fund/company name
+            try:
+                qs = urllib.parse.urlencode({"q": q, "quotesCount": 0, "newsCount": 10, "enableFuzzyQuery": "false"})
+                items = parse_search_news(_get(SEARCH.format(qs=qs)))
+            except Exception:
+                pass
         if not items:  # second source: the per-ticker headline feed
             try:
                 qs = urllib.parse.urlencode({"s": symbol, "region": "US", "lang": "en-US"})
@@ -187,18 +200,21 @@ def _news_for(symbol):
         for i in items:  # remember which watchlist ticker brought it in
             i["for"] = symbol
         return items
-    return _cached(("news", symbol), 600, fetch)
+    return _cached(("news", symbol, name), 600, fetch)
 
 
-def news(symbols):
-    syms = [s.strip().upper() for s in (symbols or "").split(",") if s.strip()]
-    syms = [s for s in syms if SYMBOL_RE.match(s)][:25]
+def news(symbols, names=None):
+    """names: optional display names, in the same order as symbols (used when a ticker has no news)."""
+    raw = [s.strip().upper() for s in (symbols or "").split(",") if s.strip()]
+    names = list(names or [])
+    named = {s: (names[i] if i < len(names) else "") for i, s in enumerate(raw)}
+    syms = [s for s in raw if SYMBOL_RE.match(s)][:25]
     if not syms:
         return 400, {"error": "no tickers given"}
     seen, items, failed = set(), [], []
     for s in syms:
         try:
-            got = _news_for(s)
+            got = _news_for(s, named.get(s, ""))
         except Exception as e:
             failed.append(_why(e))
             continue
@@ -248,7 +264,7 @@ def handle(path, query):
     if name == "chart":
         return chart(one("symbol"), one("range", "1y"))
     if name == "news":
-        return news(one("symbols"))
+        return news(one("symbols"), query.get("name"))
     if name == "search":
         return search(one("q"))
     return 404, {"error": "not found"}

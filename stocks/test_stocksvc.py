@@ -137,6 +137,22 @@ class NewsTests(unittest.TestCase):
     def test_plain_user_agent(self):
         self.assertEqual(stocksvc.UA, "Mozilla/5.0")
 
+    def test_falls_back_to_fund_name(self):
+        def f(url, timeout=8):
+            if "q=Vanguard+S%26P+500&" in url:
+                return json.dumps({"news": [{"title": "S&P 500 ends week higher", "link": "https://x/sp", "providerPublishTime": 5}]}).encode()
+            if "feeds.finance" in url:
+                return b"<rss><channel></channel></rss>"
+            return json.dumps({"news": []}).encode()
+        stocksvc._get = f
+        status, data = stocksvc.handle("/api/stocks/news", {"symbols": ["VUSA.L"], "name": ["Vanguard S&P 500 UCITS ETF"]})
+        self.assertEqual(data["items"][0]["title"], "S&P 500 ends week higher")
+        self.assertEqual(data["items"][0]["for"], "VUSA.L")
+
+    def test_search_name(self):
+        self.assertEqual(stocksvc._search_name("IonQ, Inc."), "IonQ")
+        self.assertEqual(stocksvc._search_name("NVIDIA Corporation"), "NVIDIA")
+
     def test_no_symbols(self):
         self.assertEqual(stocksvc.news("")[0], 400)
 

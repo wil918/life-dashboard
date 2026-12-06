@@ -294,7 +294,12 @@
     svg.addEventListener("pointermove", (e) => move(e.clientX));
     svg.addEventListener("pointerleave", () => { hov.setAttribute("visibility", "hidden"); tip.hidden = true; });
   }
-  addEventListener("resize", () => { clearTimeout(drawChart.t); drawChart.t = setTimeout(drawChart, 120); });
+  let lastW = 0;
+  new ResizeObserver(([e]) => {
+    const w = Math.round(e.contentRect.width);
+    if (w === lastW) return;
+    lastW = w; clearTimeout(drawChart.t); drawChart.t = setTimeout(drawChart, 80);
+  }).observe($("#chart"));
 
   $("#ranges").addEventListener("click", (e) => {
     const a = e.target.closest("a[data-range]");
@@ -309,12 +314,14 @@
     const req = ++newsReq;
     $("#scopeOne").textContent = db.selected || "—";
     document.querySelectorAll("#newsScope button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.scope === db.newsScope));
-    const syms = db.newsScope === "all" ? db.list.map((x) => x.symbol) : [db.selected].filter(Boolean);
+    const picked = db.newsScope === "all" ? db.list : db.list.filter((x) => x.symbol === db.selected);
+    const syms = picked.map((x) => x.symbol);
+    const names = picked.map((x) => "&name=" + encodeURIComponent(rows[x.symbol]?.meta?.name || x.name || "")).join("");
     const ol = $("#newsList");
     if (!syms.length) { ol.innerHTML = `<li class="empty">No tickers yet.</li>`; return; }
     ol.innerHTML = `<li class="empty">Loading headlines…</li>`;
     try {
-      const { items } = await api("news?symbols=" + encodeURIComponent(syms.join(",")));
+      const { items } = await api("news?symbols=" + encodeURIComponent(syms.join(",")) + names);
       if (req !== newsReq) return;
       ol.innerHTML = items.length ? items.slice(0, 30).map((n) => `<li class="nrow"><a href="${esc(n.link)}" target="_blank" rel="noopener noreferrer">
           <div class="t">${esc(n.title)}</div>
