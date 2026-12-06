@@ -110,3 +110,14 @@ select option { background: var(--bg); color: var(--fg); }
 .notice.bad { border-color: var(--danger); }
 .cat-checks { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .cat-checks label { flex-direction: row; align-items: center; gap: 6px; color: var(--fg); }
+.habit-card { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.habit-card .head { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
+.habit-card .streak { font-size: 30px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1; }
+.habit-card .streak small { font-size: 13px; font-weight: 500; color: var(--muted); margin-left: 4px; }
+.habit-days { display: grid; grid-template-columns: repeat(14, 1fr); gap: 4px; }
+.habit-days button { padding: 0; aspect-ratio: 1; border-radius: 4px; background: var(--field); border: 1px solid var(--line); color: var(--muted); font-size: 10px; font-weight: 500; }
+.habit-days button.on { background: var(--accent); border-color: transparent; color: var(--bg); }
+.habit-days button.today { outline: 2px solid var(--accent); outline-offset: 1px; }
+.habit-days button.wk { margin-left: 3px; }
+.habit-card .actions { display: flex; gap: 8px; align-items: center; }
+.habit-card .actions .done-btn { flex: 1; }

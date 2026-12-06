@@ -15,6 +15,7 @@
   <nav class="tabs" role="tablist">
     <a href="#subs" data-tab="subs">Subscriptions</a>
     <a href="#todos" data-tab="todos">To-do</a>
+    <a href="#habits" data-tab="habits">Habits</a>
     <a href="#series" data-tab="series">Series</a>
   </nav>
   <div class="data-menu">
@@ -78,6 +79,24 @@
   </section>
 
   <!-- SERIES -->
+  <!-- HABITS -->
+  <section id="tab-habits" class="tab">
+    <form id="habitForm" class="card form-grid">
+      <input name="name" placeholder="New habit (e.g. Stretch)" required class="grow">
+      <select name="target" title="How often">
+        <option value="7">Every day</option>
+        <option value="6">6 times a week</option>
+        <option value="5">5 times a week</option>
+        <option value="4">4 times a week</option>
+        <option value="3">3 times a week</option>
+        <option value="2">2 times a week</option>
+        <option value="1">Once a week</option>
+      </select>
+      <button type="submit">Add</button>
+    </form>
+    <div class="list grid" id="habitList"></div>
+  </section>
+
   <section id="tab-series" class="tab">
     <form id="seriesForm" class="card form-grid">
       <input name="title" placeholder="Title" required class="grow">

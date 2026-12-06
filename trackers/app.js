@@ -15,12 +15,16 @@ function defaults() {
     lists: [{ id: listId, name: "Personal" }],
     todos: [],
     series: [],
+    habits: [{ id: uid(), name: "Sleep", target: 7 }, { id: uid(), name: "Gym", target: 3 }, { id: uid(), name: "Reading", target: 7 }],
+    habitLog: {},
   };
 }
 let db;
 try { db = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || "null") || {}); }
 catch { db = defaults(); }
 const save = () => localStorage.setItem(KEY, JSON.stringify(db));
+// Keep the starter habits' ids stable: store them the first time they appear.
+try { if (!(JSON.parse(localStorage.getItem(KEY) || "null") || {}).habits) save(); } catch { /* unreadable: leave it */ }
 
 // ---------- tabs ----------
 function showTab() {
@@ -266,6 +270,76 @@ $("#todoItems").onclick = (e) => {
 // Pick up changes made in the fashion tool when coming back to this page.
 addEventListener("focus", () => { if (todo.loaded) loadTodos(); });
 
+// ---------- habits ----------
+// A habit is either daily (target 7) or "N times a week" (target 1-6, weeks start Monday).
+// Daily streak = days in a row; weekly streak = weeks in a row that hit the target.
+// Today/this week not done yet doesn't break a streak until it's over.
+// Stored in dash.trackers: habits [{id, name, target}], habitLog {id: ["YYYY-MM-DD", ...]}.
+const isoAdd = (iso, n) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d + n).toLocaleDateString("en-CA"); };
+const weekStart = (iso) => { const day = (new Date(iso + "T00:00").getDay() + 6) % 7; return isoAdd(iso, -day); }; // Monday
+function habitStats(h) {
+  const done = new Set(db.habitLog[h.id] || []);
+  const today = todayISO();
+  if (h.target >= 7) {
+    const run = (from, step) => { let n = 0; for (let d = from; done.has(d); d = isoAdd(d, step)) n++; return n; };
+    const current = done.has(today) ? run(today, -1) : run(isoAdd(today, -1), -1);
+    let best = 0;
+    for (const d of done) if (!done.has(isoAdd(d, -1))) best = Math.max(best, run(d, 1));
+    return { current, best, unit: "day", doneToday: done.has(today) };
+  }
+  const weekCount = (ws) => { let n = 0; for (let i = 0; i < 7; i++) if (done.has(isoAdd(ws, i))) n++; return n; };
+  const thisWeek = weekStart(today), thisCount = weekCount(thisWeek);
+  let current = thisCount >= h.target ? 1 : 0;
+  for (let ws = isoAdd(thisWeek, -7); weekCount(ws) >= h.target; ws = isoAdd(ws, -7)) current++;
+  const weeks = [...new Set([...done].map(weekStart))].sort();
+  let best = 0, run = 0, prev = null;
+  for (const ws of weeks) {
+    if (weekCount(ws) < h.target) { run = 0; prev = ws; continue; }
+    run = prev && isoAdd(prev, 7) === ws && run ? run + 1 : 1; best = Math.max(best, run); prev = ws;
+  }
+  return { current, best, unit: "week", doneToday: done.has(today), thisCount };
+}
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+function renderHabits() {
+  const today = todayISO();
+  const days = Array.from({ length: 14 }, (_, i) => isoAdd(today, i - 13));
+  $("#habitList").innerHTML = db.habits.length ? db.habits.map((h) => {
+    const st = habitStats(h), log = new Set(db.habitLog[h.id] || []);
+    const goal = h.target >= 7 ? "Every day" : `${plural(h.target, "time")} a week · ${st.thisCount} so far`;
+    return `<div class="card habit-card" data-id="${h.id}">
+      <div class="head"><div><div class="title" style="font-weight:600">${esc(h.name)}</div><div class="sub">${goal}</div></div>
+        <div style="text-align:right"><div class="streak">${st.current}<small>${st.unit}${st.current === 1 ? "" : "s"}</small></div><div class="sub">best ${plural(st.best, st.unit)}</div></div></div>
+      <div class="habit-days">${days.map((d) => {
+        const wd = new Date(d + "T00:00").toLocaleDateString(undefined, { weekday: "narrow" });
+        return `<button type="button" data-act="day" data-day="${d}" class="${log.has(d) ? "on" : ""} ${d === today ? "today" : ""}" title="${fmtDate(d)}">${wd}</button>`;
+      }).join("")}</div>
+      <div class="actions"><button class="done-btn ${st.doneToday ? "ghost" : ""}" data-act="today">${st.doneToday ? "Done today ✓" : "Mark today done"}</button>
+        <button class="icon" data-act="edit" title="Edit">✎</button></div></div>`;
+  }).join("") : '<div class="empty">No habits yet. Add one above.</div>';
+}
+function toggleHabitDay(id, day) {
+  const set = new Set(db.habitLog[id] || []);
+  set.has(day) ? set.delete(day) : set.add(day);
+  db.habitLog[id] = [...set].sort(); save(); renderHabits();
+}
+$("#habitForm").onsubmit = (e) => {
+  e.preventDefault();
+  const v = Object.fromEntries(new FormData(e.target));
+  db.habits.push({ id: uid(), name: v.name.trim(), target: +v.target }); save(); e.target.reset(); renderHabits();
+};
+$("#habitList").onclick = (e) => {
+  const btn = e.target.closest("[data-act]"); if (!btn) return;
+  const h = db.habits.find((x) => x.id === btn.closest("[data-id]").dataset.id);
+  if (btn.dataset.act === "day") toggleHabitDay(h.id, btn.dataset.day);
+  if (btn.dataset.act === "today") toggleHabitDay(h.id, todayISO());
+  if (btn.dataset.act === "edit") openEdit("Edit habit", [
+    { name: "name", label: "Name", value: h.name },
+    { name: "target", label: "How often", type: "select", value: String(h.target),
+      options: [["7", "Every day"], ...[6, 5, 4, 3, 2, 1].map((n) => [String(n), n === 1 ? "Once a week" : `${n} times a week`])] },
+  ], (v) => { Object.assign(h, { name: v.name.trim() || h.name, target: +v.target }); save(); renderHabits(); },
+  () => { db.habits = db.habits.filter((x) => x !== h); delete db.habitLog[h.id]; save(); renderHabits(); });
+};
+
 // ---------- series ----------
 const KIND = { manga: ["Manga", "Ch."], anime: ["Anime", "Ep."], tv: ["TV", "Ep."], webtoon: ["Webtoon", "Ch."], book: ["Books", "Vol."] };
 const STATUS = { active: "In progress", plan: "Plan to start", hold: "On hold", done: "Completed", dropped: "Dropped" };
@@ -455,7 +529,7 @@ $("#importInput").onchange = async (e) => {
   e.target.value = "";
 };
 
-function renderAll() { renderSubs(); renderTodos(); renderSeries(); }
+function renderAll() { renderSubs(); renderTodos(); renderHabits(); renderSeries(); }
 loadTodos();
 // Keep tabs in sync if the same page is open twice (e.g. homepage viewer + own tab).
 addEventListener("storage", (e) => { if (e.key === KEY) { db = Object.assign(defaults(), JSON.parse(e.newValue)); renderAll(); } });
