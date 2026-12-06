@@ -240,42 +240,62 @@
       speechSynthesis.speak(u);
     }
 
+    let starting = null, stopWanted = false, audioCtx = null;
+    // One audio context, made and unpaused on a click or key press: browsers keep a context made outside one
+    // paused, and pressing Option alone may not count as one. So the first click anywhere prepares it.
+    const audio = () => { if (!audioCtx || audioCtx.state === "closed") audioCtx = new AudioContext(); if (audioCtx.state !== "running") audioCtx.resume(); return audioCtx; };
+    ["pointerdown", "keydown"].forEach((t) => document.addEventListener(t, () => { if (voice.ready) audio(); }, { capture: true, passive: true }));
     async function startListening() {
-      if (rec || busy) return;
-      if (!voice.ready) { bubble({ role: "note", content: voice.problem || "Voice isn't available." }); scroll(); return; }
+      if (rec || starting || busy) return;
+      if (!voice.ready) { bubble({ role: "note", content: voice.problem || "Voice isn't available. Restart the dashboard server." }); scroll(); return; }
       window.speechSynthesis?.cancel();
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
-        const ctx = new AudioContext();
-        const src = ctx.createMediaStreamSource(stream);
-        const node = ctx.createScriptProcessor(4096, 1, 1);
-        const chunks = [];
-        let peak = 0;
-        node.onaudioprocess = (e) => {
-          const d = e.inputBuffer.getChannelData(0);
-          chunks.push(new Float32Array(d));
-          for (let i = 0; i < d.length; i += 64) peak = Math.max(peak, Math.abs(d[i]));
-        };
-        src.connect(node); node.connect(ctx.destination);
-        rec = { stream, ctx, node, chunks, get peak() { return peak; } };
-        root.classList.add("asst-listening");
-        input.placeholder = "Listening… click the mic or let go of ⌥ to send";
-      } catch (err) {
-        bubble({ role: "note", content: "The microphone isn't available: " + err.message + ". Allow it for this page in the browser." }); scroll();
-      }
+      stopWanted = false;
+      const ctx = audio();
+      starting = (async () => {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+          if (ctx.state !== "running") await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 800))]);
+          if (ctx.state !== "running") throw new Error("the browser kept audio paused; click the mic button once, then the key works too");
+          const src = ctx.createMediaStreamSource(stream);
+          const node = ctx.createScriptProcessor(4096, 1, 1);
+          const chunks = [];
+          let peak = 0;
+          node.onaudioprocess = (e) => {
+            const d = e.inputBuffer.getChannelData(0);
+            chunks.push(new Float32Array(d));
+            let sum = 0, top = 0;
+            for (let i = 0; i < d.length; i++) { const v = Math.abs(d[i]); sum += v * v; if (v > top) top = v; }
+            peak = Math.max(peak, top);
+            root.style.setProperty("--asst-level", Math.min(1, Math.sqrt(sum / d.length) * 8).toFixed(2));
+          };
+          src.connect(node); node.connect(ctx.destination);
+          rec = { stream, ctx, src, node, chunks, at: performance.now(), get peak() { return peak; } };
+          root.classList.add("asst-listening");
+          input.placeholder = "Listening… click the mic or let go of ⌥ to send";
+        } catch (err) {
+          bubble({ role: "note", content: "The microphone isn't available: " + err.message + ". Allow it for this page in the browser, and for the browser in System Settings › Privacy & Security › Microphone." }); scroll();
+        } finally {
+          starting = null;
+        }
+        if (stopWanted && rec) stopListening();   // let go before the microphone was ready
+      })();
     }
 
     async function stopListening(cancel = false) {
-      if (!rec) return;
-      const { stream, ctx, node, chunks } = rec, peak = rec.peak;
+      if (!rec) { if (starting) stopWanted = true; return; }
+      const { stream, ctx, src, node, chunks } = rec, peak = rec.peak, held = performance.now() - rec.at;
       rec = null;
       root.classList.remove("asst-listening");
       input.placeholder = PLACEHOLDER;
-      node.disconnect(); stream.getTracks().forEach((t) => t.stop());
-      const rate = ctx.sampleRate; ctx.close();
+      src.disconnect(); node.disconnect(); stream.getTracks().forEach((t) => t.stop());
+      const rate = ctx.sampleRate;
       if (cancel) return;
       const len = chunks.reduce((n, c) => n + c.length, 0);
-      if (len < rate * 0.3 || peak < 0.02) { bubble({ role: "note", content: "I didn't hear anything." }); scroll(); return; }
+      root.style.removeProperty("--asst-level");
+      if (!chunks.length && held < 700) { bubble({ role: "note", content: "That was too short. Hold the key (or leave the mic on) while you speak." }); scroll(); return; }
+      if (!chunks.length) { bubble({ role: "note", content: "No sound reached the page. In System Settings › Privacy & Security › Microphone, switch on your browser, then reload." }); scroll(); return; }
+      if (len < rate * 0.3) { bubble({ role: "note", content: "That was too short. Hold the key (or leave the mic on) while you speak." }); scroll(); return; }
+      if (peak < 0.003) { bubble({ role: "note", content: "It only heard silence. Check the input in System Settings › Sound › Input, and that the Mac's microphone isn't muted." }); scroll(); return; }
       // Downsample to 16 kHz mono 16-bit (averaging each step), which is what Whisper wants.
       const all = new Float32Array(len); let o = 0;
       for (const c of chunks) { all.set(c, o); o += c.length; }
@@ -299,14 +319,14 @@
       }
     }
 
-    mic.onclick = () => (rec ? stopListening() : startListening());
+    mic.onclick = () => (rec || starting ? stopListening() : startListening());
     // Hold the right Option key to talk. Pressing another key while holding it cancels (it was a shortcut).
     const visible = () => root.offsetParent !== null || root.getClientRects().length > 0;
     document.addEventListener("keydown", (e) => {
       if (e.code === "AltRight" && !e.repeat && visible()) { e.preventDefault(); startListening(); }
       else if (rec && e.code !== "AltRight") stopListening(true);
     });
-    document.addEventListener("keyup", (e) => { if (e.code === "AltRight" && rec) stopListening(); });
+    document.addEventListener("keyup", (e) => { if (e.code === "AltRight" && (rec || starting)) stopListening(); });
 
     render();
     // Morning brief by itself: the first time the panel opens on a day, before noon, with an empty chat.

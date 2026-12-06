@@ -76,3 +76,5 @@ select.asst-model:hover { color: var(--asst-fg); }
 .asst-mic.off { opacity: .45; }
 .asst-listening .asst-mic { background: var(--asst-accent) !important; border-color: var(--asst-accent) !important; color: #fff !important; animation: asst-blink 1s steps(2) infinite; }
 .asst-listening .asst-form textarea { border-color: var(--asst-accent); }
+/* live input level while listening: a ring that grows with your voice */
+.asst-listening .asst-mic { animation: none; box-shadow: 0 0 0 calc(var(--asst-level, 0) * 7px) color-mix(in srgb, var(--asst-accent) 45%, transparent); transition: box-shadow 80ms linear; }
