@@ -177,10 +177,30 @@ setTimeout(() => document.getElementById("lookHint").classList.add("gone"), 9000
 // ---------- time ----------
 let timelapse = false, simOffset = 0;
 const fixed = params.get("t"); // e.g. ?t=16:10 to preview a time of day
+// Time of day set from the ⋯ menu: live, or held at dawn / day / dusk / night (remembered).
+const PRESETS = ["live", "dawn", "day", "dusk", "night"];
+let preset = PRESETS.includes(localStorage.getItem("dash.timeOfDay")) ? localStorage.getItem("dash.timeOfDay") : "live";
+function presetTime(d) {
+  const t = sunTimes(d);
+  const at = (h, m) => { const x = new Date(d); x.setHours(h, m, 0, 0); return x; };
+  if (preset === "dawn") return t.rise ? new Date(t.rise.valueOf() - 12 * 60e3) : at(7, 30);
+  if (preset === "dusk") return t.set ? new Date(t.set.valueOf() + 12 * 60e3) : at(16, 30);
+  if (preset === "day") return at(13, 0);
+  return at(23, 30); // night
+}
 function sceneTime() {
-  const d = new Date();
+  let d = new Date();
   if (fixed && /^\d{1,2}:\d{2}$/.test(fixed)) { const [h, m] = fixed.split(":").map(Number); d.setHours(h, m, 0, 0); }
+  else if (preset !== "live" && !timelapse) d = presetTime(d);
   return new Date(d.valueOf() + simOffset);
+}
+function setPreset(name) {
+  preset = name;
+  localStorage.setItem("dash.timeOfDay", name);
+  if (timelapse) toggleTimelapse(false);
+  for (const b of document.querySelectorAll("#menu [data-time]")) b.setAttribute("aria-pressed", String(b.dataset.time === name));
+  lastEnv = -1e9; lastReadout = -1e9; // refresh the sky and readout now
+  toast(name === "live" ? "Time of day: live" : `Time of day: ${name}`);
 }
 function toggleTimelapse(force) {
   timelapse = force ?? !timelapse;
@@ -210,6 +230,8 @@ function applyQuality() {
 
 // ---------- menu and keys ----------
 document.getElementById("menu").addEventListener("click", (e) => {
+  const tb = e.target.closest("[data-time]");
+  if (tb) { setPreset(tb.dataset.time); return; }
   const a = e.target.closest("button")?.dataset.action;
   if (a === "timelapse") toggleTimelapse();
   else if (a === "recenter") { look.yawT = 0; look.pitchT = 0.02; look.fovT = 52; }
@@ -218,6 +240,7 @@ document.getElementById("menu").addEventListener("click", (e) => {
     localStorage.setItem("dash.quality", quality); applyQuality(); toast(`Graphics quality: ${quality}`);
   }
 });
+for (const b of document.querySelectorAll("#menu [data-time]")) b.setAttribute("aria-pressed", String(b.dataset.time === preset));
 addEventListener("keydown", (e) => {
   const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
   if (typing || e.metaKey || e.ctrlKey || e.altKey || !viewer.hidden || document.querySelector("dialog[open]")) return;
@@ -245,7 +268,7 @@ function updateReadout(now, sunAltDeg) {
   const day = now.toDateString();
   if (day !== readoutDay) { readoutDay = day; times = sunTimes(now); }
   const rising = now.getHours() < 12;
-  document.getElementById("skyPhase").textContent = phaseName(sunAltDeg, rising) + (timelapse || fixed ? ` (preview ${fmt(now)})` : "");
+  document.getElementById("skyPhase").textContent = phaseName(sunAltDeg, rising) + (timelapse || fixed ? ` (preview ${fmt(now)})` : preset !== "live" ? ` (set: ${preset})` : "");
   // Next sun event: sunrise before it happens, otherwise sunset, then tomorrow's sunrise.
   let label = "Sunset", t = times.set;
   if (times.rise && now < times.rise) { label = "Sunrise"; t = times.rise; }
