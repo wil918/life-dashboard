@@ -61,3 +61,13 @@
 .asst-card-result.err { color: #b8432a; }
 select.asst-model { border: 0; background: none; color: var(--asst-muted); font: 12px var(--asst-font); padding: 0; cursor: pointer; }
 select.asst-model:hover { color: var(--asst-fg); }
+.asst-brief { border: 1px solid var(--asst-line); background: var(--asst-field); border-radius: 3px; padding: 3px 10px; font-size: 12px; margin-left: auto; }
+.asst-brief:hover { border-color: var(--asst-muted); }
+.asst-brief + .asst-clear { margin-left: 0; }
+.asst-sources { display: flex; gap: 14px; padding: 5px 14px; border-bottom: 1px solid var(--asst-line); font-size: 11px; color: var(--asst-muted); letter-spacing: .03em; }
+.asst-sources:empty { display: none; }
+.asst-src { display: inline-flex; align-items: center; gap: 5px; cursor: default; }
+.asst-src:not(.on) { cursor: pointer; }
+.asst-src i { width: 6px; height: 6px; border-radius: 50%; border: 1px solid var(--asst-muted); }
+.asst-src.on i { background: var(--asst-ok); border-color: var(--asst-ok); }
+.asst-src.on { color: var(--asst-fg); }

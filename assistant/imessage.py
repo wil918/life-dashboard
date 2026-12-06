@@ -167,3 +167,20 @@ def conversations(days=2, query="", person="", per_chat=8, limit=15, db_path=Non
         if len(out) >= limit:
             break
     return out
+
+
+def access(db_path=None):
+    """{"ok": bool, "problem": str|None, "chats": int} without reading any message text."""
+    try:
+        conn = _open(db_path or CHAT_DB)
+    except NoAccess as e:
+        return {"ok": False, "problem": str(e)}
+    except Exception as e:
+        return {"ok": False, "problem": f"Messages couldn't be read ({type(e).__name__})"}
+    try:
+        n = conn.execute("SELECT COUNT(*) FROM chat").fetchone()[0]
+        return {"ok": True, "problem": None, "chats": n}
+    except sqlite3.Error as e:
+        return {"ok": False, "problem": f"Messages couldn't be read ({e})"}
+    finally:
+        conn.close()

@@ -50,8 +50,10 @@
         <span class="asst-lamp" title="Model status"></span>
         <span class="asst-title">Assistant</span>
         <select class="asst-model" title="Model. Smaller ones answer faster." hidden></select>
+        <button class="asst-brief" type="button" title="Today's timetable, tasks, mail, messages and markets">Morning brief</button>
         <button class="asst-clear" type="button" title="Start a new conversation">Clear</button>
       </div>
+      <div class="asst-sources" aria-label="What the assistant can read"></div>
       <div class="asst-log" aria-live="polite"></div>
       <form class="asst-form">
         <textarea rows="1" placeholder="Ask about your mail, to-dos, subscriptions, series…" aria-label="Message"></textarea>
@@ -126,8 +128,8 @@
     function render() {
       log.innerHTML = "";
       if (!messages.length) {
-        log.innerHTML = `<div class="asst-empty">Runs on this Mac. It can read your mail digest and trackers,
-          and suggests changes for you to confirm.<div class="asst-try">
+        log.innerHTML = `<div class="asst-empty">Runs on this Mac. It reads your mail, tasks, timetable, messages and trackers
+          (lit dots above show what it can reach now) and suggests changes for you to confirm.<div class="asst-try">
           <button type="button">Morning brief</button><button type="button">What needs a reply?</button><button type="button">What renews this month?</button>
           <button type="button">What's due before Friday?</button></div></div>`;
         log.querySelectorAll(".asst-try button").forEach((b) => { b.onclick = () => send(b.textContent); });
@@ -181,6 +183,7 @@
     form.onsubmit = (e) => { e.preventDefault(); const t = input.value; input.value = ""; input.style.height = ""; send(t); };
     input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
     input.addEventListener("input", () => { input.style.height = ""; input.style.height = Math.min(input.scrollHeight, 140) + "px"; });
+    root.querySelector(".asst-brief").onclick = () => send("Morning brief");
     root.querySelector(".asst-clear").onclick = () => { messages = []; save(); render(); };
 
     const pick = root.querySelector(".asst-model");
@@ -193,6 +196,19 @@
       pick.innerHTML = names.map((n) => `<option ${n === s.model.model ? "selected" : ""}>${esc(n)}</option>`).join("");
       pick.hidden = false;
       if (s.model.ok) fetch("/api/assistant/warm");   // load the model while you type
+      // One dot per source: filled when the assistant can read it. Hover for the reason, click when it can't.
+      const box = root.querySelector(".asst-sources");
+      const LABEL = { mail: "Mail", tasks: "Tasks", messages: "Messages" };
+      box.innerHTML = Object.entries(s.sources || {}).map(([k, v]) => {
+        const tip = v.ok ? (k === "messages" ? `Reading Messages (${v.chats} conversations)` : k === "mail" ? `${v.inboxes} inbox${v.inboxes === 1 ? "" : "es"}` : "Connected") : v.problem;
+        return `<span class="asst-src ${v.ok ? "on" : ""}" data-k="${k}" title="${esc(tip)}"><i></i>${LABEL[k] || k}</span>`;
+      }).join("");
+      box.onclick = (e) => {
+        const k = e.target.closest(".asst-src")?.dataset.k; const v = k && s.sources[k];
+        if (v && !v.ok) bubble({ role: "note", content: v.problem }), scroll();
+      };
+      const m = s.sources?.messages;
+      if (m && !m.ok && !messages.length) bubble({ role: "note", content: m.problem });
       lamp.classList.toggle("on", s.model.ok);
       lamp.title = s.model.ok ? "Model ready" : s.model.problem;
       if (!s.model.ok) bubble({ role: "note", content: s.model.problem });

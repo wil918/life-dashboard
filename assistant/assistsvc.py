@@ -574,6 +574,28 @@ def model_status(cfg=None):
     return {"ok": True, "model": want, "problem": None}
 
 
+def sources():
+    """What the assistant can reach right now, for the dots in the panel header."""
+    out = {}
+    try:
+        import imessage
+        out["messages"] = imessage.access()
+    except Exception as e:
+        out["messages"] = {"ok": False, "problem": str(e)}
+    try:
+        fashion("GET", "categories")
+        out["tasks"] = {"ok": True, "problem": None}
+    except Exception as e:
+        out["tasks"] = {"ok": False, "problem": str(e) or "The fashion tool isn't running."}
+    try:
+        import mailsvc
+        n = len(mailsvc.load_accounts())
+        out["mail"] = {"ok": n > 0, "problem": None if n else "No inboxes connected yet.", "inboxes": n}
+    except Exception as e:
+        out["mail"] = {"ok": False, "problem": str(e)}
+    return out
+
+
 def installed_models(cfg):
     """Chat models Ollama has downloaded (embedding-only models left out)."""
     try:
@@ -718,7 +740,8 @@ def handle_api(method, path, body=None):
     route = path[len("/api/assistant/"):]
     cfg = settings()
     if method == "GET" and route == "status":
-        return 200, {"model": model_status(cfg), "apps": cfg["apps"], "installed": installed_models(cfg)}
+        return 200, {"model": model_status(cfg), "apps": cfg["apps"], "installed": installed_models(cfg),
+                     "sources": sources()}
     if method == "GET" and route == "warm":
         threading.Thread(target=warm, args=(cfg,), daemon=True).start()
         return 200, {"warming": cfg["model"]}

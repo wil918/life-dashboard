@@ -82,6 +82,10 @@ class MessagesTests(unittest.TestCase):
         with self.assertRaises(imessage.NoAccess):
             imessage.conversations(db_path=os.path.join(self.tmp.name, "nope.db"), names={})
 
+    def test_access(self):
+        self.assertEqual(imessage.access(self.db), {"ok": True, "problem": None, "chats": 2})
+        self.assertFalse(imessage.access(os.path.join(self.tmp.name, "nope.db"))["ok"])
+
     def test_short_typedstream(self):
         self.assertEqual(imessage.decode_attributed(typedstream("hi")), "hi")
         self.assertIsNone(imessage.decode_attributed(b"junk"))
