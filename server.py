@@ -132,7 +132,8 @@ class Handler(SimpleHTTPRequestHandler):
                                                     self.headers.get("Content-Type"))
         self.send_response(status)
         self.send_header("Content-Type", ctype)
-        self.send_header("Cache-Control", "no-store")
+        cache = "private, max-age=604800" if status == 200 and fashion_proxy.cacheable(parsed.path) else "no-store"
+        self.send_header("Cache-Control", cache)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
