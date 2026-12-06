@@ -23,11 +23,11 @@ SEP = "\x1f"  # unit separator: never in a track name
 NOW_SCRIPT = f'''
 if application "Spotify" is not running then return "off"
 tell application "Spotify"
-  set st to player state as string
-  if st is "stopped" then return "stopped"
+  set pstate to player state as string
+  if pstate is "stopped" then return "stopped"
   set t to current track
   set sep to (ASCII character 31)
-  return st & sep & (name of t) & sep & (artist of t) & sep & (album of t) & sep & (artwork url of t) & sep & ((duration of t) as string) & sep & ((player position) as string) & sep & (id of t)
+  return pstate & sep & (name of t) & sep & (artist of t) & sep & (album of t) & sep & (artwork url of t) & sep & ((duration of t) as string) & sep & ((player position) as string) & sep & (id of t)
 end tell
 '''
 COMMANDS = {
@@ -81,7 +81,7 @@ def now():
         elif "-1743" in err or "Not authorized" in err:
             value = {"state": "off", "error": "macOS blocked the dashboard from reading Spotify. Allow it in System Settings > Privacy & Security > Automation."}
         else:
-            value = {"state": "off"}
+            value = {"state": "off", "error": (err or "osascript failed").strip()[:300]}
         _cache.update(at=time.time(), value=value)
         return value
 
