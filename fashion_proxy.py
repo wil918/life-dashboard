@@ -35,7 +35,9 @@ ALLOWED = {
             # Archive and Projects page (read-only)
             r"references", rf"projects/{ID}", rf"projects/{ID}/folders", r"folders/rollup",
             r"folders/rollup/[^/]+/references", rf"folders/{ID}/references",
-            rf"media/{ID}", rf"media/{ID}/thumb", r"tool"],
+            rf"media/{ID}", rf"media/{ID}/thumb", r"tool",
+            # Moodboard (a project's canvas on the steel sheet in the room), read-only
+            rf"projects/{ID}/canvas", rf"portfolio/pages/{ID}/thumb"],
     "POST": [r"tasks", r"categories", r"commitments", r"commitments/import", r"schedule/plan",
              rf"tasks/{ID}/(complete|partial|not-completed)"],
     "PUT": [rf"tasks/{ID}", rf"categories/{ID}", rf"commitments/{ID}"],
@@ -49,7 +51,7 @@ def allowed(method, route):
 
 def cacheable(path):
     """Thumbnails and files: the page adds ?v=<content hash>, so a cached copy is never stale."""
-    return path.startswith(PREFIX + "media/")
+    return path.startswith(PREFIX + "media/") or (path.startswith(PREFIX + "portfolio/pages/") and path.endswith("/thumb"))
 
 
 def forward(method, path, query, body, content_type):

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moodboard</title>
+<script src="../shared/theme.js"></script>
+<link rel="stylesheet" href="board.css">
+</head>
+<body>
+<!-- A project's canvas from the fashion tool, as paper stuck to a steel sheet.
+     ?project=<id> picks the canvas; otherwise the last one chosen here (dash.board.project). -->
+<div id="sheet" class="sheet"></div>
+<p id="status" class="status" hidden></p>
+<label class="picker" title="Which project's canvas to pin up">
+  <span>Canvas</span>
+  <select id="projectPick"></select>
+</label>
+<script type="module" src="board.js"></script>
+</body>
+</html>

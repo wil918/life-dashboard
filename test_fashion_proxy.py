@@ -9,7 +9,8 @@ class AllowList(unittest.TestCase):
     def test_archive_reads_allowed(self):
         for route in ["references", "folders/rollup", "folders/rollup/Texture/references",
                       "projects/abc-1", "projects/abc-1/folders", "folders/f1/references",
-                      "media/abc", "media/abc/thumb", "tool"]:
+                      "media/abc", "media/abc/thumb", "tool",
+                      "projects/abc-1/canvas", "portfolio/pages/p1/thumb"]:
             self.assertTrue(fp.allowed("GET", route), route)
 
     def test_writes_and_ai_routes_refused(self):
@@ -17,6 +18,7 @@ class AllowList(unittest.TestCase):
         self.assertFalse(fp.allowed("POST", "projects/abc/concept-analysis"))
         self.assertFalse(fp.allowed("GET", "references/abc"))  # runs a similarity query
         self.assertFalse(fp.allowed("GET", "media/../app.py"))
+        self.assertFalse(fp.allowed("PUT", "projects/abc/canvas"))
 
 
 class Forwarding(unittest.TestCase):
