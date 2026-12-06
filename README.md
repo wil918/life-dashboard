@@ -109,7 +109,13 @@ The first time, macOS may ask to allow notifications (they come from Script Edit
 - Instagram: only notification previews (sender and first line), read from macOS Notification Centre when iPhone
   notifications are mirrored to this Mac (`assistant/notifications.py`, read-only). Same Full Disk Access; some
   macOS versions may still refuse the file. Check with `python3 assistant/notifications.py check`.
-- Tests: `python3 -m unittest assistant/test_assistant.py assistant/test_imessage.py assistant/test_notifications.py`
+- Voice: hold the right Option key (anywhere on the homepage) or click the mic, speak, let go. Speech is turned
+  into text on this Mac by Whisper (MLX, `mlx-community/whisper-large-v3-turbo`) in a helper process
+  (`assistant/voice.py`, `assistant/stt_worker.py`); the recording is deleted straight after. Replies to spoken
+  questions are read aloud with the Mac's own voices (turn off: localStorage `dash.assistant.speak` = `off`).
+  Actions still need a click on Confirm. Set up once: `python3 assistant/voice.py setup` (own venv in
+  `assistant/.voice-venv`, about 1.6 GB model download), then restart the dashboard.
+- Tests: `python3 -m unittest assistant/test_assistant.py assistant/test_imessage.py assistant/test_notifications.py assistant/test_voice.py`
 
 ## Shared tasks and timetable
 Tasks, categories and the timetable live in the fashion reference tool (run it as usual on port 5050). The dashboard reaches them through `/api/fashion/*` (see `fashion_proxy.py`), which forwards only task, category, timetable and schedule routes. Every route that calls an AI model is blocked, and timetable imports always skip the model.

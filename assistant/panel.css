@@ -71,3 +71,8 @@ select.asst-model:hover { color: var(--asst-fg); }
 .asst-src i { width: 6px; height: 6px; border-radius: 50%; border: 1px solid var(--asst-muted); }
 .asst-src.on i { background: var(--asst-ok); border-color: var(--asst-ok); }
 .asst-src.on { color: var(--asst-fg); }
+.asst-mic { display: grid; place-items: center; width: 40px; align-self: stretch; padding: 0 !important; background: var(--asst-field) !important; color: var(--asst-fg) !important; border: 1px solid var(--asst-line) !important; }
+.asst-mic svg { width: 18px; height: 18px; }
+.asst-mic.off { opacity: .45; }
+.asst-listening .asst-mic { background: var(--asst-accent) !important; border-color: var(--asst-accent) !important; color: #fff !important; animation: asst-blink 1s steps(2) infinite; }
+.asst-listening .asst-form textarea { border-color: var(--asst-accent); }

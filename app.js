@@ -240,6 +240,12 @@
     $("#holoMain").classList.remove("reading");
   }
   $("#askBtn").addEventListener("click", openAsk);
+  // Hold the right Option key anywhere on the homepage to talk to the assistant.
+  document.addEventListener("keydown", (e) => {
+    if (e.code !== "AltRight" || e.repeat || !$("#holoAsk").hidden || document.body.classList.contains("at-wall") || !$("#viewer").hidden) return;
+    openAsk();
+    asst?.startListening();
+  });
   $("#holoAskClose").addEventListener("click", closeAsk);
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !$("#holoAsk").hidden && !document.body.classList.contains("at-wall") && $("#viewer").hidden) { e.stopImmediatePropagation(); closeAsk(); }

@@ -57,12 +57,16 @@
       <div class="asst-log" aria-live="polite"></div>
       <form class="asst-form">
         <textarea rows="1" placeholder="Ask about your mail, to-dos, subscriptions, series…" aria-label="Message"></textarea>
+        <button type="button" class="asst-mic" title="Talk: hold the right Option key, or click to start and stop" aria-label="Talk" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+        </button>
         <button type="submit">Send</button>
       </form>`;
     const log = root.querySelector(".asst-log");
     const form = root.querySelector(".asst-form");
     const input = form.querySelector("textarea");
     const lamp = root.querySelector(".asst-lamp");
+    const PLACEHOLDER = input.placeholder;
     let messages = readJSON(sessionStorage, HISTORY, []);
     let busy = false;
 
@@ -141,7 +145,7 @@
       scroll();
     }
 
-    async function send(text) {
+    async function send(text, spoken = false) {
       text = text.trim();
       if (!text || busy) return;
       busy = true; root.classList.add("asst-busy");
@@ -174,6 +178,8 @@
         const m = { role: "assistant", content: end.reply || (end.proposals.length ? "Here's what I suggest:" : "…"), looked_at: end.looked_at, proposals: end.proposals };
         messages.push(m); save(); wait.remove(); bubble(m);
         for (const p of end.proposals) card(p);
+        if (spoken && localStorage.getItem("dash.assistant.speak") !== "off")
+          speak(m.content + (end.proposals.length ? " I've put a card on screen for you to confirm." : ""));
       } catch (err) {
         wait.remove(); bubble({ role: "note", content: "Could not reach the assistant: " + err.message });
       }
@@ -215,6 +221,93 @@
       if (!s.model.ok) bubble({ role: "note", content: s.model.problem });
     }).catch(() => { lamp.title = "Dashboard server not reachable"; });
 
+    // ---------- voice: speech to text on this Mac (assistant/voice.py), replies read aloud ----------
+    const mic = form.querySelector(".asst-mic");
+    let voice = { ready: false, problem: null }, rec = null;
+    fetch("/api/assistant/voice/status").then((r) => r.json()).then((v) => {
+      voice = v; mic.hidden = false;
+      mic.classList.toggle("off", !v.ready);
+      if (v.ready) fetch("/api/assistant/voice/warm");
+    }).catch(() => {});
+
+    function speak(text) {
+      if (!window.speechSynthesis) return;
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text.replace(/[*_#`]/g, ""));
+      const voices = speechSynthesis.getVoices();
+      u.voice = voices.find((v) => v.lang === "en-GB" && /premium|enhanced/i.test(v.name))
+        || voices.find((v) => v.lang === "en-GB") || null;
+      speechSynthesis.speak(u);
+    }
+
+    async function startListening() {
+      if (rec || busy) return;
+      if (!voice.ready) { bubble({ role: "note", content: voice.problem || "Voice isn't available." }); scroll(); return; }
+      window.speechSynthesis?.cancel();
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+        const ctx = new AudioContext();
+        const src = ctx.createMediaStreamSource(stream);
+        const node = ctx.createScriptProcessor(4096, 1, 1);
+        const chunks = [];
+        let peak = 0;
+        node.onaudioprocess = (e) => {
+          const d = e.inputBuffer.getChannelData(0);
+          chunks.push(new Float32Array(d));
+          for (let i = 0; i < d.length; i += 64) peak = Math.max(peak, Math.abs(d[i]));
+        };
+        src.connect(node); node.connect(ctx.destination);
+        rec = { stream, ctx, node, chunks, get peak() { return peak; } };
+        root.classList.add("asst-listening");
+        input.placeholder = "Listening… click the mic or let go of ⌥ to send";
+      } catch (err) {
+        bubble({ role: "note", content: "The microphone isn't available: " + err.message + ". Allow it for this page in the browser." }); scroll();
+      }
+    }
+
+    async function stopListening(cancel = false) {
+      if (!rec) return;
+      const { stream, ctx, node, chunks } = rec, peak = rec.peak;
+      rec = null;
+      root.classList.remove("asst-listening");
+      input.placeholder = PLACEHOLDER;
+      node.disconnect(); stream.getTracks().forEach((t) => t.stop());
+      const rate = ctx.sampleRate; ctx.close();
+      if (cancel) return;
+      const len = chunks.reduce((n, c) => n + c.length, 0);
+      if (len < rate * 0.3 || peak < 0.02) { bubble({ role: "note", content: "I didn't hear anything." }); scroll(); return; }
+      // Downsample to 16 kHz mono 16-bit (averaging each step), which is what Whisper wants.
+      const all = new Float32Array(len); let o = 0;
+      for (const c of chunks) { all.set(c, o); o += c.length; }
+      const step = rate / 16000, out = new Int16Array(Math.floor(len / step));
+      for (let i = 0; i < out.length; i++) {
+        const a = Math.floor(i * step), b = Math.min(len, Math.floor((i + 1) * step));
+        let sum = 0; for (let j = a; j < b; j++) sum += all[j];
+        const v = sum / Math.max(1, b - a);
+        out[i] = Math.max(-32768, Math.min(32767, v * 32767));
+      }
+      input.placeholder = "Transcribing…"; root.classList.add("asst-busy");
+      try {
+        const r = await fetch("/api/assistant/voice/transcribe", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: out.buffer });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || r.statusText);
+        root.classList.remove("asst-busy"); input.placeholder = PLACEHOLDER;
+        if (j.text) send(j.text, true); else { bubble({ role: "note", content: "I didn't catch that." }); scroll(); }
+      } catch (err) {
+        root.classList.remove("asst-busy"); input.placeholder = PLACEHOLDER;
+        bubble({ role: "note", content: "Couldn't turn speech into text: " + err.message }); scroll();
+      }
+    }
+
+    mic.onclick = () => (rec ? stopListening() : startListening());
+    // Hold the right Option key to talk. Pressing another key while holding it cancels (it was a shortcut).
+    const visible = () => root.offsetParent !== null || root.getClientRects().length > 0;
+    document.addEventListener("keydown", (e) => {
+      if (e.code === "AltRight" && !e.repeat && visible()) { e.preventDefault(); startListening(); }
+      else if (rec && e.code !== "AltRight") stopListening(true);
+    });
+    document.addEventListener("keyup", (e) => { if (e.code === "AltRight" && rec) stopListening(); });
+
     render();
     // Morning brief by itself: the first time the panel opens on a day, before noon, with an empty chat.
     // Turn off with localStorage "dash.assistant.autobrief" = "off".
@@ -224,7 +317,7 @@
       localStorage.setItem("dash.assistant.briefDay", day);
       send("Morning brief");
     }
-    return { send, focus: () => input.focus() };
+    return { send, focus: () => input.focus(), startListening, stopListening };
   }
 
   window.AssistantPanel = { mount };

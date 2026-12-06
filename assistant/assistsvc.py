@@ -762,6 +762,9 @@ def handle_api(method, path, body=None):
     if not path.startswith("/api/assistant/"):
         return None
     route = path[len("/api/assistant/"):]
+    if route.startswith("voice/"):
+        import voice
+        return voice.handle(method, route, body) or (404, {"error": "unknown voice route"})
     cfg = settings()
     if method == "GET" and route == "status":
         return 200, {"model": model_status(cfg), "apps": cfg["apps"], "installed": installed_models(cfg),
