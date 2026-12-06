@@ -91,7 +91,11 @@ The first time, macOS may ask to allow notifications (they come from Script Edit
   same matching as the Archive page; the tool's CLIP search is never used) and can offer to open a project.
 - Morning brief: ask for one, or it runs by itself the first time the panel opens each day before noon
   (turn that off with localStorage `dash.assistant.autobrief` = `off`). It covers today's timetable, tasks due
-  in the next 3 days, mail needing a reply, watchlist prices (`dash.stocks`) and IBKR holdings if connected.
+  in the next 3 days, mail and messages needing a reply, watchlist prices (`dash.stocks`) and IBKR holdings if connected.
+- Messages: it reads recent iMessage and SMS conversations from the Messages app, read-only (`assistant/imessage.py`
+  opens `~/Library/Messages/chat.db` in SQLite read-only mode; nothing is copied or kept, and nothing can be sent).
+  macOS needs Full Disk Access for the app running the server: System Settings > Privacy & Security >
+  Full Disk Access > Terminal, then restart the dashboard. Contact names come from Contacts if readable.
 - It only *suggests* changes. Each is a card with Confirm / Not now; nothing happens until you confirm.
   Allowed: add a task, tick one off, set series progress, save a reply in that inbox's Drafts folder (through
   `mail/drafts.py`, never sent), open a saved site, open an app from an allowed list.
@@ -102,7 +106,7 @@ The first time, macOS may ask to allow notifications (they come from Script Edit
 - Chat history is kept per browser session only (sessionStorage).
 - Embed it: load `assistant/panel.css` and `assistant/panel.js`, then `AssistantPanel.mount(el, { onOpenSite })`.
   Restyle it by overriding the `--asst-*` CSS variables.
-- Tests: `python3 -m unittest assistant/test_assistant.py`
+- Tests: `python3 -m unittest assistant/test_assistant.py assistant/test_imessage.py`
 
 ## Shared tasks and timetable
 Tasks, categories and the timetable live in the fashion reference tool (run it as usual on port 5050). The dashboard reaches them through `/api/fashion/*` (see `fashion_proxy.py`), which forwards only task, category, timetable and schedule routes. Every route that calls an AI model is blocked, and timetable imports always skip the model.
