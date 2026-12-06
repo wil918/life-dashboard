@@ -116,6 +116,27 @@ class NewsTests(unittest.TestCase):
         self.assertEqual(data["items"][0]["title"], "From feed")
         self.assertTrue(data["items"][0]["time"])
 
+    def test_both_sources_failing_is_an_error_not_empty(self):
+        def limited(url, timeout=8):
+            raise urllib.error.HTTPError(url, 429, "Too Many Requests", {}, None)
+        stocksvc._get = limited
+        status, data = stocksvc.news("NVDA,IONQ")
+        self.assertEqual(status, 502)
+        self.assertIn("429", data["error"])
+        self.assertNotIn(("news", "NVDA"), stocksvc._cache)  # a failure isn't cached
+
+    def test_one_ticker_failing_keeps_the_others(self):
+        def f(url, timeout=8):
+            if "IONQ" in url:
+                raise OSError("down")
+            return json.dumps({"news": [{"title": "N", "link": "https://x/n", "providerPublishTime": 1}]}).encode()
+        stocksvc._get = f
+        status, data = stocksvc.news("NVDA,IONQ")
+        self.assertEqual((status, len(data["items"])), (200, 1))
+
+    def test_plain_user_agent(self):
+        self.assertEqual(stocksvc.UA, "Mozilla/5.0")
+
     def test_no_symbols(self):
         self.assertEqual(stocksvc.news("")[0], 400)
 

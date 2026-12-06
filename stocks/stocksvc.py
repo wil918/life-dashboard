@@ -19,7 +19,8 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 PREFIX = "/api/stocks/"
-UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36"
+# Yahoo answers 429 to a full browser User-Agent from scripts, but serves a plain one (checked 2026-12-06).
+UA = "Mozilla/5.0"
 CHART = "https://query1.finance.yahoo.com/v8/finance/chart/{sym}?{qs}"
 SEARCH = "https://query2.finance.yahoo.com/v1/finance/search?{qs}"
 RSS = "https://feeds.finance.yahoo.com/rss/2.0/headline?{qs}"
@@ -169,18 +170,20 @@ def parse_rss(raw, symbol):
 
 def _news_for(symbol):
     def fetch():
-        items = []
+        items, errors = [], []
         try:
             qs = urllib.parse.urlencode({"q": symbol, "quotesCount": 0, "newsCount": 10, "enableFuzzyQuery": "false"})
             items = parse_search_news(_get(SEARCH.format(qs=qs)))
-        except Exception:
-            items = []
+        except Exception as e:
+            errors.append(e)
         if not items:  # second source: the per-ticker headline feed
             try:
                 qs = urllib.parse.urlencode({"s": symbol, "region": "US", "lang": "en-US"})
                 items = parse_rss(_get(RSS.format(qs=qs)), symbol)
-            except Exception:
-                items = []
+            except Exception as e:
+                errors.append(e)
+        if not items and len(errors) == 2:  # both sources failed: don't cache, report it
+            raise errors[-1]
         for i in items:  # remember which watchlist ticker brought it in
             i["for"] = symbol
         return items
@@ -192,16 +195,27 @@ def news(symbols):
     syms = [s for s in syms if SYMBOL_RE.match(s)][:25]
     if not syms:
         return 400, {"error": "no tickers given"}
-    seen, items = set(), []
+    seen, items, failed = set(), [], []
     for s in syms:
-        for i in _news_for(s):
+        try:
+            got = _news_for(s)
+        except Exception as e:
+            failed.append(_why(e))
+            continue
+        for i in got:
             key = i["link"].split("?")[0]
             if key in seen:
                 continue
             seen.add(key)
             items.append(i)
+    if failed and len(failed) == len(syms):
+        return 502, {"error": f"couldn't reach the news source ({failed[0]})"}
     items.sort(key=lambda i: i.get("time") or 0, reverse=True)
     return 200, {"items": items[:60]}
+
+
+def _why(e):
+    return f"answered {e.code}" if isinstance(e, urllib.error.HTTPError) else type(e).__name__
 
 
 def search(q):
@@ -222,7 +236,7 @@ def search(q):
     try:
         return 200, {"items": _cached(("search", q.lower()), 3600, fetch)}
     except Exception as e:
-        return 502, {"error": f"search unavailable ({type(e).__name__})"}
+        return 502, {"error": f"search unavailable ({_why(e)})"}
 
 
 def handle(path, query):
