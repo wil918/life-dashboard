@@ -106,7 +106,10 @@ The first time, macOS may ask to allow notifications (they come from Script Edit
 - Chat history is kept per browser session only (sessionStorage).
 - Embed it: load `assistant/panel.css` and `assistant/panel.js`, then `AssistantPanel.mount(el, { onOpenSite })`.
   Restyle it by overriding the `--asst-*` CSS variables.
-- Tests: `python3 -m unittest assistant/test_assistant.py assistant/test_imessage.py`
+- Instagram: only notification previews (sender and first line), read from macOS Notification Centre when iPhone
+  notifications are mirrored to this Mac (`assistant/notifications.py`, read-only). Same Full Disk Access; some
+  macOS versions may still refuse the file. Check with `python3 assistant/notifications.py check`.
+- Tests: `python3 -m unittest assistant/test_assistant.py assistant/test_imessage.py assistant/test_notifications.py`
 
 ## Shared tasks and timetable
 Tasks, categories and the timetable live in the fashion reference tool (run it as usual on port 5050). The dashboard reaches them through `/api/fashion/*` (see `fashion_proxy.py`), which forwards only task, category, timetable and schedule routes. Every route that calls an AI model is blocked, and timetable imports always skip the model.

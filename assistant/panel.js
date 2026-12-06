@@ -198,14 +198,15 @@
       if (s.model.ok) fetch("/api/assistant/warm");   // load the model while you type
       // One dot per source: filled when the assistant can read it. Hover for the reason, click when it can't.
       const box = root.querySelector(".asst-sources");
-      const LABEL = { mail: "Mail", tasks: "Tasks", messages: "Messages" };
+      const LABEL = { mail: "Mail", tasks: "Tasks", messages: "Messages", instagram: "Instagram" };
       box.innerHTML = Object.entries(s.sources || {}).map(([k, v]) => {
-        const tip = v.ok ? (k === "messages" ? `Reading Messages (${v.chats} conversations)` : k === "mail" ? `${v.inboxes} inbox${v.inboxes === 1 ? "" : "es"}` : "Connected") : v.problem;
-        return `<span class="asst-src ${v.ok ? "on" : ""}" data-k="${k}" title="${esc(tip)}"><i></i>${LABEL[k] || k}</span>`;
+        const on = v.ok && (k !== "instagram" || v.instagram);
+        const tip = on && k === "instagram" ? "Reading Instagram notification previews" : !on && v.problem ? v.problem : v.ok ? (k === "messages" ? `Reading Messages (${v.chats} conversations)` : k === "mail" ? `${v.inboxes} inbox${v.inboxes === 1 ? "" : "es"}` : "Connected") : v.problem;
+        return `<span class="asst-src ${on ? "on" : ""}" data-k="${k}" title="${esc(tip)}"><i></i>${LABEL[k] || k}</span>`;
       }).join("");
       box.onclick = (e) => {
         const k = e.target.closest(".asst-src")?.dataset.k; const v = k && s.sources[k];
-        if (v && !v.ok) bubble({ role: "note", content: v.problem }), scroll();
+        if (v && v.problem) bubble({ role: "note", content: v.problem }), scroll();
       };
       const m = s.sources?.messages;
       if (m && !m.ok && !messages.length) bubble({ role: "note", content: m.problem });
