@@ -78,6 +78,7 @@ function copyHud() {
 }
 let hudTimer = null;
 function startFlight() {
+  document.activeElement?.blur?.(); // e.g. the search box, so keys don't type into it
   copyHud();
   // FLIP: start the corner clock exactly over the clock on the glass, then let it glide
   const textRect = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
@@ -114,10 +115,18 @@ function endFlight() {
     idle.last = performance.now();
   }, 380);
 }
+let lastPointer = null;
 function poke(e) {
+  if (e.type === "pointermove") {
+    // Browsers send "moves" with the mouse standing still when the page changes under it
+    // (the clock ticking, holograms redrawing), so only a real move counts as activity.
+    const moved = !lastPointer || Math.hypot(e.screenX - lastPointer.x, e.screenY - lastPointer.y) > 3;
+    lastPointer = { x: e.screenX, y: e.screenY };
+    if (moved) idle.last = performance.now();
+    return;
+  }
   idle.last = performance.now();
   if (!flight.active) return;
-  if (e.type === "pointermove") return;
   // the buttons in the top right (theme, sleep, menu) keep working during the flight
   if (e.target?.closest?.(".topbar, .menu, dialog, .toast")) return;
   if (e.type === "keydown" && (e.metaKey || e.ctrlKey || e.altKey)) return;
@@ -133,7 +142,7 @@ function checkIdle() {
   if (flight.active || !idle.enabled || now - idle.last < idle.delay) return;
   const busy = !viewer.hidden || cam.at || cam.fly || sleepMode.on || timelapse || document.hidden
     || document.querySelector("dialog[open]") || !document.getElementById("menu").hidden
-    || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)
+    || (/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName) && document.activeElement.closest("dialog, .holo-email, .viewer"))
     || [ "holoEmail", "holoAsk" ].some((id) => { const el = document.getElementById(id); return el && !el.hidden; })
     || (document.getElementById("editHint") && !document.getElementById("editHint").hidden);
   if (busy) { idle.last = now; return; }
