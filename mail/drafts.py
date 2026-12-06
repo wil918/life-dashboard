@@ -70,8 +70,8 @@ def suggest(account_id, uidvalidity, uid, model=None, msg=None):
 def _ask(prompt, cfg):
     import urllib.request
     body = json.dumps({"model": cfg["model"], "messages": [{"role": "user", "content": prompt}],
-                       "format": DRAFT_SCHEMA, "stream": False, "think": False, "keep_alive": "2m",
-                       "options": {"temperature": 0.4}}).encode()
+                       "format": DRAFT_SCHEMA, "stream": False, "think": False,
+                       **digest.ollama_options(cfg, 0.4)}).encode()
     req = urllib.request.Request(cfg["ollama_url"].rstrip("/") + "/api/chat", data=body,
                                  headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=180) as r:

@@ -28,7 +28,17 @@ import mailsvc
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SETTINGS_PATH = os.path.join(HERE, "digest.json")
-DEFAULTS = {"model": "qwen3:14b", "ollama_url": "http://127.0.0.1:11434"}
+# keep_alive and num_ctx match the assistant's (assistant/assistsvc.py). Ollama
+# reloads the model whenever either differs between requests, and every request
+# resets the unload timer, so a short keep_alive here made the next chat message
+# wait for a reload after each background digest run.
+DEFAULTS = {"model": "qwen3:14b", "ollama_url": "http://127.0.0.1:11434",
+            "keep_alive": "30m", "num_ctx": 8192}
+
+
+def ollama_options(cfg, temperature):
+    return {"keep_alive": cfg["keep_alive"],
+            "options": {"temperature": temperature, "num_ctx": int(cfg["num_ctx"])}}
 BODY_CHARS = 2000
 MAX_PER_RUN = 40          # newest N unsorted emails per run, so one run stays a few minutes at most
 SHOW_DAYS = 3             # the card shows items from the last few days that you haven't dismissed
@@ -157,8 +167,7 @@ def ask_model(prompt, cfg=None, timeout=180):
         "format": RESULT_SCHEMA,
         "stream": False,
         "think": False,
-        "keep_alive": "2m",      # unload soon after a run so it doesn't hold memory
-        "options": {"temperature": 0},
+        **ollama_options(cfg, 0),
     }).encode()
     req = urllib.request.Request(cfg["ollama_url"].rstrip("/") + "/api/chat", data=body,
                                  headers={"Content-Type": "application/json"})
