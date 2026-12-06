@@ -53,10 +53,14 @@ export async function createBakedRoom() {
           .replace("#include <common>", "#include <common>\nuniform sampler2D uLampMap;\nuniform vec3 uSkyTint;\nuniform float uLampI;")
           .replace("#include <lights_fragment_maps>", lightmapChunk);
       };
-      if (/^LightStrip/.test(m.name)) emissive.strip.push(m);
+      // Most glowing surfaces fade in with the lamps. Their light on the room is already baked,
+      // so the surfaces themselves only glow softly here (a high value blooms too much).
+      const cap = { LightStripBar: 1.6, FrostShade: 0.12, Frost: 0.3, TunerScale: 0.45 };
+      const key = Object.keys(cap).find((k) => m.name.startsWith(k));
+      if (/^(LightStrip|Frost|TunerScale)/.test(m.name)) emissive.strip.push(m);
       else if (/^DomeLight/.test(m.name)) emissive.dome.push(m);
       else if (/^Globe/.test(m.name)) emissive.globe.push(m);
-      if (m.emissiveIntensity !== undefined && /^(LightStrip|DomeLight|Globe)/.test(m.name)) m.userData.emissiveBase = Math.min(m.emissiveIntensity, /^LightStripBar/.test(m.name) ? 1.6 : 6);
+      if (m.emissiveIntensity !== undefined && /^(LightStrip|DomeLight|Globe|Frost|TunerScale)/.test(m.name)) m.userData.emissiveBase = Math.min(m.emissiveIntensity, key ? cap[key] : 6);
       m.needsUpdate = true;
     }
   });
