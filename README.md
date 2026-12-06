@@ -104,3 +104,11 @@ Tasks, categories and the timetable live in the fashion reference tool (run it a
 - London tickers end in `.L` (e.g. `VUSA.L`); prices quoted in pence are shown in pounds.
 - Add tickers by name or symbol in the box at the top; "Edit" to remove or drag to reorder. The list is kept in localStorage `dash.stocks`.
 - Tests: `python3 -m unittest stocks/test_stocksvc.py`
+
+### Interactive Brokers holdings (read-only)
+"Holdings" in the left column shows your IBKR positions: value, unrealised profit/loss against IBKR's cost basis, and live prices from Yahoo where the ticker maps across (`stocks/ibkr.py`).
+- Setup (once): in IBKR's Client Portal, Performance & Reports → Flex Queries, create an Activity Flex Query with only Open Positions (Summary, all fields), format XML, period Last Business Day. Then Flex Web Service Configuration → turn it on and generate a token. Paste the Query ID and token in Holdings → Set up.
+- The token only fetches Flex reports: it can't trade, move money or change the account. It is saved in `stocks/ibkr.json` (git-ignored, readable only by you, never sent to the browser). Positions are cached in `stocks/data/positions.json`.
+- The page syncs by itself when the last report is over 12 hours old, or press Sync. IBKR tokens expire; when one does, Holdings shows IBKR's message and you generate a new one.
+- No token: run the Flex Query by hand, download it (XML or CSV) and use "Load a report file…".
+- Tests: `python3 -m unittest stocks/test_ibkr.py`

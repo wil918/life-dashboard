@@ -121,3 +121,48 @@ html[data-wall] body.markets { background: rgba(236,234,229,.62) !important; min
 /* pin the current chart to the homepage glass */
 .quote .pin { align-self: center; order: 3; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; padding: 7px 12px; }
 .quote .pin[aria-pressed="true"] { background: #262626; color: #f4f3ef; border-color: #262626; }
+
+/* left column switch + holdings */
+.watch .col-head .seg button { font-size: 9.5px; padding: 4px 8px; }
+.hold-sum { padding: 12px 6px 12px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.hold-sum .label { font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.hold-sum .total { font-size: 26px; font-weight: 300; font-variant-numeric: tabular-nums; margin: 3px 0 2px; }
+.hold-sum .pl { font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.hold-foot { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; color: var(--muted); font-size: 11px; margin-top: 12px; line-height: 1.5; }
+.hold-foot .grow { flex: 1; }
+.hold-foot .err { color: #b8432a; flex-basis: 100%; }
+.hrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 6px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.hrow:hover { background: #efede8; }
+.hrow.nochart { cursor: default; }
+.hrow[aria-current="true"] { background: #262626; color: #f4f3ef; }
+.hrow[aria-current="true"] .nm { color: #c9c6bd; }
+.hrow[aria-current="true"] .up { color: #8fd19c; }
+.hrow[aria-current="true"] .down { color: #f0937a; }
+.hrow .sym { font-weight: 600; letter-spacing: .02em; }
+.hrow .nm { color: var(--muted); font-size: 11.5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.hrow .px { text-align: right; font-variant-numeric: tabular-nums; }
+.hrow .chg { font-size: 11.5px; text-align: right; font-variant-numeric: tabular-nums; }
+.hold-empty { padding: 18px 6px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; line-height: 1.5; }
+.hold-empty button, .ibkr-dialog button:not(.link), .file-btn { font: inherit; font-size: 12.5px; padding: 7px 12px; border-radius: 3px; border: 1px solid var(--border); background: #262626; color: #f4f3ef; cursor: pointer; margin-top: 10px; display: inline-block; }
+.ibkr-dialog button.ghost, .file-btn { background: transparent; color: var(--fg); }
+
+.ibkr-dialog { border: 1px solid var(--border); border-radius: 3px; padding: 22px 24px; width: min(560px, 92vw); background: #f4f3ef; color: var(--fg); box-shadow: 0 18px 40px rgba(0,0,0,.18); }
+.ibkr-dialog::backdrop { background: rgba(38,38,38,.25); }
+.ibkr-dialog h2 { margin: 0 0 6px; font-size: 13px; letter-spacing: .3em; text-transform: uppercase; font-weight: 500; }
+.ibkr-dialog .lede { color: var(--muted); font-size: 12.5px; margin: 0 0 10px; line-height: 1.5; }
+.ibkr-dialog .steps { margin: 0 0 14px; padding-left: 18px; font-size: 12.5px; line-height: 1.55; }
+.ibkr-dialog .steps li { margin-bottom: 5px; }
+.ibkr-dialog .fields { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; }
+.ibkr-dialog label { display: flex; flex-direction: column; gap: 4px; font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.ibkr-dialog input { font: inherit; font-size: 13px; letter-spacing: 0; text-transform: none; padding: 7px 9px; border: 1px solid var(--border); border-radius: 3px; background: #fbfaf8; color: var(--fg); }
+.ibkr-dialog .row { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+.ibkr-dialog .row .grow { flex: 1; }
+.ibkr-dialog .row button { margin-top: 0; }
+.ibkr-dialog .row button[type=submit] { background: #e2561c; border-color: #e2561c; color: #fff; }
+.ibkr-dialog hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0 12px; }
+.ibkr-msg { min-height: 1.2em; font-size: 12px; margin: 10px 0 6px; color: var(--muted); }
+.ibkr-msg.err { color: #b8432a; }
+.file-btn { margin-top: 0; }
+.hrow .nm-1 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.hold-foot button.link, .watch .col-head button.link { background: none !important; border: 0 !important; box-shadow: none !important; padding: 0; font-size: 11px; color: var(--muted); }
+.hold-foot button.link:hover { color: var(--fg); }
