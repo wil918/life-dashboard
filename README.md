@@ -148,5 +148,5 @@ It then asks about music (plays your sleep playlist in Spotify and stops it afte
 fading out over the last minute, with `caffeinate -i` keeping the Mac awake until then) and
 about an alarm (at the time, the Mac's volume is set and your wake playlist plays, or a Mac
 sound loops for 10 minutes; `caffeinate -i` keeps the Mac awake until it rings, so leave it
-plugged in with the lid open). Settings: sleep/sleep.json (git-ignored). Server side: sleep/sleepsvc.py,
+plugged in with the lid open). You can set several alarms, as clock times or "in 8 hours". If Stop isn't pressed, an alarm rings again every 5 minutes for an hour. Presets (Settings › Presets, e.g. Uni days, Weekend) hold the sleep and wake playlists, sleep timer, alarm volume and alarm list, and are picked at the top of the music prompt. Settings: sleep/sleep.json (git-ignored). Server side: sleep/sleepsvc.py,
 background jobs: sleep/runner.py. The first time, macOS asks to let the Terminal control Spotify.
