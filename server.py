@@ -26,6 +26,8 @@ import mal  # noqa: E402  (MyAnimeList import: /api/mal/*)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "assistant"))
 import assistsvc  # noqa: E402  (local chat assistant: /api/assistant/*)
 import fashion_proxy  # noqa: E402  (shared tasks + timetable from the fashion tool: /api/fashion/*)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "stocks"))
+import stocksvc  # noqa: E402  (Markets page prices and news: /api/stocks/*)
 
 PORT = int(os.environ.get("DASH_PORT", "8787"))
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -156,6 +158,9 @@ class Handler(SimpleHTTPRequestHandler):
         if self._fashion("GET") or self._mail("GET") or self._assistant("GET"):
             return
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path.startswith(stocksvc.PREFIX):
+            self._send_json(*stocksvc.handle(parsed.path, urllib.parse.parse_qs(parsed.query)))
+            return
         if parsed.path.startswith("/api/mal/"):
             res = mal.handle(parsed.path, urllib.parse.parse_qs(parsed.query), self.headers)
             self._send_json(*(res or (404, {"error": "not found"})))
