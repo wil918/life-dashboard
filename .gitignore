@@ -11,3 +11,5 @@ stocks/data/
 # Sleep mode: playlist settings and running timer/alarm
 sleep/sleep.json
 sleep/state.json
+# Fashion tool started by the dashboard
+fashion-tool.log

@@ -166,3 +166,16 @@ html[data-wall] body.markets { background: rgba(236,234,229,.62) !important; min
 .hrow .nm-1 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .hold-foot button.link, .watch .col-head button.link { background: none !important; border: 0 !important; box-shadow: none !important; padding: 0; font-size: 11px; color: var(--muted); }
 .hold-foot button.link:hover { color: var(--fg); }
+
+/* average down (DCA) */
+.dca { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; font-size: 12.5px; line-height: 1.5; }
+.dca-head { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; font-variant-numeric: tabular-nums; margin-bottom: 6px; }
+.dca .label { font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.dca-row { margin: 4px 0; font-variant-numeric: tabular-nums; }
+.dca input { font: inherit; width: 74px; padding: 2px 6px; border: 0; border-bottom: 1px solid #262626; background: transparent; color: inherit; text-align: right; font-variant-numeric: tabular-nums; }
+.dca input.short { width: 44px; }
+.dca input:focus { outline: none; border-bottom-color: #e2561c; background: #fbfaf8; }
+.dca output b { font-weight: 600; }
+.dca output .sub { color: var(--muted); font-size: 11.5px; }
+.dca-note { color: var(--muted); font-size: 11px; margin: 6px 0 0; }
+.detail.has-dca .chart { height: clamp(190px, calc(100vh - 520px), 340px); }
