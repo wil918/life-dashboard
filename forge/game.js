@@ -104,7 +104,7 @@ const GRIP_LEN = { standard: 2.4, long: 3.4, servo: 2.4, damped: 2.6 };
 const CORE_W = 2.0, STUB = 1.6;
 const GROUND = 0.68;
 
-let swing = 0, swingDur = 0.15, floaters = [], puffs = [], tracer = 0, t0 = 0, glow = 0;
+let swing = 0, swingDur = 0.15, floaters = [], puffs = [], tracer = 0, t0 = 0, glow = 0, rate = 1, shots = 0;
 
 function rr(x, y, w, h, r) { cx.beginPath(); cx.roundRect(x, y, w, h, r); }
 function dots(x, y, w, h, gap, r, col) {
@@ -278,7 +278,7 @@ function hud3d(dt) {
   cx.clearRect(0, 0, W, H);
   cx.font = `500 11px "Helvetica Neue", Helvetica, Arial, sans-serif`; cx.textBaseline = "top"; cx.fillStyle = COL.muted;
   const L = layout(s.build);
-  const o = { L, build: s.build, held, now: performance.now(), peak: s.peak, view, dt, t: t0, swing, swingDur, tracer, glow, grade: s.grade, melee: L.head !== "barrel", foes: C.FOES, hl: linkHover, oc: s.oc };
+  const o = { L, build: s.build, held, now: performance.now(), peak: s.peak, view, dt, t: t0, swing, swingDur, tracer, glow, rate, shots, grade: s.grade, melee: L.head !== "barrel", foes: C.FOES, hl: linkHover, oc: s.oc };
   if (s.phase === "build") {
     const free = C.slotsOf(s) - s.build.length;
     A3.frame({ ...o, phase: "build", ghost: free, view: [] });
@@ -420,7 +420,7 @@ function absorbEvents() {
     }
   }
   fight.events.length = 0;
-  if (struck) { swingDur = Math.min(0.18, 0.8 / st.rate); swing = swingDur; tracer = 0.06; }
+  if (struck) { swingDur = Math.min(0.18, 0.8 / st.rate); swing = swingDur; tracer = Math.max(0.06, Math.min(0.12, 1.2 / st.rate)); rate = st.rate; shots++; }
 }
 
 // ---------- loop ----------

@@ -92,8 +92,8 @@ function realPart(id, mk, ext, light, oc) {
   g.add(m);
   if (oc) {
     const B = BANDS[id];
-    if (B) for (const x of B[1]) g.add(ring(B[0] * K, 0.02, light, ext.x0 + x * K, 0, 0, "x"));
-    else { const r = Math.min(ext.b.max.y, -ext.b.min.y, ext.b.max.z, -ext.b.min.z) * 0.9 + 0.02; for (const f of [0.2, 0.8]) g.add(ring(r, 0.018, light, ext.len * f, 0, 0, "x")); }
+    if (B) for (const x of B[1]) g.add(ring(B[0] * K, 0.034, light, ext.x0 + x * K, 0, 0, "x"));
+    else { const r = Math.min(ext.b.max.y, -ext.b.min.y, ext.b.max.z, -ext.b.min.z) * 0.9 + 0.02; for (const f of [0.2, 0.8]) g.add(ring(r, 0.03, light, ext.len * f, 0, 0, "x")); }
   }
   return g;
 }
@@ -399,7 +399,8 @@ export function getQuality() {
 // overhead light box and their bounce) into studio.png, stored as sqrt(value / RANGE). The room is
 // drawn unlit with that light; the weapon and foes stay live and cast their shadows onto it.
 const STUDIO_RANGE = 4.0; // must match build_forge_studio.py
-const STUDIO_GAIN = 0.85; // keeps lit white walls under the bloom threshold, so only the blue lights glow
+const STUDIO_GAIN = 0.85;
+const ROOM_MAX = 1.0; // the room is clamped under the bloom threshold, so only the weapon's lights glow
 function loadStudio(scene, onReady) {
   if (new URLSearchParams(location.search).get("room") === "0") return;
   const base = new URL("./models/", import.meta.url).href;
@@ -415,7 +416,8 @@ function loadStudio(scene, onReady) {
         b = new THREE.MeshBasicMaterial({ color: m.color, lightMap: lm });
         b.onBeforeCompile = (sh) => {
           sh.fragmentShader = sh.fragmentShader.replace(/reflectedLight\.indirectDiffuse \+= lightMapTexel\.rgb \* lightMapIntensity \* RECIPROCAL_PI;/,
-            `reflectedLight.indirectDiffuse += lightMapTexel.rgb * lightMapTexel.rgb * ${(STUDIO_RANGE * STUDIO_GAIN).toFixed(2)};`);
+            `reflectedLight.indirectDiffuse += lightMapTexel.rgb * lightMapTexel.rgb * ${(STUDIO_RANGE * STUDIO_GAIN).toFixed(2)};`)
+            .replace("#include <tonemapping_fragment>", `gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(${ROOM_MAX.toFixed(2)}));\n#include <tonemapping_fragment>`);
         };
       }
       b.name = m.name; made.set(m, b); return b;
@@ -473,7 +475,7 @@ export function createArena(canvas) {
   gtao.blendIntensity = 0.85;
   composer.addPass(gtao);
   const bokeh = new BokehPass(scene, cam, { focus: 18, aperture: 0.0005, maxblur: 0.004 }); // the bench only: the room softens behind the weapon
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 128), 0.45, 0.2, 2.0); // threshold above 1: only the blue lights bloom, never white panels
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 128), 0.75, 0.35, 1.25); // threshold above 1 (the room is clamped to 1): only the blue lights bloom
   composer.addPass(bloom);
   composer.addPass(bokeh); // after bloom: its buffer is 8-bit, so it would clip the lights before they bloom
   composer.addPass(new OutputPass());
@@ -507,13 +509,30 @@ export function createArena(canvas) {
 
   // weapon
   const light = new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(2.6), toneMapped: false });
-  const glow = new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(1.3), toneMapped: false }); // the models' lights: far more surface than the blockout ticks, so softer
+  const glow = new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(8), toneMapped: false }); // the models' lights: bright enough to bloom, pulsing with each hit
   const markMat = new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(1.4), toneMapped: false, transparent: true, opacity: 0.55, depthWrite: false });
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body); scene.add(root);
-  let wkey = "", parts = { spins: [], floats: [], tip: new THREE.Object3D(), size: new THREE.Vector3(1, 1, 1), center: new THREE.Vector3() }, markers = [];
-  const tracer = mesh(along(new THREE.CylinderGeometry(0.035, 0.035, 1, 8)), new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(9), toneMapped: false, transparent: true }));
-  tracer.castShadow = false; scene.add(tracer);
+  let wkey = "", parts = { spins: [], rotors: [], floats: [], tip: new THREE.Object3D(), size: new THREE.Vector3(1, 1, 1), center: new THREE.Vector3() }, markers = [];
+  // the gun's beam: a hot core inside a soft sheath, a flash at the muzzle and one where it lands,
+  // and a light at the muzzle that throws blue onto the weapon while it fires
+  const tracer = new THREE.Group();
+  const beamCore = mesh(along(new THREE.CylinderGeometry(0.045, 0.045, 1, 8)), new THREE.MeshBasicMaterial({ color: BLUE.clone().lerp(new THREE.Color(1, 1, 1), 0.35).multiplyScalar(14), toneMapped: false, transparent: true, depthWrite: false }));
+  const beamSheath = mesh(along(new THREE.CylinderGeometry(0.13, 0.13, 1, 12, 1, true)), new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(2.2), toneMapped: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  for (const b of [beamCore, beamSheath]) { b.castShadow = false; b.receiveShadow = false; tracer.add(b); }
+  tracer.visible = false; scene.add(tracer);
+  const flashTex = (() => {
+    const c = document.createElement("canvas"); c.width = c.height = 64;
+    const x = c.getContext("2d"), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.25, "rgba(255,255,255,0.55)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+    x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
+  })();
+  const flash = (k, w) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex, color: BLUE.clone().lerp(new THREE.Color(1, 1, 1), w).multiplyScalar(k), toneMapped: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); sp.visible = false; scene.add(sp); return sp; };
+  const muzzle = flash(4, 0.3), impact = flash(2.5, 0.08);
+  const muzzleLight = new THREE.PointLight(BLUE, 0, 6, 1.6); scene.add(muzzleLight); // always present (intensity 0 when idle), so no shader rebuilds
+  const hideAO = gtao._overrideVisibility.bind(gtao); // the beam and flashes are light, not surfaces: keep them out of the occlusion pass
+  gtao._overrideVisibility = () => { hideAO(); for (const x of [tracer, muzzle, impact]) if (x.visible) { x.visible = false; gtao._visibilityCache.push(x); } };
+  let lastShots = 0, lastShotT = -1, heat = 0, spool = 0, ratchetGo = 0;
 
   function disposeTree(o) { o.traverse((m) => { if (m.geometry && !m.userData.shared) m.geometry.dispose(); }); }
   loadModels(() => { wkey = ""; });
@@ -581,7 +600,7 @@ export function createArena(canvas) {
     const lit = held ? new Set() : linkJoints(build, hl);
     disposeTree(body); body.clear(); markers = [];
     root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.scale.setScalar(1); body.position.set(0, 0, 0);
-    const spins = [], floats = [], main = new Set(mainChain(build)), nodes = new Map(), boxes = [];
+    const spins = [], rotors = [], floats = [], main = new Set(mainChain(build)), nodes = new Map(), boxes = [];
     const butt = new THREE.Group(); body.add(butt);
     butt.add(box(0.4, 0.5, 0.5, MAT.dark, -0.14, 0, 0, 0.1)); butt.add(box(0.05, 0.05, 0.03, light, -0.14, 0, 0.26, 0.01));
     nodes.set(-1, { holder: butt, ...BUTT });
@@ -609,7 +628,7 @@ export function createArena(canvas) {
       if (m.k === "field") { mount = new THREE.Group(); holder.add(mount); floats.push(mount); }
       par.holder.add(holder);
       const p = makePart(m.id), real = realPart(m.id, markOf(m.lvl || 0), ext, glow, oc[m.id] > 0);
-      if (real) { mount.add(real); disposeTree(p.g); }
+      if (real) { mount.add(real); disposeTree(p.g); real.traverse((c) => { if (/_rotor$/.test(c.name)) rotors.push({ o: c, kind: c.name.split("_")[0], a: 0 }); }); }
       else { p.g.scale.set(1, THICK, THICK); mount.add(p.g); if (p.spin) spins.push(p.spin); }
       if (p.float) floats.push(p.float);
       if (HEADS[m.id]) {
@@ -650,7 +669,7 @@ export function createArena(canvas) {
         all.union(wb);
       }
     }
-    parts = { spins, floats, tip, size: all.getSize(new THREE.Vector3()), center: all.getCenter(new THREE.Vector3()) };
+    parts = { spins, rotors, floats, tip, size: all.getSize(new THREE.Vector3()), center: all.getCenter(new THREE.Vector3()) };
   }
 
   // turning the weapon at the bench, and picking sockets
@@ -747,6 +766,25 @@ export function createArena(canvas) {
     if (key !== wkey) { wkey = key; buildWeapon(o.build, o.peak, held, o.hl ?? null, o.oc); probeDirty = true; }
     const t = o.t;
     for (const sp of parts.spins) sp.rotation.z -= o.dt * (o.phase === "fight" ? 6 : 1.5);
+    // the moving parts: the flywheel runs with the weapon's rate, the ratchet clicks round a tooth a
+    // strike, the barrels spool up while firing and run down after
+    const fight = o.phase === "fight", rate = Math.max(0.2, o.rate || 1);
+    const struck = fight && (o.shots || 0) !== lastShots; lastShots = o.shots || 0;
+    const firing = fight && o.view.some((v) => v.foe.hp > 0);
+    heat += ((firing ? 1 : 0) - heat) * Math.min(1, o.dt * (firing ? 3 : 1.2));
+    spool += ((firing ? 1 : 0) - spool) * Math.min(1, o.dt * (firing ? 1.5 : 0.6));
+    if (struck) ratchetGo += Math.min(4, Math.max(1, rate / 12)); // past ~12 hits/s it skips teeth rather than lag behind
+    const fly = fight ? Math.min(26, 2.5 + rate * 0.9) * (0.35 + 0.65 * heat) : 0.5;
+    const bar = fight ? Math.min(34, 4 + rate * 1.4) * spool : 0;
+    const tooth = Math.PI * 2 / 24, click = Math.min(ratchetGo, o.dt * 30);
+    for (const r of parts.rotors) {
+      if (r.kind === "flywheel") r.o.rotation.x -= o.dt * fly;
+      else if (r.kind === "ratchet") r.o.rotation.x -= click * tooth;
+      else r.o.rotation.x += o.dt * bar;
+    }
+    ratchetGo -= click;
+    if (!fight) ratchetGo = 0;
+    glow.color.copy(BLUE).multiplyScalar(6.5 + o.glow * 4 + Math.min(2, o.grade * 0.07));
     parts.floats.forEach((f, i) => { f.position.y = (f.userData.y0 ??= f.position.y) + Math.sin(t * 2.1 + i) * 0.06; if (f.userData.spin !== false && f.children.length === 2) f.rotation.y += o.dt * 0.8; });
     for (const m of markers) m.userData.dot.material.opacity = 0.35 + 0.25 * Math.sin(t * 4);
     light.color.copy(BLUE).multiplyScalar(12 + o.glow * 10 + Math.min(4, o.grade * 0.12)); // well above the lit room, so only these bloom
@@ -758,19 +796,23 @@ export function createArena(canvas) {
       root.position.set(0, 2.2, 0);
       const idle = o.now - touched > 6000 ? Math.sin(t * 0.35) * 0.25 : 0;
       root.rotation.set(pitch, yaw + idle, 0, "XYZ");
-      tracer.visible = false;
+      tracer.visible = muzzle.visible = impact.visible = false; muzzleLight.intensity = 0;
       foes.clear(); drawFoes([]);
     } else {
       const z = parts.size, s = Math.min(1.1, 9 / Math.max(z.x, 1), 4.2 / Math.max(z.y, 1));
       body.position.set(0, 0, 0);
       root.scale.setScalar(s);
       const p = o.swing > 0 ? 1 - o.swing / o.swingDur : 1;
-      let rz = 0, dx = 0;
+      let rz = 0, dx = 0, shake = 0;
       if (o.L.head === "point") dx = Math.sin(p * Math.PI) * 1.0;
       else if (o.melee) { const raise = o.L.head === "weight" ? 0.5 : 0.32; rz = o.swing > 0 ? raise + (-0.1 - raise) * Math.sin(p * Math.PI * 0.5) : raise * 0.6 + Math.sin(t * 1.5) * 0.02; }
-      else dx = -Math.sin(p * Math.PI) * 0.3;
+      else dx = -Math.sin(p * Math.PI) * 0.3 * Math.min(1, 6 / rate); // single shots kick; past ~6/s the sustained shake below takes over
+      if (!o.melee || o.L.head === "point") { // a fast weapon never settles: it chatters against the hand
+        const amp = heat * Math.min(0.16, 0.035 * Math.log2(1 + rate / 3)), n = Math.sin(t * 53.1) * 0.6 + Math.sin(t * 87.7) * 0.4;
+        dx -= amp * (1.2 + 0.8 * n); rz += amp * 0.22 * Math.sin(t * 61.3 + 1.7); shake = amp * 0.35 * Math.sin(t * 73.9);
+      }
       const back = Math.max(0, z.x / 2 - parts.center.x) * s; // anything hanging behind the butt stays on screen
-      root.position.set(-7.7 + dx + Math.min(back, 1.6), 1.9, 0.6);
+      root.position.set(-7.7 + dx + Math.min(back, 1.6), 1.9 + shake, 0.6);
       root.rotation.set(0, -0.16, rz, "XYZ");
     }
     root.updateMatrixWorld(true);
@@ -799,11 +841,20 @@ export function createArena(canvas) {
       drawFoes(draw);
       // tracer for guns
       const tv = o.view.find((v) => v.foe.hp > 0 && foes.get(v));
-      if (!o.melee && o.tracer > 0 && tv) {
-        const fx = foes.get(tv).wx, len = Math.max(0.1, fx - tipW.x);
-        tracer.visible = true; tracer.scale.set(len, 1, 1); tracer.position.set(tipW.x + len / 2, tipW.y, tipW.z);
-        tracer.material.opacity = Math.min(1, o.tracer * 16);
-      } else tracer.visible = false;
+      if (struck) lastShotT = t;
+      const a = Math.max(Math.min(1, o.tracer * 16), 1 - (t - lastShotT) / 0.15); // every shot shows for at least a frame, however slow the frame
+      if (!o.melee && a > 0 && tv) {
+        const f = foes.get(tv), fx = f.wx - f.r * 0.9, len = Math.max(0.1, fx - tipW.x);
+        const pulse = 0.8 + 0.2 * Math.sin(t * 97) * Math.sin(t * 41), w = Math.min(1.6, 0.8 + Math.log2(1 + rate) * 0.12);
+        tracer.visible = true; tracer.position.set(tipW.x + len / 2, tipW.y, tipW.z);
+        beamCore.scale.set(len, w * pulse, w * pulse); beamSheath.scale.set(len, w, w);
+        beamCore.material.opacity = a; beamSheath.material.opacity = a * 0.55 * pulse;
+        muzzle.visible = impact.visible = true;
+        muzzle.position.set(tipW.x + 0.1, tipW.y, tipW.z + 0.05); muzzle.scale.setScalar((0.45 + Math.random() * 0.3) * w * a);
+        impact.position.set(fx, tipW.y, tipW.z + 0.3); impact.scale.setScalar((0.4 + Math.random() * 0.25) * w * a);
+        muzzle.material.opacity = impact.material.opacity = a;
+        muzzleLight.position.set(tipW.x + 0.6, tipW.y + 0.3, tipW.z + 0.8); muzzleLight.intensity = 6 * a * pulse;
+      } else { tracer.visible = muzzle.visible = impact.visible = false; muzzleLight.intensity = 0; }
     }
     if (probeDirty) probe();
     bokeh.enabled = quality === "high" && o.phase === "build";
