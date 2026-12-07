@@ -123,3 +123,6 @@ h1, h2, h3, p { margin: 0; }
   .deck { grid-template-columns: 1fr; }
   .arena-wrap { min-height: 300px; }
 }
+
+/* the module in hand at the 3D bench */
+.btn.held { background: var(--fg); border-color: var(--fg); color: var(--panel-hi); }

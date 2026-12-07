@@ -19,6 +19,7 @@ function load() {
   return C.newState(); // first visit, or a save from an earlier version of the game
 }
 const s = load();
+C.normalize(s.build); // saves from before sockets: one straight line
 let st = C.stats(s);
 function save() {
   s.seen = Date.now();
@@ -77,7 +78,11 @@ new ResizeObserver(() => {
 }).observe(cv);
 if (new URLSearchParams(location.search).get("flat") !== "1") {
   import("./arena3d.js").then((m) => {
-    try { A3 = m.createArena($("arena3d")); if (W) A3.resize(W, H, dpr); draw(0); }
+    try {
+      A3 = m.createArena($("arena3d")); window.forge3d = A3;
+      A3.onSocket = (sock) => { if (held && C.add(s, held, sock)) { held = null; restat(); save(); } };
+      if (W) A3.resize(W, H, dpr); draw(0); refresh();
+    }
     catch (e) { console.warn("Forge: 3D arena unavailable, drawing in 2D", e); A3 = null; }
   }).catch((e) => console.warn("Forge: 3D arena failed to load", e));
 }
@@ -255,12 +260,14 @@ function hud3d(dt) {
   cx.clearRect(0, 0, W, H);
   cx.font = `500 11px "Helvetica Neue", Helvetica, Arial, sans-serif`; cx.textBaseline = "top"; cx.fillStyle = COL.muted;
   const L = layout(s.build);
-  const o = { L, peak: s.peak, view, dt, t: t0, swing, swingDur, tracer, glow, grade: s.grade, melee: L.head !== "barrel", foes: C.FOES };
+  const o = { L, build: s.build, held, now: performance.now(), peak: s.peak, view, dt, t: t0, swing, swingDur, tracer, glow, grade: s.grade, melee: L.head !== "barrel", foes: C.FOES };
   if (s.phase === "build") {
     const free = C.slotsOf(s) - s.build.length;
     A3.frame({ ...o, phase: "build", ghost: free, view: [] });
     cx.fillText(`THE WORKBENCH  ·  ${s.build.length} OF ${C.slotsOf(s)} SLOTS  ·  ${s.points} POINTS LEFT`, 16, 16);
-    if (!L.head) { const m = "Every weapon needs a head. Pick one from the shop."; cx.fillText(m, (W - cx.measureText(m).width) / 2, H - 34); }
+    const m = held ? `Click a glowing socket to fit the ${label(held).split(" · ")[0].toLowerCase()}. Click it in the list again to fit it automatically. Esc puts it back.`
+      : !L.head ? "Every weapon needs a head. Pick one from the shop." : "Pick a module from the shop, then click where it goes. Drag to turn the weapon.";
+    cx.fillText(m, (W - cx.measureText(m).width) / 2, H - 34);
     return;
   }
   A3.frame({ ...o, phase: "fight", ghost: 0 });
@@ -442,13 +449,22 @@ function strikeTap() {
   absorbEvents();
   if (!fight.foes.length) onWon();
 }
-cv.addEventListener("pointerdown", (e) => { e.preventDefault(); strikeTap(); });
+// At the bench the 3D view takes the pointer: drag to turn the weapon, click a socket to fit a module.
+const benchPointer = () => A3 && s.phase === "build";
+cv.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  if (benchPointer()) { cv.setPointerCapture(e.pointerId); A3.pointer("down", e.offsetX, e.offsetY, performance.now()); }
+  else strikeTap();
+});
+cv.addEventListener("pointermove", (e) => { if (benchPointer()) cv.style.cursor = A3.pointer("move", e.offsetX, e.offsetY, performance.now()) || ""; else cv.style.cursor = ""; });
+cv.addEventListener("pointerup", (e) => { if (benchPointer()) A3.pointer("up", e.offsetX, e.offsetY, performance.now()); });
 addEventListener("keydown", (e) => {
   if (e.target.closest?.("input, textarea")) return;
   if (e.key === " " && !e.repeat) { e.preventDefault(); strikeTap(); }
   else if (/^[1-9]$/.test(e.key) && s.phase === "fight") act("up", +e.key - 1);
   else if ((e.key === "e" || e.key === "E") && s.phase === "fight" && !e.repeat) act("enhance");
   else if (e.key === "p" || e.key === "P") setPush(!s.push);
+  else if (e.key === "Escape" && held) { held = null; refresh(); }
   else if (e.key === "Escape" && embedded) window.parent.postMessage({ type: "dash:home" }, location.origin);
 });
 $("back").addEventListener("click", (e) => { if (embedded) { e.preventDefault(); window.parent.postMessage({ type: "dash:home" }, location.origin); } });
@@ -458,7 +474,7 @@ function setPush(on) { s.push = on; $("push").checked = on; if (on) $("banner").
 // ---------- workbench ----------
 // The bench is rebuilt from a string and only written when that string changes,
 // so hover and focus survive the 4-per-second refresh.
-let armed = null, lastRoll = null;
+let armed = null, lastRoll = null, held = null;
 const ROLL = {
   fine: (r) => [`Enhanced to +${r.to}`, false],
   great: (r) => [`Exceptional: +${r.from} to +${r.to}`, false],
@@ -468,7 +484,13 @@ const ROLL = {
 };
 function act(what, arg) {
   switch (what) {
-    case "add": if (C.add(s, arg)) { if (s.phase === "fight") setPush(true); restat(); save(); } break;
+    case "add":
+      // At the bench in 3D: take the module in hand and click a socket on the weapon.
+      // Clicking it again in the list fits it wherever it goes by default.
+      if (A3 && s.phase === "build" && held !== arg) { if (!C.canAdd(s, arg)) { held = arg; refresh(); } break; }
+      held = null;
+      if (C.add(s, arg)) { if (s.phase === "fight") setPush(true); restat(); save(); } else refresh();
+      break;
     case "remove": if (C.remove(s, +arg)) restat(); break;
     case "up": if (C.upgrade(s, +arg)) { setPush(true); restat(); } break;
     case "enhance": {
@@ -481,6 +503,7 @@ function act(what, arg) {
     }
     case "forge":
       if (!C.ready(s)) return;
+      held = null;
       s.phase = "fight"; s.wave = 1; startWave(); restat(); save();
       if (!s.name) nameWeapon(true);
       break;
@@ -501,12 +524,13 @@ document.addEventListener("click", (e) => {
   if (b && !b.disabled) act(b.dataset.act, b.dataset.arg);
 });
 
+const SOCK_WORD = { end: "On the end of the", top: "On top of the", bottom: "Under the", near: "On the near side of the", far: "On the far side of the", field: "Floating off the" };
 function shopHTML(onlyAffordable) {
   const row = (id) => {
     const why = C.canAdd(s, id), cost = C.partCost(id);
     if (onlyAffordable && why) return "";
     return `<li class="item${why ? " off" : ""}"><div><b>${esc(label(id))}</b><small>${esc(C.describe(id))}</small></div>
-      <button class="btn" data-act="add" data-arg="${id}" ${why ? `disabled title="${esc(why)}"` : ""}>${cost} pt</button></li>`;
+      <button class="btn${held === id ? " held" : ""}" data-act="add" data-arg="${id}" ${why ? `disabled title="${esc(why)}"` : ""}>${held === id ? "In hand" : cost + " pt"}</button></li>`;
   };
   const heads = C.headOf(s) ? "" : `<h4>Heads</h4><ul class="shop">${Object.keys(C.HEADS).map(row).join("")}</ul>`;
   const parts = Object.keys(C.PARTS).map(row).join("");
@@ -516,11 +540,12 @@ function shopHTML(onlyAffordable) {
 function benchHTML() {
   const slots = C.slotsOf(s), free = slots - s.build.length;
   if (s.phase === "build") {
-    const fitted = s.build.map((m, i) => `<li class="fit"><div><b>${esc(label(m.id))}</b><small>${esc(C.describe(m.id))}</small></div>
-      <button class="x" data-act="remove" data-arg="${i}" title="Take it off (full refund)" aria-label="Remove ${esc(label(m.id))}">×</button></li>`).join("");
+    const where = (m) => m.p < 0 ? "At the grip end" : `${SOCK_WORD[m.k]} ${label(s.build[m.p].id).split(" · ")[0].toLowerCase()}`;
+    const fitted = s.build.map((m, i) => `<li class="fit"><div><b>${esc(label(m.id))}</b><small>${esc(where(m))} · ${esc(C.describe(m.id))}</small></div>
+      <button class="x" data-act="remove" data-arg="${i}" title="Take it off, with anything fitted to it (full refund)" aria-label="Remove ${esc(label(m.id))}">×</button></li>`).join("");
     return `<section class="panel">
       <div class="panel-head"><h3>Workbench</h3><span class="count"><b>${s.points}</b> points · <b>${s.build.length}/${slots}</b> slots</span></div>
-      <p class="hint">Spend build points on modules: one head, then anything else. The build locks when you forge it; after that, upgrades cost scrap.</p>
+      <p class="hint">Spend build points on modules: one head, then anything else.${A3 ? " Pick one, then click a socket on the weapon: the end of a line, any side, or a field link." : ""} The build locks when you forge it; after that, upgrades cost scrap.</p>
       ${fitted ? `<ul class="fitted">${fitted}</ul>` : ""}
       <button class="btn go wide" data-act="forge" ${C.ready(s) ? "" : "disabled"}>${C.ready(s) ? "Forge it and fight" : "Pick a head first"}</button>
     </section>

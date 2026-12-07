@@ -11,7 +11,11 @@ assert.equal(C.canAdd(s, "lens"), "Leave a slot for a head", "the last slot is k
 assert.ok(C.add(s, "blade"));
 assert.equal(C.canAdd(s, "point"), "No free slot");
 assert.equal(s.points, 10 - C.partCost("flywheel") - C.partCost("magnet") - C.partCost("blade"));
-assert.ok(C.remove(s, 1)); assert.equal(s.build.length, 2);
+assert.ok(C.remove(s, 2)); assert.equal(s.build.length, 2);
+assert.ok(C.add(s, "blade"));
+assert.equal(C.canAdd(s, "barrel"), "No free slot");
+assert.ok(C.remove(s, 1)); assert.equal(s.build.length, 1, "taking a module off takes the blade on its end too");
+assert.ok(C.add(s, "blade"));
 assert.equal(C.canAdd(s, "barrel"), "One head per weapon");
 // prices follow stats: stronger versions of a stat cost more
 assert.ok(C.partCost("prism") > C.partCost("lens"));
@@ -43,3 +47,27 @@ assert.ok(C.buyPerk(s, "points")); assert.equal(s.points, 13, "a points perk bou
 assert.equal(C.marksFor(C.RETIRE_WAVE - 1), 0);
 for (let i = 0; i < 50; i++) { s.build = [{ id: "point", lvl: 0 }]; const n = C.fallbackName(s); const T = C.TRAITS[n.trait]; assert.ok(T && n.value >= T.lo && n.value <= T.hi && n.name); }
 console.log("core ok");
+
+// sockets: a tree of modules
+{
+  const s = C.newState(); s.perks.slots = 5; s.points = 99;
+  assert.ok(C.add(s, "standard"));                       // grip on the butt
+  assert.ok(C.add(s, "flywheel"));                       // carries on along the line
+  assert.deepEqual([s.build[1].p, s.build[1].k], [0, "end"]);
+  assert.ok(C.add(s, "capacitor", { p: 1, k: "bottom" })); // hangs under the flywheel
+  assert.ok(C.add(s, "lens", { p: 2, k: "near" }));        // off the capacitor: grows outwards
+  assert.equal(C.add(s, "coil", { p: 1, k: "bottom" }), false, "socket taken");
+  assert.equal(C.add(s, "blade", { p: 2, k: "end" }), false, "heads only on the main line");
+  assert.ok(C.add(s, "blade", { p: 1, k: "end" }));
+  assert.deepEqual(C.mainChain(s.build), [0, 1, 4]);
+  assert.ok(!C.openSockets(s.build, "coil").some((o) => o.p === 4), "nothing hangs off a head");
+  const pts = s.points;
+  assert.ok(C.remove(s, 2));                               // capacitor and the lens on it
+  assert.equal(s.build.length, 3);
+  assert.equal(s.points, pts + C.partCost("capacitor") + C.partCost("lens"));
+  assert.deepEqual(C.mainChain(s.build), [0, 1, 2]);
+  const old = [{ id: "blade", lvl: 2 }, { id: "coil", lvl: 0 }, { id: "long", lvl: 1 }];
+  C.normalize(old);
+  assert.deepEqual(C.mainChain(old), [2, 1, 0], "old saves become grip, core, head in a line");
+}
+console.log("sockets ok");

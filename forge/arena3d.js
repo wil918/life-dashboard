@@ -11,6 +11,7 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { openSockets, mainChain, HEADS } from "./core.js";
 
 const BG = 0xeff0f2;
 const BLUE = new THREE.Color(0x4d74ff);
@@ -277,40 +278,133 @@ export function createArena(canvas) {
 
   // weapon
   const light = new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(2.6), toneMapped: false });
-  const root = new THREE.Group(); scene.add(root);
-  let wkey = "", parts = { spins: [], floats: [], tip: new THREE.Object3D(), len: 1 }, ghostLines = [];
+  const markMat = new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(1.4), toneMapped: false, transparent: true, opacity: 0.55, depthWrite: false });
+  const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(body); scene.add(root);
+  let wkey = "", parts = { spins: [], floats: [], tip: new THREE.Object3D(), size: new THREE.Vector3(1, 1, 1), center: new THREE.Vector3() }, markers = [];
   const tracer = mesh(along(new THREE.CylinderGeometry(0.035, 0.035, 1, 8)), new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(9), toneMapped: false, transparent: true }));
   tracer.castShadow = false; scene.add(tracer);
 
   function disposeTree(o) { o.traverse((m) => { if (m.geometry) m.geometry.dispose(); }); }
-  function buildWeapon(L, peak, ghost) {
-    ghost = Math.max(0, ghost | 0);
-    disposeTree(root); root.clear(); ghostLines = [];
-    const spins = [], floats = [];
-    let cur = root, x = 0;
-    const put = (p) => { p.g.position.x = x; p.g.scale.set(1, THICK, THICK); cur.add(p.g); x += p.len; if (p.spin) spins.push(p.spin); if (p.float) floats.push(p.float); return p; };
-    const joint = () => { const b = bellows(); put(b); const n = new THREE.Group(); n.position.x = x; n.rotation.z = b.bend; cur.add(n); cur = n; x = 0; };
-    put({ len: 0.36, g: (() => { const g = new THREE.Group(); g.add(box(0.36, 0.5, 0.5, MAT.dark, 0.18, 0, 0, 0.1)); g.add(box(0.05, 0.05, 0.03, light, 0.18, 0, 0.26, 0.01)); return g; })() });
-    if (!L.grips.length) put({ len: 1.6, g: (() => { const g = new THREE.Group(); g.add(cap(0.2, 1.6, MAT.dark, 0.8)); return g; })() });
-    for (const id of L.grips) put(grip(id, light));
-    for (const id of L.cores) { joint(); put(CORE[id](light)); }
-    const tip = new THREE.Object3D();
-    if (L.head) {
-      joint();
-      const h = put(HEAD[L.head](light));
-      tip.position.x = x - h.len + h.tip; cur.add(tip);
-      const ticks = Math.min(15, Math.floor(peak / 2)); // a light for every two grades ever reached
-      for (let i = 0; i < ticks; i++) cur.add(box(0.06, 0.16, 0.03, light, x - h.len + 0.2 + i * 0.12 + (L.head === "blade" ? 0.9 : 0.4), -0.12, L.head === "weight" ? 0.2 : 0.26, 0.01));
-    } else { tip.position.x = x; cur.add(tip); }
-    // empty slots at the bench: outlines of where the next modules would go
-    let gx = x + 0.5;
-    for (let i = 0; i < ghost; i++) {
-      const e = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.1, 1.2, 0.8)), MAT.ghost);
-      e.position.x = gx + 0.55; cur.add(e); ghostLines.push(e); gx += 1.5;
+  const makePart = (id) => (HEAD[id] ? HEAD[id](light) : GRIP_LEN[id] ? grip(id, light) : CORE[id](light));
+  const extCache = new Map();
+  function extOf(id) { // a module's bounds in its own frame, thickness included
+    if (!extCache.has(id)) {
+      const p = makePart(id); p.g.scale.set(1, THICK, THICK); p.g.updateMatrixWorld(true);
+      extCache.set(id, { b: new THREE.Box3().setFromObject(p.g), len: p.len }); disposeTree(p.g);
+    }
+    return extCache.get(id);
+  }
+  const BUTT = { len: 0, b: new THREE.Box3(new THREE.Vector3(-0.36, -0.36, -0.36), new THREE.Vector3(0, 0.36, 0.36)) };
+  const GAP = 0.28, FIELD = 0.75, BEND = 0.012;
+  const DIR = { top: [0, 1, 0], bottom: [0, -1, 0], near: [0, 0, 1], far: [0, 0, -1], field: [0, 0.6, 0.8] };
+  // Where a child sits in its parent's frame.
+  function seat(par, k, ext, onMain) {
+    if (k === "end") return { pos: new THREE.Vector3(par.len + (par === BUTT ? 0 : 0.46), 0, 0), bend: onMain ? BEND : 0 };
+    const pb = par.b, cb = ext.b, x = par.len / 2 - ext.len / 2, pos = new THREE.Vector3(x, 0, 0);
+    if (k === "top") pos.y = pb.max.y + GAP - cb.min.y;
+    if (k === "bottom") pos.y = pb.min.y - GAP - cb.max.y;
+    if (k === "near") pos.z = pb.max.z + GAP - cb.min.z;
+    if (k === "far") pos.z = pb.min.z - GAP - cb.max.z;
+    if (k === "field") { pos.y = (pb.max.y + FIELD - cb.min.y) * 0.6; pos.z = (pb.max.z + FIELD - cb.min.z) * 0.8; }
+    return { pos, bend: 0 };
+  }
+  function neck(holder, par, k) { // the physical link from the parent's surface out to the child
+    const [dx, dy, dz] = DIR[k], x = par.len / 2;
+    const surf = dy > 0 ? par.b.max.y : dy < 0 ? -par.b.min.y : dz > 0 ? par.b.max.z : -par.b.min.z;
+    if (k === "field") { // emitter ring on the parent, field rings towards the floating module
+      const e = ring(0.2, 0.03, light, x, par.b.max.y * 0.6, par.b.max.z * 0.8, "z"); e.lookAt(new THREE.Vector3(x, 10, 13)); holder.add(e);
+      for (let i = 1; i <= 2; i++) { const r = ring(0.14 + i * 0.05, 0.012, light, x, (par.b.max.y + i * 0.22) * 0.6, (par.b.max.z + i * 0.22) * 0.8, "z"); r.lookAt(new THREE.Vector3(x, 10, 13)); holder.add(r); }
+      return;
+    }
+    const n = mesh(new THREE.CylinderGeometry(0.08, 0.08, GAP + 0.1, 12), MAT.metal);
+    const c = box(0.3, 0.3, 0.3, MAT.metal, 0, 0, 0, 0.05);
+    if (dy) { n.position.set(x, dy * (surf + GAP / 2), 0); c.position.set(x, dy * surf, 0); }
+    else { n.rotation.x = Math.PI / 2; n.position.set(x, 0, dz * (surf + GAP / 2)); c.position.set(x, 0, dz * surf); }
+    holder.add(n, c);
+  }
+
+  function buildWeapon(build, peak, held) {
+    disposeTree(body); body.clear(); markers = [];
+    root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.scale.setScalar(1); body.position.set(0, 0, 0);
+    const spins = [], floats = [], main = new Set(mainChain(build)), nodes = new Map(), boxes = [];
+    const butt = new THREE.Group(); body.add(butt);
+    butt.add(box(0.4, 0.5, 0.5, MAT.dark, -0.14, 0, 0, 0.1)); butt.add(box(0.05, 0.05, 0.03, light, -0.14, 0, 0.26, 0.01));
+    nodes.set(-1, { holder: butt, ...BUTT });
+    const tip = new THREE.Object3D(); butt.add(tip);
+    const pending = build.map((m, i) => i);
+    for (let guard = 0; pending.length && guard < 200; guard++) { // parents before children
+      const j = pending.findIndex((i) => nodes.has(build[i].p));
+      if (j < 0) break;
+      const i = pending.splice(j, 1)[0], m = build[i], par = nodes.get(m.p), ext = extOf(m.id);
+      const st = seat(par, m.k, ext, main.has(i));
+      if (m.k === "end" && m.p >= 0) { const b = bellows(); b.g.position.x = par.len; b.g.scale.set(1, THICK, THICK); par.holder.add(b.g); }
+      else if (m.k !== "end") neck(par.holder, par, m.k);
+      const holder = new THREE.Group(); holder.position.copy(st.pos); holder.rotation.z = st.bend;
+      let mount = holder;
+      if (m.k === "field") { mount = new THREE.Group(); holder.add(mount); floats.push(mount); }
+      par.holder.add(holder);
+      const p = makePart(m.id); p.g.scale.set(1, THICK, THICK); mount.add(p.g);
+      if (p.spin) spins.push(p.spin); if (p.float) floats.push(p.float);
+      if (HEADS[m.id]) {
+        tip.removeFromParent(); tip.position.set(p.tip, 0, 0); holder.add(tip);
+        const ticks = Math.min(15, Math.floor(peak / 2)); // a light for every two grades ever reached
+        for (let t = 0; t < ticks; t++) p.g.add(box(0.06, 0.16, 0.03, light, 0.2 + t * 0.12 + (m.id === "blade" ? 0.9 : 0.4), -0.12, m.id === "weight" ? 0.62 : 0.26, 0.01));
+      }
+      nodes.set(i, { holder, len: ext.len, b: ext.b });
     }
     root.updateMatrixWorld(true);
-    const end = new THREE.Vector3(); (ghost ? ghostLines.at(-1) : tip).getWorldPosition(end);
-    parts = { spins, floats, tip, len: Math.max(2, end.x + (ghost ? 0.6 : 0)) };
+    const all = new THREE.Box3().setFromObject(body);
+    for (const [i, n] of nodes) if (i >= 0) boxes.push(n.b.clone().applyMatrix4(n.holder.matrixWorld).expandByScalar(-0.06));
+    if (!build.length) all.set(new THREE.Vector3(-0.4, -0.4, -0.4), new THREE.Vector3(0.4, 0.4, 0.4));
+    // open sockets for the module in hand: a glowing marker where it would sit
+    if (held) {
+      const ext = extOf(held);
+      for (const o of openSockets(build, held)) {
+        const par = nodes.get(o.p); if (!par) continue;
+        const st = seat(par, o.k, ext, o.p === -1 || main.has(o.p));
+        const mat = par.holder.matrixWorld.clone().multiply(new THREE.Matrix4().compose(st.pos, new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, st.bend)), new THREE.Vector3(1, 1, 1)));
+        const wb = ext.b.clone().applyMatrix4(mat);
+        if (boxes.some((b) => b.intersectsBox(wb))) continue; // it would run into another module
+        const g = new THREE.Group(); g.applyMatrix4(mat);
+        const c = ext.b.getCenter(new THREE.Vector3()), sz = ext.b.getSize(new THREE.Vector3());
+        const e = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(sz.x, sz.y, sz.z)), MAT.ghost); e.position.copy(c); e.visible = false; g.add(e);
+        const dot = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12), markMat); dot.position.copy(c); g.add(dot);
+        const hit = new THREE.Mesh(new THREE.SphereGeometry(Math.max(0.45, Math.min(sz.y, sz.z) * 0.5), 10, 8), hitMat); hit.position.copy(c); g.add(hit);
+        hit.userData.sock = o; hit.userData.dot = dot; hit.userData.edge = e;
+        body.add(g); markers.push(hit);
+        all.union(wb);
+      }
+    }
+    parts = { spins, floats, tip, size: all.getSize(new THREE.Vector3()), center: all.getCenter(new THREE.Vector3()) };
+  }
+
+  // turning the weapon at the bench, and picking sockets
+    let yaw = -0.35, pitch = 0.22, drag = null, touched = -1e9, hover = null, onSocket = null;
+  function pick(x, y) { // the socket marker nearest the pointer on screen, within reach
+    let best = null, bd = 30 * 30;
+    for (const m of markers) {
+      const v = m.getWorldPosition(new THREE.Vector3()), [sx, sy] = screen(v.x, v.y, v.z), d = (sx - x) ** 2 + (sy - y) ** 2;
+      if (d < bd) { bd = d; best = m; }
+    }
+    return best;
+  }
+  function pointer(type, x, y, now) {
+    if (type === "down") { drag = { x, y, moved: false }; return; }
+    if (type === "move") {
+      if (drag) {
+        const dx = x - drag.x, dy = y - drag.y;
+        if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+        if (drag.moved) { yaw += dx * 0.01; pitch = Math.max(-0.6, Math.min(0.6, pitch + dy * 0.005)); drag.x = x; drag.y = y; touched = now; }
+      }
+      const h = pick(x, y);
+      if (h !== hover) { if (hover) { hover.userData.dot.scale.setScalar(1); hover.userData.edge.visible = false; } hover = h; if (h) { h.userData.dot.scale.setScalar(1.6); h.userData.edge.visible = true; } }
+      return h ? "pointer" : drag?.moved ? "grabbing" : "grab";
+    }
+    if (type === "up") {
+      const was = drag; drag = null;
+      if (was && !was.moved) { const h = pick(x, y); if (h && onSocket) onSocket(h.userData.sock); }
+    }
   }
 
   // foes
@@ -338,22 +432,27 @@ export function createArena(canvas) {
 
   // One frame. o: { phase, L, peak, ghost, view, dt, t, swing, swingDur, tracer, glow, grade, melee }
   function frame(o) {
-    const key = JSON.stringify([o.L.grips, o.L.cores, o.L.head, Math.min(15, Math.floor(o.peak / 2)), o.phase === "build" ? o.ghost : 0]);
-    if (key !== wkey) { wkey = key; buildWeapon(o.L, o.peak, o.phase === "build" ? o.ghost : 0); }
+    const held = o.phase === "build" ? o.held : null;
+    const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k]), Math.min(15, Math.floor(o.peak / 2)), held]);
+    if (key !== wkey) { wkey = key; buildWeapon(o.build, o.peak, held); }
     const t = o.t;
     for (const sp of parts.spins) sp.rotation.z -= o.dt * (o.phase === "fight" ? 6 : 1.5);
-    for (const f of parts.floats) { f.position.y = 0.25 + Math.sin(t * 2.1) * 0.06; f.rotation.y += o.dt * 0.8; }
+    parts.floats.forEach((f, i) => { f.position.y = (f.userData.y0 ??= f.position.y) + Math.sin(t * 2.1 + i) * 0.06; if (f.userData.spin !== false && f.children.length === 2) f.rotation.y += o.dt * 0.8; });
+    for (const m of markers) m.userData.dot.material.opacity = 0.35 + 0.25 * Math.sin(t * 4);
     light.color.copy(BLUE).multiplyScalar(5 + o.glow * 8 + Math.min(3, o.grade * 0.1));
 
     if (o.phase === "build") {
-      const s = Math.min(1.3, 14 / parts.len);
+      const s = Math.min(1.3, 6.2 / Math.max(1, parts.size.length() / 2)); // fits however it is turned
+      body.position.copy(parts.center).negate();
       root.scale.setScalar(s);
-      root.position.set(-parts.len * s / 2, 1.6, 0);
-      root.rotation.set(0, Math.sin(t * 0.35) * 0.35 - 0.12, 0);
+      root.position.set(0, 2.2, 0);
+      const idle = o.now - touched > 6000 ? Math.sin(t * 0.35) * 0.25 : 0;
+      root.rotation.set(pitch, yaw + idle, 0, "XYZ");
       tracer.visible = false;
       for (const [v, f] of foes) { scene.remove(f.g); disposeTree(f.g); foes.delete(v); }
     } else {
-      const s = Math.min(1.1, 9 / parts.len);
+      const z = parts.size, s = Math.min(1.1, 9 / Math.max(z.x, 1), 4.2 / Math.max(z.y, 1));
+      body.position.set(0, 0, 0);
       root.scale.setScalar(s);
       const p = o.swing > 0 ? 1 - o.swing / o.swingDur : 1;
       let rz = 0, dx = 0;
@@ -361,7 +460,7 @@ export function createArena(canvas) {
       else if (o.melee) { const raise = o.L.head === "weight" ? 0.5 : 0.32; rz = o.swing > 0 ? raise + (-0.1 - raise) * Math.sin(p * Math.PI * 0.5) : raise * 0.6 + Math.sin(t * 1.5) * 0.02; }
       else dx = -Math.sin(p * Math.PI) * 0.3;
       root.position.set(-7.7 + dx, 1.9, 0.6);
-      root.rotation.set(0, -0.16, rz);
+      root.rotation.set(0, -0.16, rz, "XYZ");
     }
     root.updateMatrixWorld(true);
     const tipW = parts.tip.getWorldPosition(new THREE.Vector3());
@@ -402,5 +501,7 @@ export function createArena(canvas) {
     return { tip: screen(tipW.x, tipW.y, tipW.z) };
   }
 
-  return { resize, frame, screen, dispose: () => renderer.dispose() };
+  // screen positions of the open sockets (used by tests and for hints)
+  const sockets = () => markers.map((m) => { const v = m.getWorldPosition(new THREE.Vector3()); return { ...m.userData.sock, xy: screen(v.x, v.y, v.z) }; });
+  return { resize, frame, screen, pointer, sockets, set onSocket(f) { onSocket = f; }, dispose: () => renderer.dispose() };
 }

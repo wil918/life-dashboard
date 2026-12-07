@@ -102,25 +102,76 @@ export function newState() {
 
 // ---------- building ----------
 export const headOf = (s) => s.build.find((m) => HEADS[m.id]);
-export function canAdd(s, id) {
+// Modules form a tree. Each one hangs off a parent (-1 = the butt of the weapon)
+// at a socket: "end" carries on along the parent's line, "top"/"bottom"/"near"/
+// "far" sit alongside it, and "field" floats off it, held by a field link.
+// A head can only go on the end of the main line (the chain of ends from the butt).
+export const SOCKETS = ["end", "top", "bottom", "near", "far", "field"];
+export function mainChain(build) {
+  const out = []; let p = -1;
+  for (;;) { const i = build.findIndex((m) => m.p === p && m.k === "end"); if (i < 0) return out; out.push(i); p = i; }
+}
+export function openSockets(build, id) {
+  const taken = new Set(build.map((m) => m.p + ":" + m.k)), chain = new Set(mainChain(build)), head = id && HEADS[id];
+  const out = [];
+  if (!taken.has("-1:end")) out.push({ p: -1, k: "end" });
+  build.forEach((m, i) => {
+    if (HEADS[m.id]) return; // nothing attaches to a head
+    for (const k of SOCKETS) {
+      if (taken.has(i + ":" + k)) continue;
+      if (head && !(k === "end" && chain.has(i))) continue;
+      out.push({ p: i, k });
+    }
+  });
+  return out;
+}
+// Where a module goes when you don't pick a socket: along the main line until
+// there is a head, then round the main line, nearest the grip first.
+export function autoSocket(build, id) {
+  const open = openSockets(build, id), chain = mainChain(build), tail = chain.length ? chain.at(-1) : -1;
+  const tailEnd = open.find((o) => o.p === tail && o.k === "end");
+  if (tailEnd && (HEADS[id] || !build.some((m) => HEADS[m.id]))) return tailEnd;
+  for (const i of chain) for (const k of ["top", "bottom", "near", "far", "field"]) { const o = open.find((o) => o.p === i && o.k === k); if (o) return o; }
+  return open[0] || null;
+}
+// Saves from before sockets: grips, then cores, then the head, in one line.
+export function normalize(build) {
+  if (build.every((m) => "k" in m)) return build;
+  const order = [...build.keys()].sort((a, b) => rank(build[a].id) - rank(build[b].id));
+  let p = -1;
+  for (const i of order) { build[i].p = p; build[i].k = "end"; p = i; }
+  return build;
+}
+const rank = (id) => (HEADS[id] ? 2 : PARTS[id]?.look === "grip" ? 0 : 1);
+const sameSock = (a, b) => a.p === b.p && a.k === b.k;
+
+export function canAdd(s, id, at) {
   if (s.build.length >= slotsOf(s)) return "No free slot";
   if (partCost(id) > s.points) return "Not enough points";
   if (HEADS[id] && headOf(s)) return "One head per weapon";
   if (!HEADS[id] && !headOf(s) && s.build.length >= slotsOf(s) - 1) return "Leave a slot for a head";
+  const open = openSockets(s.build, id);
+  if (!open.length) return "No free socket";
+  if (at && !open.some((o) => sameSock(o, at))) return "That socket is taken";
   return null;
 }
-export function add(s, id) {
-  if (canAdd(s, id)) return false;
+export function add(s, id, at) {
+  if (canAdd(s, id, at)) return false;
+  const sock = at || autoSocket(s.build, id);
   s.points -= partCost(id);
-  s.build.push({ id, lvl: 0 });
+  s.build.push({ id, lvl: 0, p: sock.p, k: sock.k });
   return true;
 }
 // Only at the workbench, before the first fight of a run: a refund in full.
+// Taking a module off takes everything hanging from it too.
 export function remove(s, index) {
-  if (s.phase !== "build") return false;
-  const [m] = s.build.splice(index, 1);
-  if (m) s.points += partCost(m.id);
-  return !!m;
+  if (s.phase !== "build" || !s.build[index]) return false;
+  const gone = new Set([index]);
+  for (let grew = true; grew;) { grew = false; s.build.forEach((m, i) => { if (!gone.has(i) && gone.has(m.p)) { gone.add(i); grew = true; } }); }
+  const map = new Map(); let n = 0;
+  s.build.forEach((m, i) => { if (gone.has(i)) s.points += partCost(m.id); else map.set(i, n++); });
+  s.build = s.build.filter((_, i) => !gone.has(i)).map((m) => ({ ...m, p: m.p < 0 ? m.p : map.get(m.p) }));
+  return true;
 }
 export const ready = (s) => !!headOf(s);
 
