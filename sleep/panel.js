@@ -225,9 +225,28 @@
     const mon = h("span", { className: "sl-mon", textContent: monitor ? monitorText(monitor) : "Checking…" });
     if (!monitor) api("monitor").then((m) => { monitor = m; mon.textContent = monitorText(m); }).catch(() => { mon.textContent = "Unknown"; });
     wrap.append(row("Presets", presets), pl("playlist", "Sleep playlist"), pl("wake_playlist", "Wake playlist"),
-      row("Alarm volume", vol), row("Monitor speakers", mon), row("Shuffle", shuf), row("Fade out at the end", fade),
+      row("Alarm volume", vol), row("Monitor speakers", mon),
+      row("Test the alarm", button("Ring in 1 minute", () => act(async () => {
+        const r = await api("alarm/test", {});
+        const t = r.alarms.filter((a) => a.id).sort((a, b) => b.at - a.at)[0];
+        note = `Test alarm at ${t ? fmt(t.at) : "in a minute"}, for 45 seconds. Turn the screen off before then to check you hear it with the monitor asleep.`;
+      }))),
+      row("What alarms did", logLink()), row("Shuffle", shuf), row("Fade out at the end", fade),
       choiceButtons(button("Done", () => { step = null; render(); })));
     return wrap;
+  }
+
+  function logLink() {
+    const b = h("button", { type: "button", className: "sl-playlist", textContent: "Show alarm log" });
+    b.addEventListener("click", async () => {
+      try {
+        const r = await api("log");
+        const pre = h("pre", { className: "sl-log", textContent: r.lines.length ? r.lines.join("\n") : "Nothing logged yet." });
+        b.replaceWith(pre);
+        pre.scrollTop = pre.scrollHeight;
+      } catch (err) { b.textContent = err.message; }
+    });
+    return b;
   }
 
   let monitor = null;

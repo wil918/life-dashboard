@@ -8,6 +8,8 @@ Routes (hooked into server.py, prefix /api/sleep/):
   POST music/stop     stop the timer now (pauses Spotify, ends caffeinate)
   POST alarm          {alarms: [{"time": "07:30"} | {"in_hours": 8}, ...]}  replace the alarms
                       ({time: "07:30"} alone still sets one)
+  POST alarm/test     a test alarm in one minute, 45 seconds long, no repeats
+  GET  log            the last lines of alarm.log (what each alarm did)
   POST alarm/stop     {id?}  cancel one alarm, or with no id every alarm (silences a ringing one)
   POST presets        {preset: {id?, name, playlist, wake_playlist, minutes, alarm_volume, alarms}}
   POST presets/delete {id}
@@ -319,6 +321,14 @@ def handle_api(method, path, body=b""):
     if not isinstance(data, dict):
         return 400, {"error": "bad JSON"}
 
+    if method == "GET" and route == "log":
+        try:
+            with open(os.path.join(HERE, "alarm.log")) as f:
+                lines = f.read().splitlines()[-80:]
+        except OSError:
+            lines = []
+        return 200, {"lines": lines}
+
     if method == "GET" and route == "monitor":
         return 200, ddc.probe() if IS_MAC else {"installed": False}
 
@@ -444,6 +454,17 @@ def handle_api(method, path, body=b""):
         if alarms and "time" in alarms[0]:
             s["alarm_time"] = alarms[0]["time"]
         _write(CONFIG, s)
+        return 200, _public_state(st)
+
+    if route == "alarm/test":
+        # rings in a minute for 45 seconds, once: time to let the display go to sleep first
+        s = load_settings()
+        st = load_state()
+        at = time.time() + 60
+        pid, caff = _start_job("alarm", [int(at), s["wake_playlist"] or "-", s["alarm_volume"], 45, 0])
+        st["alarms"].append({"id": "a" + secrets.token_hex(4), "pid": pid, "caff": caff, "at": at,
+                             "time": datetime.fromtimestamp(at).strftime("%H:%M"), "test": True})
+        _write(STATE, st)
         return 200, _public_state(st)
 
     if route == "alarm/stop":

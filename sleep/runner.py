@@ -11,8 +11,16 @@
       If nobody presses Stop (which ends this process), it rings again every
       REPEAT_GAP seconds, for up to REPEAT_FOR seconds after the first ring ends.
 
+      Optional extra args <ring-secs> <repeat 1|0> are used by the "Test alarm" button.
+
 Waiting uses the wall clock in short steps, so a stretch of system sleep can't push it late.
 caffeinate -i -w <this pid> keeps the Mac from idle-sleeping while this runs.
+
+Two things learned from a missed alarm (2026-12-07): the display had gone to sleep, and an
+external monitor in standby plays no sound through its speakers, so the alarm now wakes the
+display and keeps it on while ringing. And several alarms used to ring over each other, one
+pausing Spotify as the next began; now only one alarm rings at a time (RING_LOCK).
+Each alarm writes what it did to alarm.log (GET /api/sleep/log).
 """
 import os
 import subprocess
@@ -28,6 +36,53 @@ ALARM_SOUND_FALLBACK = "/System/Library/Sounds/Glass.aiff"
 RING_SECS = 10 * 60
 REPEAT_GAP = 5 * 60
 REPEAT_FOR = 60 * 60
+MONITOR_WAKE_SECS = 6   # a monitor coming out of standby needs a moment before it plays audio
+HERE = os.path.dirname(os.path.abspath(__file__))
+LOG = os.path.join(HERE, "alarm.log")
+RING_LOCK = os.path.join(HERE, "ringing.pid")
+
+
+def log(msg):
+    try:
+        lines = open(LOG).read().splitlines()[-300:] if os.path.exists(LOG) else []
+        lines.append(time.strftime("%Y-%m-%d %H:%M:%S ") + f"[{os.getpid()}] " + msg)
+        with open(LOG, "w") as f:
+            f.write("\n".join(lines) + "\n")
+    except OSError:
+        pass
+
+
+def _pid_alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def take_ring_lock():
+    """True if this alarm may ring; False if another alarm is already ringing."""
+    try:
+        other = int(open(RING_LOCK).read().strip() or 0)
+    except (OSError, ValueError):
+        other = 0
+    if other and other != os.getpid() and _pid_alive(other):
+        return False
+    with open(RING_LOCK, "w") as f:
+        f.write(str(os.getpid()))
+    return True
+
+
+def wake_display():
+    """Turn the display on (and so the monitor and its speakers) and keep it on while ringing."""
+    try:
+        subprocess.Popen(["caffeinate", "-d", "-u", "-w", str(os.getpid())], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as err:
+        log(f"could not wake the display: {err}")
+    time.sleep(MONITOR_WAKE_SECS)
 
 
 def osa(script, *args):
@@ -91,6 +146,7 @@ end run""", uri)
 
 
 def ring_sound():
+    log("ringing with " + ALARM_SOUND)
     end = time.time() + RING_SECS
     while time.time() < end:
         r = subprocess.run(["afplay", ALARM_SOUND]).returncode
@@ -101,19 +157,37 @@ def ring_sound():
 
 def loud(volume):
     osa("on run argv\nset volume without output muted\nset volume output volume (item 1 of argv as integer)\nend run", int(volume))
-    ddc.set_volume(volume)
+    n = ddc.set_volume(volume)
+    log(f"volume {volume}: Mac set, {n} monitor(s) accepted DDC")
 
 
-def alarm(at, uri, volume, ring=None):
+def alarm(at, uri, volume, ring=None, repeat=True):
     ring = ring or ((lambda: ring_spotify(uri)) if uri and uri != "-" else ring_sound)
+    log(f"alarm set for {time.strftime('%Y-%m-%d %H:%M', time.localtime(at))}")
     wait_until(at)
-    loud(volume)
-    ring()
-    give_up = time.time() + REPEAT_FOR
-    while time.time() + REPEAT_GAP <= give_up:
-        wait_until(time.time() + REPEAT_GAP)
+    late = time.time() - at
+    log("alarm time" + (f", {late / 60:.0f} min late (the Mac was probably asleep)" if late > 90 else ""))
+    if not take_ring_lock():
+        log("another alarm is already ringing; leaving it to that one")
+        return
+    try:
+        wake_display()
         loud(volume)
         ring()
+        give_up = time.time() + REPEAT_FOR
+        while repeat and time.time() + REPEAT_GAP <= give_up:
+            wait_until(time.time() + REPEAT_GAP)
+            log("nobody pressed Stop, ringing again")
+            wake_display()
+            loud(volume)
+            ring()
+        log("done ringing")
+    finally:
+        try:
+            if open(RING_LOCK).read().strip() == str(os.getpid()):
+                os.remove(RING_LOCK)
+        except OSError:
+            pass
 
 
 if __name__ == "__main__":
@@ -121,4 +195,6 @@ if __name__ == "__main__":
     if kind == "timer":
         timer(float(sys.argv[2]), sys.argv[3] == "1")
     elif kind == "alarm":
-        alarm(float(sys.argv[2]), sys.argv[3], int(sys.argv[4]))
+        if len(sys.argv) > 5:
+            RING_SECS = int(sys.argv[5])
+        alarm(float(sys.argv[2]), sys.argv[3], int(sys.argv[4]), repeat=len(sys.argv) <= 6 or sys.argv[6] == "1")
