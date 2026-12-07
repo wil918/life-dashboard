@@ -509,6 +509,7 @@ function act(what, arg) {
       if (C.add(s, arg)) { if (s.phase === "fight") setPush(true); restat(); save(); } else refresh();
       break;
     case "remove": if (C.remove(s, +arg)) restat(); break;
+    case "spin": if (C.spin(s, +arg)) save(); break;
     case "up": if (C.upgrade(s, +arg)) { setPush(true); restat(); } break;
     case "menu": openMod = openMod === +arg ? null : +arg; lastBench = ""; break;
     case "milestone": if (C.buyMilestone(s, +arg)) { const m = s.build[+arg]; setPush(true); restat(); save(); banner(`${label(m.id)}: milestone ×${C.milestoneGain(m.ms - 1)}`); } break;
@@ -663,6 +664,7 @@ function benchHTML() {
   if (s.phase === "build") {
     const where = (m) => m.p < 0 ? "At the grip end" : `${SOCK_WORD[m.k]} ${label(s.build[m.p].id).split(" · ")[0].toLowerCase()}`;
     const fitted = s.build.map((m, i) => `<li class="fit"><div><b>${esc(label(m.id))}</b><small>${esc(where(m))} · ${esc(C.describe(m.id))}</small></div>
+      ${C.canSpin(m) ? `<button class="x spin" data-act="spin" data-arg="${i}" title="Turn it on its socket by 15°${m.r ? ` (now ${m.r * 15}°)` : ""}" aria-label="Turn ${esc(label(m.id))}">↻</button>` : ""}
       <button class="x" data-act="remove" data-arg="${i}" title="Take it off, with anything fitted to it (full refund)" aria-label="Remove ${esc(label(m.id))}">×</button></li>`).join("");
     return `<section class="panel">
       <div class="panel-head"><h3>Workbench</h3><span class="count"><b>${s.points}</b> points · <b>${s.build.length}/${slots}</b> slots</span></div>

@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Forge: model review</title>
+<!-- Every module at every Mark as the game loads it (decimated), with its sockets as small blue
+     dots, and the joint kit. ?id=coil,lens limits the rows; ?sockets=0 hides the dots. -->
+<script type="importmap">
+  { "imports": { "three": "../../vendor/three/three.module.js", "three/addons/": "../../vendor/three/addons/" } }
+</script>
+<style>
+  html, body { margin: 0; background: #e6e7e9; font: 12px/1.3 -apple-system, "Helvetica Neue", Arial, sans-serif; color: #2a2c30; }
+  canvas { display: block; }
+  #info { position: absolute; left: 16px; bottom: 10px; letter-spacing: .08em; text-transform: uppercase; font-size: 11px; color: #6b6f76; }
+</style>
+</head>
+<body>
+<div id="info">Loading…</div>
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+const q = new URLSearchParams(location.search), showSock = q.get("sockets") !== "0";
+const ORDER = ["standard", "long", "damped", "servo", "flywheel", "capacitor", "ratchet", "coil", "lens", "prism", "magnet", "ballast",
+  "blade", "sabre", "cleaver", "point", "barrel", "rifle", "scatter", "weight"];
+const ids = q.get("id") ? q.get("id").split(",") : ORDER;
+const COL = 5.2, ROW = 2.4, LABEL = 2.6;
+const W = Math.round(LABEL * 60 + 5 * COL * 60), rows = ids.length + 1, H = Math.round(rows * ROW * 60 + 60);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setSize(W, H);
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.95;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xe6e7e9);
+scene.add(new THREE.HemisphereLight(0xffffff, 0xb9bcc2, 1.4)); const fill = new THREE.DirectionalLight(0xffffff, 0.7); fill.position.set(5, -2, 4); scene.add(fill);
+const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(-3, 6, 8); scene.add(sun);
+const cam = new THREE.OrthographicCamera(0, W / 60, 0, -H / 60, -50, 50);
+cam.position.set(0, 0, 10); cam.lookAt(0, 0, -1);
+// a three-quarter view, the way the bench rests
+const view = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.22, -0.35, 0, "YXZ"));
+
+const MAT = {
+  panel: new THREE.MeshStandardMaterial({ color: 0xf2f3f4, roughness: 0.36 }),
+  panel2: new THREE.MeshStandardMaterial({ color: 0xd6d8dc, roughness: 0.4 }),
+  dark: new THREE.MeshStandardMaterial({ color: 0x25272c, roughness: 0.42, metalness: 0.35 }),
+  metal: new THREE.MeshStandardMaterial({ color: 0xc9ccd1, roughness: 0.24, metalness: 1 }),
+  satin: new THREE.MeshStandardMaterial({ color: 0xb9bcc1, roughness: 0.5, metalness: 0.9 }),
+  frost: new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, transparent: true, opacity: 0.36, depthWrite: false, clearcoat: 0.6 }),
+  light: new THREE.MeshBasicMaterial({ color: 0x5a7fff }),
+};
+const dotMat = new THREE.MeshBasicMaterial({ color: 0x2f5bff, depthTest: false });
+const ink = (text, x, y, size = 0.26, color = "#2a2c30") => {
+  const c = document.createElement("canvas"), g = c.getContext("2d"), px = 64;
+  g.font = `${px}px -apple-system, Helvetica Neue, Arial`; const w = Math.ceil(g.measureText(text).width) + 8;
+  c.width = w; c.height = px * 1.3; g.font = `${px}px -apple-system, Helvetica Neue, Arial`; g.fillStyle = color; g.fillText(text, 4, px);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(size * w / px * 1.3, size * 1.3), new THREE.MeshBasicMaterial({ map: t, transparent: true }));
+  m.position.set(x + size * w / px * 0.65, y, 5); scene.add(m);
+};
+
+new GLTFLoader().load("./modules.glb", (gl) => {
+  gl.scene.updateMatrixWorld(true);
+  const byName = new Map(); gl.scene.traverse((o) => byName.set(o.name, o));
+  let tris = 0, worst = [0, ""];
+  const put = (src, cx, cy, cell) => {
+    const o = src.clone(true);
+    o.traverse((m) => { if (m.isMesh) { const n = (m.material?.name || "").split(".")[0]; m.material = MAT[n] || MAT.dark; tris += m.geometry.index.count / 3; } });
+    const holder = new THREE.Group(); holder.add(o); o.position.set(0, 0, 0); o.quaternion.identity();
+    for (const c of [...o.children]) if (/_s_/.test(c.name)) { c.removeFromParent(); if (showSock) { const d = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), dotMat); d.position.copy(c.position); d.renderOrder = 9; o.add(d); } }
+    holder.quaternion.copy(view);
+    const b = new THREE.Box3().setFromObject(holder), sz = b.getSize(new THREE.Vector3()), s = Math.min(cell / sz.x, (ROW - 0.5) / sz.y, 1.2);
+    holder.scale.setScalar(s); holder.updateMatrixWorld(true);
+    const b2 = new THREE.Box3().setFromObject(holder), c = b2.getCenter(new THREE.Vector3());
+    holder.position.set(cx - c.x, cy - c.y, 0); scene.add(holder);
+    let t = 0; o.traverse((m) => { if (m.isMesh) t += m.geometry.index.count / 3; }); if (t > worst[0]) worst = [t, src.name];
+    return t;
+  };
+  for (let k = 0; k < 5; k++) ink(`Mk ${["I", "II", "III", "IV", "V"][k]}`, LABEL + k * COL + 0.2, -0.45, 0.24, "#6b6f76");
+  ids.forEach((id, r) => {
+    const y = -(r + 0.5) * ROW - 0.5;
+    ink(id, 0.3, y + 0.1, 0.28);
+    for (let mk = 1; mk <= 5; mk++) {
+      const src = byName.get(`${id}_${mk}`); if (!src) continue;
+      const t = put(src, LABEL + (mk - 0.5) * COL, y, COL - 0.6);
+      ink(`${Math.round(t).toLocaleString()} tris`, LABEL + (mk - 1) * COL + 0.2, y - ROW / 2 + 0.22, 0.17, "#8a8e95");
+    }
+  });
+  const jy = -(ids.length + 0.5) * ROW - 0.5;
+  ink("joints", 0.3, jy + 0.1, 0.28);
+  ["bellows", "long", "collar", "cable", "field"].forEach((k, i) => {
+    const src = byName.get(`joint_${k}`); if (!src) return;
+    put(src, LABEL + (i + 0.5) * COL, jy, 1.6); ink(k, LABEL + i * COL + 0.2, jy - ROW / 2 + 0.22, 0.17, "#8a8e95");
+  });
+  renderer.render(scene, cam);
+  document.getElementById("info").textContent = `${ids.length} modules × 5 Marks · ${Math.round(tris).toLocaleString()} triangles · largest ${worst[1]} (${Math.round(worst[0]).toLocaleString()})`;
+  document.body.dataset.ready = "1";
+});
+</script>
+</body>
+</html>

@@ -303,6 +303,14 @@ export function remove(s, index) {
   return true;
 }
 export const ready = (s) => !!headOf(s);
+// Side parts can be turned on their socket in 15° steps, at the bench only: looks, no stats.
+export const canSpin = (m) => !!m && m.k !== "end" && m.p >= 0;
+export function spin(s, i) {
+  const m = s.build[i];
+  if (s.phase !== "build" || !canSpin(m)) return false;
+  m.r = ((m.r || 0) + 1) % 24;
+  return true;
+}
 
 export const upCost = (m) => Math.ceil((HEADS[m.id] ? 10 : 6 + 4 * partCost(m.id)) * Math.pow(HEADS[m.id] ? 1.16 : 1.18, m.lvl));
 export function upgrade(s, index) {
