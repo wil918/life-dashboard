@@ -11,7 +11,7 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { openSockets, mainChain, HEADS, synergies } from "./core.js";
+import { openSockets, mainChain, HEADS, synergies, baseOf } from "./core.js";
 
 const BG = 0xeff0f2;
 const BLUE = new THREE.Color(0x4d74ff);
@@ -208,6 +208,43 @@ const HEAD = {
   },
 };
 
+// variants: the same family of parts, a different stance
+Object.assign(HEAD, {
+  sabre(L) { // a narrow, slightly swept blade with a light guard
+    const g = new THREE.Group();
+    g.add(box(0.6, 0.5, 0.36, MAT.panel, 0.3, 0, 0, 0.06));
+    g.add(plate([[0.6, -0.18], [4.2, -0.1], [6.0, 0.28], [4.4, 0.2], [0.6, 0.18]], 0.07, MAT.dark));
+    g.add(plate([[0.7, 0.14], [4.3, 0.18], [4.5, 0.24], [0.7, 0.22]], 0.1, MAT.panel));
+    g.add(box(2.8, 0.04, 0.09, L, 2.6, 0.02, 0, 0.01));
+    return { len: 6.0, g, tip: 6.0 };
+  },
+  cleaver(L) { // a deep slab with a squared end
+    const g = new THREE.Group();
+    g.add(box(0.9, 0.8, 0.5, MAT.panel, 0.45, 0, 0, 0.08));
+    g.add(plate([[0.8, -0.35], [4.4, -0.35], [4.6, 1.3], [1.4, 1.1], [0.8, 0.35]], 0.14, MAT.dark));
+    g.add(plate([[1.0, 0.9], [4.3, 1.08], [4.4, 1.22], [1.0, 1.02]], 0.17, MAT.panel));
+    g.add(box(0.05, 1.3, 0.16, L, 4.45, 0.45, 0, 0.01));
+    return { len: 4.6, g, tip: 4.6 };
+  },
+  rifle(L) { // a long thin barrel with a sight on top
+    const g = new THREE.Group();
+    g.add(cyl(0.17, 5.8, MAT.satin, 2.9, 0, 0, 20));
+    g.add(box(1.4, 0.5, 0.44, MAT.panel, 0.7, 0, 0, 0.06));
+    g.add(cap(0.14, 1.1, MAT.dark, 1.6, 0.42, 0)); g.add(ring(0.1, 0.015, L, 2.16, 0.42, 0));
+    for (const x of [1.25, 1.95]) g.add(box(0.1, 0.22, 0.1, MAT.metal, x, 0.3, 0, 0.02)); // the sight's posts
+    g.add(cyl(0.22, 0.4, MAT.dark, 5.7, 0, 0, 20));
+    for (let i = 0; i < 4; i++) g.add(box(0.06, 0.03, 0.06, L, 3.0 + i * 0.5, 0.18, 0, 0.01));
+    return { len: 5.9, g, tip: 5.92 };
+  },
+  scatter(L) { // a short, wide block with three bores
+    const g = new THREE.Group();
+    g.add(box(2.8, 0.9, 0.9, MAT.satin, 1.6, 0, 0, 0.12));
+    for (const [y, z] of [[0.2, 0.2], [0.2, -0.2], [-0.2, 0]]) { g.add(cyl(0.14, 0.4, MAT.dark, 3.1, y, z, 16)); g.add(ring(0.12, 0.015, L, 3.31, y, z)); }
+    g.add(box(0.14, 1.0, 1.0, MAT.panel, 0.1, 0, 0, 0.04));
+    return { len: 3.3, g, tip: 3.32 };
+  },
+});
+
 // ---------- foes ----------
 function foeMesh(type, r) {
   const g = new THREE.Group(), body = MAT.dark.clone(), shell = MAT.panel2.clone(), eye = new THREE.MeshBasicMaterial({ color: FOE_EYE.clone().multiplyScalar(1.5), toneMapped: false });
@@ -226,6 +263,16 @@ function foeMesh(type, r) {
       g.add(mesh(new THREE.SphereGeometry(r, 18, 12), body, 0, r, 0));
       g.add(mesh(new THREE.SphereGeometry(0.2 * r, 10, 8), eye, -0.6 * r, 1.25 * r, 0.6 * r));
       break;
+    case "brute":
+      g.add(box(2.3 * r, 1.9 * r, 1.7 * r, body, 0, 1.05 * r, 0, 0.45 * r));
+      g.add(box(0.5 * r, 0.08 * r, 0.06, eye, -0.7 * r, 1.4 * r, 0.86 * r, 0.02));
+      break;
+    case "bulwark": {
+      g.add(box(1.7 * r, 2.0 * r, 1.3 * r, body, 0, 1.0 * r, 0, 0.15 * r));
+      const sh = box(0.18 * r, 2.3 * r, 1.8 * r, shell, -1.15 * r, 1.15 * r, 0, 0.06 * r); g.add(sh); g.userData.shield = sh;
+      g.add(box(0.06, 1.6 * r, 0.06, eye, -1.26 * r, 1.15 * r, 0.6 * r, 0.01));
+      break;
+    }
     case "warden":
       g.add(box(2.0 * r, 2.3 * r, 1.4 * r, shell, 0, 1.15 * r, 0, 0.18 * r));
       g.add(box(2.06 * r, 0.16 * r, 1.46 * r, body, 0, 0.4 * r, 0, 0.04 * r));
@@ -363,7 +410,7 @@ export function createArena(canvas) {
       if (HEADS[m.id]) {
         tip.removeFromParent(); tip.position.set(p.tip, 0, 0); holder.add(tip);
         const ticks = Math.min(15, Math.floor(peak / 2)); // a light for every two grades ever reached
-        for (let t = 0; t < ticks; t++) p.g.add(box(0.06, 0.16, 0.03, light, 0.2 + t * 0.12 + (m.id === "blade" ? 0.9 : 0.4), -0.12, m.id === "weight" ? 0.62 : 0.26, 0.01));
+        for (let t = 0; t < ticks; t++) p.g.add(box(0.06, 0.16, 0.03, light, 0.2 + t * 0.12 + (baseOf(m.id) === "blade" ? 0.9 : 0.4), -0.12, m.id === "weight" ? 0.62 : m.id === "cleaver" ? 0.4 : 0.26, 0.01));
       }
       nodes.set(i, { holder, mount, len: ext.len, b: ext.b });
     }
@@ -502,6 +549,7 @@ export function createArena(canvas) {
         x += r * 2.2 + 0.15;
         const bob = v.foe.type === "warden" ? 0 : Math.abs(Math.sin(t * 6 + v.bob)) * 0.08;
         f.g.position.set(f.wx, bob, 0);
+        if (f.g.userData.shield) f.g.userData.shield.visible = v.foe.guard > 0; // the guard drops once spent
         f.g.rotation.y = -0.25;
         const fl = Math.min(1, v.flash * 8);
         for (const m of f.mats) m.emissive.setScalar(fl * 0.7);

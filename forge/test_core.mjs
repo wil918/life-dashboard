@@ -105,3 +105,50 @@ console.log("links ok");
   assert.ok(C.stats(t).critX > C.HEADS.blade.critX + 3, "crit multiplier keeps growing past +3");
 }
 console.log("soft caps ok");
+{
+  // prestige tree: a node needs the one above it; respec gives every mark back
+  const s = C.newState(); s.marks = 500;
+  assert.equal(C.buyPerk(s, "alloy"), false, "tier 2 needs tier 1");
+  assert.ok(C.buyPerk(s, "slots")); assert.ok(C.buyPerk(s, "alloy"));
+  assert.equal(C.slotsOf(s), 4);
+  assert.equal(C.canAdd(s, "rifle"), "Unlocks in the prestige tree: Workshop, New heads");
+  assert.ok(C.buyPerk(s, "points")); assert.ok(C.buyPerk(s, "heads")); assert.ok(C.buyPerk(s, "heads"));
+  assert.equal(C.canAdd(s, "rifle"), null);
+  const before = s.marks + C.spentOn(s);
+  assert.ok(C.respec(s)); assert.equal(s.marks, before); assert.equal(C.slotsOf(s), 3);
+}
+console.log("tree ok");
+{
+  // enhance safety: pity after misses, seals stop a drop, annealing stops cracks
+  const s = C.newState(); s.perks.steady = 1; s.grade = 12; s.scrap = 1e12;
+  s.fails = 5; assert.equal(C.odds(12, s).slip, 0); assert.equal(C.odds(12, s).crack, 0);
+  s.fails = 0; assert.ok(C.odds(12, s).crack > 0);
+  s.perks.anneal = 1; assert.equal(C.odds(12, s).crack, 0, "no cracks below +15");
+  s.seals = 1; const r = C.enhance(s, () => 0.9999); // would be the worst roll
+  assert.equal(r.out, "hold"); assert.ok(r.sealed); assert.equal(s.seals, 0); assert.equal(s.grade, 12);
+}
+console.log("enhance safety ok");
+{
+  // reforge rolls a modifier that changes stats; Patents come from all marks ever earned
+  const s = C.newState(); s.points = 99; C.add(s, "blade"); s.phase = "fight"; s.scrap = 1e9;
+  const d0 = C.stats(s).dmg;
+  assert.equal(C.reforge(s, () => 0.999), "exemplary"); assert.ok(C.stats(s).dmg > d0);
+  assert.equal(C.reforge(s, () => 0), "rough"); assert.ok(C.stats(s).dmg < d0);
+  s.marksEver = 125; s.marks = 40; s.perks.slots = 2;
+  assert.equal(C.pendingPatents(s), 5);
+  assert.equal(C.closeWorkshop(s), 5);
+  assert.equal(s.marks, 0); assert.equal(s.perks.slots, 0); assert.equal(C.pendingPatents(s), 0);
+  assert.ok(C.buyPatent(s, "twin")); assert.ok(C.buyPatent(s, "start"));
+  assert.equal(s.wave, 11, "running start");
+  C.add(s, "blade"); s.phase = "fight"; assert.ok(Math.abs(C.stats(s).dmg / d0 - 2) < 1e-9, "twin dies double damage");
+}
+console.log("patents ok");
+{
+  // a bulwark's guard turns aside its first blows whole
+  const f = { foes: [{ type: "bulwark", hp: 10, max: 10, armour: 0, scrap: 1, guard: 2 }], events: [] };
+  const st = { dmg: 5, crit: 0, critX: 2, pierce: 0, targets: 0, cleave: 0, rate: 1, scrapX: 1 };
+  C.step({ ...f, t: 99, cd: 0 }, st, 0.01); // one strike
+  assert.equal(f.foes[0].hp, 10); assert.equal(f.foes[0].guard, 1);
+  assert.ok([41, 42, 43, 44].some((n) => C.waveFoes(n).some((x) => x.type === "brute" || x.type === "bulwark")), "late waves bring the new foes");
+}
+console.log("foes ok");

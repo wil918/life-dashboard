@@ -52,6 +52,16 @@ class NameTest(unittest.TestCase):
         self.assertEqual(forgesvc.name_weapon(dict(SPEC, head="laser"), CFG, opener_for("{}"))[0], 400)
         self.assertEqual(forgesvc.name_weapon(dict(SPEC, modules=["laser"]), CFG, opener_for("{}"))[0], 400)
 
+    def test_final_name_at_retirement(self):
+        op = opener_for(json.dumps({"name": "The Long Margin", "epithet": "Kept Its Line", "lore": "Held wave 60."}))
+        status, out = forgesvc.name_weapon(dict(SPEC, head="sabre", final=True, grade=13, name="Even Margin", modifier="Keen"), CFG, op)
+        self.assertEqual(status, 200)
+        self.assertEqual(out["name"], "The Long Margin")
+        self.assertNotIn("trait", out)
+        self.assertIn("renowned", op.body["messages"][0]["content"])
+        self.assertEqual(forgesvc.tone_for(2), "plain, like a model number")
+        self.assertTrue(forgesvc.tone_for(25).startswith("legendary"))
+
     def test_api_routes(self):
         self.assertEqual(forgesvc.handle_api("POST", "/api/forge/name", b"[1]")[0], 400)
         self.assertEqual(forgesvc.handle_api("GET", "/api/forge/nope", b"")[0], 404)
