@@ -202,7 +202,7 @@
       b.addEventListener("click", () => { step = "edit-" + key; render(); });
       return row(label, b);
     };
-    const vol = h("input", { type: "range", min: 10, max: 100, step: 5, value: s.alarm_volume ?? 50 });
+    const vol = h("input", { type: "range", min: 10, max: 100, step: 5, value: s.alarm_volume ?? 100 });
     vol.addEventListener("change", () => act(async () => { status.settings = (await api("settings", { alarm_volume: +vol.value })).settings; }));
     const fade = h("input", { type: "checkbox", checked: !!s.fade });
     fade.addEventListener("change", () => act(async () => { status.settings = (await api("settings", { fade: fade.checked })).settings; }));
@@ -221,10 +221,21 @@
       step = "preset"; render();
     });
     presets.append(add);
+    // the external monitor's own speakers, set over DDC when the alarm rings (sleep/ddc.py)
+    const mon = h("span", { className: "sl-mon", textContent: monitor ? monitorText(monitor) : "Checking…" });
+    if (!monitor) api("monitor").then((m) => { monitor = m; mon.textContent = monitorText(m); }).catch(() => { mon.textContent = "Unknown"; });
     wrap.append(row("Presets", presets), pl("playlist", "Sleep playlist"), pl("wake_playlist", "Wake playlist"),
-      row("Alarm volume", vol), row("Shuffle", shuf), row("Fade out at the end", fade),
+      row("Alarm volume", vol), row("Monitor speakers", mon), row("Shuffle", shuf), row("Fade out at the end", fade),
       choiceButtons(button("Done", () => { step = null; render(); })));
     return wrap;
+  }
+
+  let monitor = null;
+  function monitorText(m) {
+    if (!m.installed) return "Install m1ddc to set them: brew install m1ddc";
+    if (!m.displays?.length) return "No external monitor found";
+    const name = m.displays[0];
+    return m.volume == null ? `${name} isn't answering volume commands` : `${name}: set with the alarm (now ${m.volume})`;
   }
 
   const spotifyLink = (uri) => { const m = /^spotify:(\w+):(\w+)$/.exec(uri || ""); return m ? `https://open.spotify.com/${m[1]}/${m[2]}` : ""; };
@@ -251,7 +262,7 @@
       }
     };
     drawChips();
-    const vol = h("input", { type: "range", min: 10, max: 100, step: 5, value: p.alarm_volume ?? 50 });
+    const vol = h("input", { type: "range", min: 10, max: 100, step: 5, value: p.alarm_volume ?? 100 });
     vol.addEventListener("input", () => { p.alarm_volume = +vol.value; });
     p.alarms = p.alarms || [];
     wrap.append(row("Name", name), row("Sleep playlist", link("playlist")), row("Wake playlist", link("wake_playlist")),

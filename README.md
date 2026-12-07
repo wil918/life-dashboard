@@ -179,6 +179,7 @@ about an alarm (at the time, the Mac's volume is set and your wake playlist play
 sound loops for 10 minutes; `caffeinate -i` keeps the Mac awake until it rings, so leave it
 plugged in with the lid open). You can set several alarms, as clock times or "in 8 hours". If Stop isn't pressed, an alarm rings again every 5 minutes for an hour. Presets (Settings › Presets, e.g. Uni days, Weekend) hold the sleep and wake playlists, sleep timer, alarm volume and alarm list, and are picked at the top of the music prompt. Settings: sleep/sleep.json (git-ignored). Server side: sleep/sleepsvc.py,
 background jobs: sleep/runner.py. The first time, macOS asks to let the Terminal control Spotify.
+Alarms ring at full volume by default: the Mac's volume, Spotify's, and an external monitor's own speakers, which macOS can't control, set over DDC with [m1ddc](https://github.com/waydabber/m1ddc) (`brew install m1ddc`; works only if the monitor accepts DDC volume, and Settings shows whether it does). 
 
 ## Hi-fi: Spotify now playing
 

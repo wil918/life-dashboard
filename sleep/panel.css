@@ -81,3 +81,4 @@ body.sleep-mode #sleepBtn { color: #ffb37a; }
   color: var(--holo); font: 500 17px "Rajdhani", sans-serif; letter-spacing: .05em; outline: none;
 }
 .sl-input:focus { border-color: rgba(220,245,255,.9); }
+.sl-mon { color: var(--holo-dim); text-align: right; max-width: 330px; }
