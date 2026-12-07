@@ -63,14 +63,24 @@ function onLost() {
 }
 
 // ---------- canvas ----------
+// The weapon and foes are drawn in 3D (arena3d.js) when WebGL is there; this 2D
+// canvas sits on top for the readouts, health bars and numbers. Without WebGL
+// the 2D drawing below does everything, as before.
 const cv = $("arena"), cx = cv.getContext("2d");
-let W = 0, H = 0, dpr = 1;
+let W = 0, H = 0, dpr = 1, A3 = null;
 new ResizeObserver(() => {
   dpr = Math.min(2, window.devicePixelRatio || 1);
   W = cv.clientWidth; H = cv.clientHeight;
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  if (A3) A3.resize(W, H, dpr);
   draw(0);
 }).observe(cv);
+if (new URLSearchParams(location.search).get("flat") !== "1") {
+  import("./arena3d.js").then((m) => {
+    try { A3 = m.createArena($("arena3d")); if (W) A3.resize(W, H, dpr); draw(0); }
+    catch (e) { console.warn("Forge: 3D arena unavailable, drawing in 2D", e); A3 = null; }
+  }).catch((e) => console.warn("Forge: 3D arena failed to load", e));
+}
 
 const COL = { panel: "#f4f3ef", hi: "#fbfaf7", line: "#d3d0c8", groove: "#dcd9d2", fg: "#262626", muted: "#86837b", accent: "#e2561c", dark: "#3b3a37", alu: "#c4c2bb", ok: "#3f8a4f" };
 const HEAD_LEN = { blade: 5.6, barrel: 4.6, point: 5.4, weight: 4.6 };
@@ -239,8 +249,53 @@ function drawFoe(v, x, ground, k) {
   cx.restore();
 }
 
+const BLUE = "#4d74ff";
+function hud3d(dt) {
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cx.clearRect(0, 0, W, H);
+  cx.font = `500 11px "Helvetica Neue", Helvetica, Arial, sans-serif`; cx.textBaseline = "top"; cx.fillStyle = COL.muted;
+  const L = layout(s.build);
+  const o = { L, peak: s.peak, view, dt, t: t0, swing, swingDur, tracer, glow, grade: s.grade, melee: L.head !== "barrel", foes: C.FOES };
+  if (s.phase === "build") {
+    const free = C.slotsOf(s) - s.build.length;
+    A3.frame({ ...o, phase: "build", ghost: free, view: [] });
+    cx.fillText(`THE WORKBENCH  ·  ${s.build.length} OF ${C.slotsOf(s)} SLOTS  ·  ${s.points} POINTS LEFT`, 16, 16);
+    if (!L.head) { const m = "Every weapon needs a head. Pick one from the shop."; cx.fillText(m, (W - cx.measureText(m).width) / 2, H - 34); }
+    return;
+  }
+  A3.frame({ ...o, phase: "fight", ghost: 0 });
+  if (fight) {
+    const f = Math.max(0, fight.t / C.timeFor(fight.n));
+    cx.fillStyle = COL.groove; cx.fillRect(0, 0, W, 3);
+    cx.fillStyle = f < 0.25 ? COL.accent : COL.dark; cx.fillRect(0, 0, W * f, 3);
+    cx.fillStyle = COL.muted;
+  }
+  const lab = fight ? (C.isBoss(fight.n) ? `WAVE ${fight.n}  ·  WARDEN` : `WAVE ${fight.n}  ·  ${fight.foes.length} LEFT`) : `WAVE ${s.wave}`;
+  cx.fillText(lab, 16, 16);
+  if (fight) { const tt = Math.max(0, fight.t).toFixed(1) + " s"; cx.fillText(tt, W - 16 - cx.measureText(tt).width, 16); }
+  if (s.grade) { cx.fillStyle = COL.fg; cx.font = `300 28px "Helvetica Neue", Helvetica, Arial, sans-serif`; cx.fillText("+" + s.grade, 16, 36); cx.font = `500 11px "Helvetica Neue", Helvetica, Arial, sans-serif`; }
+  for (const v of view) {
+    v.flash = Math.max(0, v.flash - dt);
+    if (v.foe.hp <= 0 || v.sy == null) continue;
+    const hw = Math.max(22, v.sr * 60), top = v.sy;
+    cx.fillStyle = "rgba(0,0,0,.08)"; cx.fillRect(v.x - hw / 2, top, hw, 2);
+    cx.fillStyle = v.foe.type === "warden" ? BLUE : COL.dark; cx.fillRect(v.x - hw / 2, top, hw * Math.max(0, v.foe.hp / v.foe.max), 2);
+  }
+  for (const q of puffs) { cx.globalAlpha = Math.max(0, q.life / 0.6); cx.fillStyle = q.c; cx.fillRect(q.x, q.y, q.s, q.s); }
+  cx.globalAlpha = 1;
+  cx.textBaseline = "alphabetic";
+  for (const f of floaters) {
+    cx.globalAlpha = Math.min(1, f.life * 2);
+    cx.fillStyle = f.crit ? BLUE : f.scrap ? COL.ok : COL.muted;
+    cx.font = `${f.crit ? 600 : 500} ${f.crit ? 16 : 13}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+    cx.fillText(f.text, f.x, f.y);
+  }
+  cx.globalAlpha = 1;
+}
+
 function draw(dt) {
   if (!W) return;
+  if (A3) return hud3d(dt);
   cx.setTransform(dpr, 0, 0, dpr, 0, 0);
   cx.clearRect(0, 0, W, H);
   const k = Math.max(0.8, Math.min(2.4, H / 260));
@@ -326,13 +381,14 @@ function absorbEvents() {
     if (e.k === "hit") {
       if (e.main) struck = true;
       if (v) v.flash = 0.12;
-      if (v && e.main && floaters.length < 8) floaters.push({ text: fmt(e.dealt), crit: e.crit, x: v.x - 30 + Math.random() * 50, y: H * GROUND - 90 * Math.min(2, H / 300) - (floaters.length % 4) * 18, life: 0.8 });
+      if (v && e.main && floaters.length < 8) floaters.push({ text: fmt(e.dealt), crit: e.crit, x: v.x - 30 + Math.random() * 50, y: (A3 && v.sy != null ? v.sy - 14 : H * GROUND - 90 * Math.min(2, H / 300)) - (floaters.length % 4) * 18, life: 0.8 });
     } else if (e.k === "kill") {
       s.kills++;
       s.scrap += e.scrap;
       if (v) {
-        for (let i = 0; i < 6 && puffs.length < 60; i++) puffs.push({ x: v.x, y: H * GROUND - 14, vx: (Math.random() - 0.3) * 160, vy: -80 - Math.random() * 120, s: 3 + Math.random() * 3, c: i % 3 ? "#5a5853" : COL.accent, life: 0.6 });
-        floaters.push({ text: "+" + fmt(e.scrap), scrap: true, x: v.x - 10, y: H * GROUND - 50 * Math.min(2, H / 300), life: 0.9 });
+        const by = A3 && v.base != null ? v.base - 20 : H * GROUND - 14;
+        for (let i = 0; i < 6 && puffs.length < 60; i++) puffs.push({ x: v.x, y: by, vx: (Math.random() - 0.3) * 160, vy: -80 - Math.random() * 120, s: 3 + Math.random() * 3, c: i % 3 ? "#5a5853" : (A3 ? BLUE : COL.accent), life: 0.6 });
+        floaters.push({ text: "+" + fmt(e.scrap), scrap: true, x: v.x - 10, y: A3 && v.sy != null ? v.sy - 30 : H * GROUND - 50 * Math.min(2, H / 300), life: 0.9 });
       }
     }
   }

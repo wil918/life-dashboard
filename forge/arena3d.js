@@ -1,0 +1,406 @@
+// Forge: the 3D arena. A blockout pass: every module has a simple shape, one of
+// a few shared materials (white panel, near-black mechanics, metal, frosted
+// shell, glass) and a blue light. Good enough to play with; the real models
+// replace the shapes later without touching the rules.
+// Cost: one shadowed directional light, a tiny baked environment for
+// reflections, half-resolution bloom for the lights, and the page only renders
+// when game.js asks (at most 30 times a second, never while hidden).
+import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+
+const BG = 0xeff0f2;
+const BLUE = new THREE.Color(0x4d74ff);
+const FOE_EYE = new THREE.Color(0xdfe6ff);
+
+// ---------- shared materials ----------
+const MAT = {
+  panel: new THREE.MeshStandardMaterial({ color: 0xf2f3f4, roughness: 0.36, metalness: 0 }),
+  panel2: new THREE.MeshStandardMaterial({ color: 0xd6d8dc, roughness: 0.4, metalness: 0 }),
+  dark: new THREE.MeshStandardMaterial({ color: 0x25272c, roughness: 0.42, metalness: 0.35 }),
+  metal: new THREE.MeshStandardMaterial({ color: 0xc9ccd1, roughness: 0.24, metalness: 1 }),
+  satin: new THREE.MeshStandardMaterial({ color: 0xb9bcc1, roughness: 0.5, metalness: 0.9 }),
+  frost: new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0, transparent: true, opacity: 0.36, depthWrite: false, clearcoat: 0.6 }),
+  glass: new THREE.MeshPhysicalMaterial({ color: 0xdfe7f7, roughness: 0.04, metalness: 0.1, clearcoat: 1, transparent: true, opacity: 0.8 }),
+  ghost: new THREE.LineBasicMaterial({ color: 0xa9adb4, transparent: true, opacity: 0.8 }),
+};
+
+// ---------- geometry helpers (everything is built along +x) ----------
+const along = (g) => g.rotateZ(-Math.PI / 2); // cylinders/capsules: y axis -> x axis
+function mesh(geo, mat, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = mat !== MAT.frost && !mat.isMeshBasicMaterial; m.receiveShadow = true; return m;
+}
+const box = (w, h, d, mat, x, y, z, r = 0.06) => mesh(new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2, h / 2, d / 2)), mat, x, y, z);
+const cyl = (r, len, mat, x, y = 0, z = 0, seg = 20, r2 = r) => mesh(along(new THREE.CylinderGeometry(r, r2, len, seg)), mat, x, y, z);
+const cap = (r, len, mat, x, y = 0, z = 0) => mesh(along(new THREE.CapsuleGeometry(r, Math.max(0.01, len - 2 * r), 6, 18)), mat, x, y, z);
+function ring(r, tube, mat, x, y = 0, z = 0, axis = "x", arc = Math.PI * 2) {
+  const g = new THREE.TorusGeometry(r, tube, 8, 40, arc);
+  if (axis === "x") g.rotateY(Math.PI / 2);
+  else if (axis === "y") g.rotateX(Math.PI / 2);
+  return mesh(g, mat, x, y, z);
+}
+function lathe(profile, mat, x) { // profile: [radius, along] pairs, turned around the x axis
+  const g = new THREE.LatheGeometry(profile.map(([r, a]) => new THREE.Vector2(r, a)), 24);
+  return mesh(along(g), mat, x);
+}
+function plate(points, depth, mat, x = 0, y = 0, z = 0) { // flat shape in the x-y plane, extruded along z
+  const sh = new THREE.Shape(points.map(([a, b]) => new THREE.Vector2(a, b)));
+  const g = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelSize: 0.015, bevelThickness: 0.015, bevelSegments: 1 });
+  g.translate(0, 0, -depth / 2);
+  return mesh(g, mat, x, y, z);
+}
+const spine = (len, x = 0) => cyl(0.09, len, MAT.metal, x + len / 2);
+function clamp(x, dir) { // split ring on the spine with a short neck towards dir (y or z sign)
+  const g = new THREE.Group();
+  g.add(box(0.34, 0.34, 0.34, MAT.metal, x, 0, 0, 0.05));
+  const n = mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.3, 12), MAT.metal);
+  if (dir.z) { n.rotation.x = Math.PI / 2; n.position.set(x, 0, 0.3 * dir.z); }
+  else n.position.set(x, 0.3 * dir.y, 0);
+  g.add(n);
+  return g;
+}
+
+// ---------- modules ----------
+const THICK = 1.45; // cross-sections are drawn slim and thickened here, so the weapon isn't a needle
+
+// Each returns { len, g, light: [meshes], spin, float }.
+const GRIP_LEN = { standard: 2.0, long: 2.9, damped: 2.2, servo: 2.0 };
+function grip(id, L) {
+  const len = GRIP_LEN[id], g = new THREE.Group(), lights = [];
+  g.add(cyl(0.16, len - 0.1, MAT.metal, len / 2));
+  const step = id === "damped" ? 0.42 : 0.26, thick = id === "damped" ? 0.14 : 0.04;
+  for (let x = 0.35; x < len - 0.3; x += step) g.add(cyl(0.2, thick, MAT.dark, x, 0, 0, 16));
+  g.add(cap(0.3, len - 0.2, MAT.frost, len / 2));
+  g.add(cyl(0.27, 0.14, MAT.metal, 0.07)); g.add(cyl(0.27, 0.14, MAT.metal, len - 0.07));
+  if (id === "long") g.add(cyl(0.2, 0.3, MAT.dark, -0.12));
+  if (id === "servo") lights.push(ring(0.31, 0.022, L, len * 0.55));
+  else lights.push(box(0.6, 0.05, 0.04, L, len * 0.55, -0.31, 0.06, 0.01));
+  lights.forEach((m) => g.add(m));
+  return { len, g };
+}
+function bellows() {
+  const g = new THREE.Group(), prof = [[0.01, 0]];
+  for (let i = 0; i <= 8; i++) prof.push([i % 2 ? 0.27 : 0.21, 0.04 + i * 0.04]);
+  prof.push([0.01, 0.4]);
+  g.add(cyl(0.3, 0.06, MAT.metal, 0.03)); g.add(cyl(0.3, 0.06, MAT.metal, 0.43));
+  const b = lathe(prof.map(([r, a]) => [r, a]), MAT.dark, 0.03); g.add(b);
+  return { len: 0.46, g, bend: 0.012 };
+}
+const CORE = {
+  flywheel(L) { // inline: white housing, spinning dark disc behind a frosted cover
+    const g = new THREE.Group(), len = 1.4;
+    g.add(spine(len));
+    g.add(box(1.2, 1.5, 0.5, MAT.panel, 0.7, 0, 0, 0.12));
+    const spin = new THREE.Group(); spin.position.set(0.7, 0, 0);
+    const d = mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.6, 32).rotateX(Math.PI / 2), MAT.dark); spin.add(d);
+    for (let i = 0; i < 3; i++) { const s = box(0.9, 0.06, 0.64, MAT.panel2, 0, 0, 0, 0.02); s.rotation.z = (i * Math.PI) / 3; spin.add(s); }
+    g.add(spin);
+    g.add(mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.66, 32).rotateX(Math.PI / 2), MAT.frost, 0.7));
+    const arc = ring(0.6, 0.02, L, 0.7, 0, 0.34, "z", Math.PI / 3); arc.rotation.z = 2.1; g.add(arc);
+    return { len, g, spin };
+  },
+  ballast(L) { // inline: heavy dark block with metal bands
+    const g = new THREE.Group(), len = 1.2;
+    g.add(spine(len)); g.add(box(1.0, 1.3, 0.9, MAT.dark, 0.6, 0, 0, 0.1));
+    g.add(box(0.1, 1.36, 0.96, MAT.metal, 0.3, 0, 0, 0.03)); g.add(box(0.1, 1.36, 0.96, MAT.metal, 0.9, 0, 0, 0.03));
+    g.add(box(0.3, 0.04, 0.02, L, 0.6, 0.45, 0.46, 0.01));
+    return { len, g };
+  },
+  capacitor(L) { // mounted under: frosted pod with dark cells and a charge light
+    const g = new THREE.Group(), len = 1.1;
+    g.add(spine(len)); g.add(clamp(0.55, { y: -1 }));
+    g.add(cap(0.24, 0.9, MAT.panel, 0.55, -0.72)); g.add(cap(0.3, 1.0, MAT.frost, 0.55, -0.72));
+    for (let i = 0; i < 4; i++) g.add(box(0.1, 0.22, 0.22, MAT.dark, 0.31 + i * 0.16, -0.72, 0.14, 0.02));
+    g.add(box(0.6, 0.05, 0.04, L, 0.55, -1.03, 0.08, 0.01));
+    return { len, g };
+  },
+  ratchet(L) { // inline: toothed collar with a light ring
+    const g = new THREE.Group(), len = 0.8;
+    g.add(spine(len)); g.add(cyl(0.42, 0.6, MAT.panel, 0.4, 0, 0, 28));
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2, t = mesh(new THREE.ConeGeometry(0.08, 0.18, 6), MAT.dark);
+      t.position.set(0.4, Math.cos(a) * 0.48, Math.sin(a) * 0.48); t.rotation.x = a; g.add(t);
+    }
+    g.add(ring(0.43, 0.02, L, 0.4));
+    return { len, g };
+  },
+  lens(L) { // mounted on top: dark housing, glass eye, light ring
+    const g = new THREE.Group(), len = 1.0;
+    g.add(spine(len)); g.add(clamp(0.5, { y: 1 }));
+    const h = mesh(new THREE.CylinderGeometry(0.3, 0.44, 0.5, 4).rotateY(Math.PI / 4), MAT.dark, 0.5, 0.72); g.add(h);
+    g.add(box(0.5, 0.08, 0.5, MAT.panel, 0.5, 1.0, 0, 0.03));
+    g.add(mesh(new THREE.SphereGeometry(0.17, 24, 16), MAT.glass, 0.5, 0.72, 0.3));
+    g.add(ring(0.22, 0.02, L, 0.5, 0.72, 0.3, "z"));
+    return { len, g };
+  },
+  prism(L) { // field link: a glass prism floats off the spine, held by an emitter ring
+    const g = new THREE.Group(), len = 1.0;
+    g.add(spine(len)); g.add(cyl(0.22, 0.3, MAT.dark, 0.5));
+    g.add(ring(0.24, 0.025, L, 0.5));
+    const f = new THREE.Group(); f.position.set(0.5, 0.25, 0.85);
+    f.add(mesh(new THREE.OctahedronGeometry(0.32), MAT.glass));
+    f.add(ring(0.42, 0.015, L, 0, 0, 0, "y"));
+    g.add(f);
+    for (let i = 1; i <= 2; i++) { const r = ring(0.1 + i * 0.05, 0.008, L, 0.5, 0.08 * i, 0.28 * i, "z"); r.material = L; g.add(r); }
+    return { len, g, float: f };
+  },
+  coil(L) { // inline: dark windings in three white bands
+    const g = new THREE.Group(), len = 1.1;
+    g.add(spine(len)); g.add(cyl(0.36, 1.0, MAT.dark, 0.55, 0, 0, 24));
+    for (const x of [0.08, 0.55, 1.02]) g.add(cyl(0.41, 0.12, MAT.panel, x, 0, 0, 24));
+    g.add(box(0.06, 0.06, 0.04, L, 0.55, 0.42, 0, 0.01));
+    return { len, g };
+  },
+  magnet(L) { // mounted on top: two fins swept back, with light ticks
+    const g = new THREE.Group(), len = 0.9;
+    g.add(spine(len)); g.add(clamp(0.45, { y: 1 }));
+    for (const [k, z, a] of [[1.6, 0.12, 0.75], [2.0, -0.12, 0.55]]) {
+      const fin = new THREE.Group(); fin.position.set(0.45, 0.45, z); fin.rotation.z = a;
+      fin.add(box(0.06, k, 0.3, MAT.panel, 0, k / 2, 0, 0.02));
+      fin.add(box(0.07, k * 0.6, 0.08, MAT.dark, 0.01, k * 0.5, 0.08, 0.02));
+      fin.add(box(0.08, 0.1, 0.02, L, 0.02, k * 0.82, 0.16, 0.005));
+      fin.add(box(0.08, 0.1, 0.02, L, 0.02, k * 0.7, 0.16, 0.005));
+      g.add(fin);
+    }
+    return { len, g };
+  },
+};
+const HEAD = {
+  blade(L) {
+    const g = new THREE.Group(), len = 5.6;
+    g.add(box(0.9, 0.7, 0.46, MAT.panel, 0.45, 0, 0, 0.08));
+    g.add(plate([[0.8, -0.3], [4.4, -0.26], [5.6, 0.02], [4.6, 0.3], [0.8, 0.3]], 0.1, MAT.dark));
+    g.add(plate([[0.9, 0.24], [4.5, 0.24], [4.9, 0.18], [4.5, 0.32], [0.9, 0.34]], 0.14, MAT.panel));
+    g.add(plate([[1.0, -0.36], [4.3, -0.33], [4.6, -0.27], [1.0, -0.27]], 0.04, MAT.frost));
+    g.add(box(2.6, 0.06, 0.13, L, 2.9, 0.0, 0, 0.01));
+    return { len, g, tip: 5.6 };
+  },
+  barrel(L) {
+    const g = new THREE.Group(), len = 4.6;
+    g.add(cyl(0.26, 4.3, MAT.satin, 2.15, 0, 0, 24));
+    for (const s of [1, -1]) g.add(plate([[0.8, 0], [3.4, 0.05 * s], [2.6, 0.42 * s], [1.2, 0.36 * s]].map(([a, b]) => [a, b + 0.2 * s]), 0.03, MAT.frost));
+    for (let i = 0; i < 8; i++) g.add(box(0.08, 0.03, 0.08, L, 1.4 + i * 0.28, 0.26, 0, 0.01));
+    g.add(cyl(0.33, 0.32, MAT.dark, 4.44, 0, 0, 24));
+    g.add(ring(0.27, 0.02, L, 4.61));
+    g.add(box(0.12, 0.54, 0.54, MAT.panel, 0.1, 0, 0, 0.04));
+    return { len, g, tip: 4.62 };
+  },
+  point(L) {
+    const g = new THREE.Group(), len = 5.4;
+    g.add(cyl(0.09, 4.0, MAT.metal, 2.0, 0, 0, 14));
+    g.add(cyl(0.2, 0.3, MAT.dark, 3.8, 0, 0, 18));
+    g.add(lathe([[0.01, 0], [0.32, 0.25], [0.4, 0.6], [0.3, 1.1], [0.01, 1.55]], MAT.panel, 3.9));
+    g.add(ring(0.21, 0.02, L, 3.96));
+    g.add(box(0.6, 0.04, 0.03, L, 4.6, 0.1, 0.33, 0.01));
+    return { len, g, tip: 5.45 };
+  },
+  weight(L) {
+    const g = new THREE.Group(), len = 4.6;
+    g.add(cyl(0.12, 2.6, MAT.metal, 1.3, 0, 0, 14));
+    g.add(box(2.2, 2.7, 1.2, MAT.panel, 3.5, 0, 0, 0.16));
+    for (const x of [2.7, 3.5, 4.3]) g.add(box(0.14, 2.74, 1.24, MAT.dark, x, 0, 0, 0.03));
+    g.add(box(0.05, 1.8, 0.03, L, 4.58, 0, 0.6, 0.01));
+    return { len, g, tip: 4.6 };
+  },
+};
+
+// ---------- foes ----------
+function foeMesh(type, r) {
+  const g = new THREE.Group(), body = MAT.dark.clone(), shell = MAT.panel2.clone(), eye = new THREE.MeshBasicMaterial({ color: FOE_EYE.clone().multiplyScalar(1.5), toneMapped: false });
+  const mats = [body, shell];
+  switch (type) {
+    case "crawler":
+      g.add(box(2 * r, 1.2 * r, 1.4 * r, body, 0, 1.1 * r, 0, 0.25 * r));
+      for (const [x, z] of [[-0.6, 0.5], [0.6, 0.5], [-0.6, -0.5], [0.6, -0.5]]) { const l = mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.6 * r, 6), MAT.metal, x * r, 0.3 * r, z * r); l.rotation.z = x * 0.5; g.add(l); }
+      g.add(mesh(new THREE.SphereGeometry(0.13 * r, 12, 8), eye, -0.9 * r, 1.25 * r, 0.4 * r));
+      break;
+    case "shell":
+      for (let i = 0; i < 3; i++) g.add(box((2.3 - i * 0.35) * r, 0.62 * r, (1.8 - i * 0.3) * r, shell, 0, (0.32 + i * 0.6) * r, 0, 0.12 * r));
+      g.add(box(0.7 * r, 0.1 * r, 0.06, eye, -0.5 * r, 1.0 * r, 0.9 * r, 0.02));
+      break;
+    case "mite":
+      g.add(mesh(new THREE.SphereGeometry(r, 18, 12), body, 0, r, 0));
+      g.add(mesh(new THREE.SphereGeometry(0.2 * r, 10, 8), eye, -0.6 * r, 1.25 * r, 0.6 * r));
+      break;
+    case "warden":
+      g.add(box(2.0 * r, 2.3 * r, 1.4 * r, shell, 0, 1.15 * r, 0, 0.18 * r));
+      g.add(box(2.06 * r, 0.16 * r, 1.46 * r, body, 0, 0.4 * r, 0, 0.04 * r));
+      g.add(box(1.4 * r, 0.5 * r, 0.1, MAT.frost, -0.1 * r, 1.7 * r, 0.72 * r, 0.04));
+      g.add(ring(0.24 * r, 0.04 * r, eye, -0.45 * r, 1.7 * r, 0.74 * r, "z"));
+      break;
+  }
+  return { g, mats };
+}
+
+// A small studio for reflections: a white room with a few soft boxes.
+function studioEnv(renderer) {
+  const sc = new THREE.Scene();
+  sc.add(new THREE.Mesh(new THREE.BoxGeometry(20, 10, 20), new THREE.MeshBasicMaterial({ color: 0x8a8d92, side: THREE.BackSide })));
+  const soft = (w, h, x, y, z, ry, k) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 1, 1).multiplyScalar(k), side: THREE.DoubleSide })); m.position.set(x, y, z); m.rotation.y = ry; m.lookAt(0, 0, 0); sc.add(m); };
+  soft(8, 3, 0, 4.9, 0, 0, 1.7); soft(4, 6, -9.5, 1, 2, 0, 1.3); soft(4, 6, 9.5, 1, -2, 0, 1.0); soft(10, 2, 0, -1, 9.5, 0, 0.7);
+  const pm = new THREE.PMREMGenerator(renderer);
+  const tex = pm.fromScene(sc, 0.03).texture;
+  pm.dispose();
+  return tex;
+}
+
+// ---------- the arena ----------
+export function createArena(canvas) {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.92;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(BG);
+  scene.fog = new THREE.Fog(BG, 30, 60);
+  scene.environment = studioEnv(renderer);
+  scene.environmentIntensity = 0.55;
+
+  const cam = new THREE.PerspectiveCamera(30, 2, 0.5, 120);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xc9ccd2, 0.45));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+  sun.position.set(-4, 12, 7); sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02;
+  Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 8, bottom: -6, near: 1, far: 40 });
+  scene.add(sun);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: 0xe1e3e6, roughness: 0.6, metalness: 0 }));
+  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, cam));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 128), 0.45, 0.2, 1.15);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+
+  // weapon
+  const light = new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(2.6), toneMapped: false });
+  const root = new THREE.Group(); scene.add(root);
+  let wkey = "", parts = { spins: [], floats: [], tip: new THREE.Object3D(), len: 1 }, ghostLines = [];
+  const tracer = mesh(along(new THREE.CylinderGeometry(0.035, 0.035, 1, 8)), new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(9), toneMapped: false, transparent: true }));
+  tracer.castShadow = false; scene.add(tracer);
+
+  function disposeTree(o) { o.traverse((m) => { if (m.geometry) m.geometry.dispose(); }); }
+  function buildWeapon(L, peak, ghost) {
+    ghost = Math.max(0, ghost | 0);
+    disposeTree(root); root.clear(); ghostLines = [];
+    const spins = [], floats = [];
+    let cur = root, x = 0;
+    const put = (p) => { p.g.position.x = x; p.g.scale.set(1, THICK, THICK); cur.add(p.g); x += p.len; if (p.spin) spins.push(p.spin); if (p.float) floats.push(p.float); return p; };
+    const joint = () => { const b = bellows(); put(b); const n = new THREE.Group(); n.position.x = x; n.rotation.z = b.bend; cur.add(n); cur = n; x = 0; };
+    put({ len: 0.36, g: (() => { const g = new THREE.Group(); g.add(box(0.36, 0.5, 0.5, MAT.dark, 0.18, 0, 0, 0.1)); g.add(box(0.05, 0.05, 0.03, light, 0.18, 0, 0.26, 0.01)); return g; })() });
+    if (!L.grips.length) put({ len: 1.6, g: (() => { const g = new THREE.Group(); g.add(cap(0.2, 1.6, MAT.dark, 0.8)); return g; })() });
+    for (const id of L.grips) put(grip(id, light));
+    for (const id of L.cores) { joint(); put(CORE[id](light)); }
+    const tip = new THREE.Object3D();
+    if (L.head) {
+      joint();
+      const h = put(HEAD[L.head](light));
+      tip.position.x = x - h.len + h.tip; cur.add(tip);
+      const ticks = Math.min(15, Math.floor(peak / 2)); // a light for every two grades ever reached
+      for (let i = 0; i < ticks; i++) cur.add(box(0.06, 0.16, 0.03, light, x - h.len + 0.2 + i * 0.12 + (L.head === "blade" ? 0.9 : 0.4), -0.12, L.head === "weight" ? 0.2 : 0.26, 0.01));
+    } else { tip.position.x = x; cur.add(tip); }
+    // empty slots at the bench: outlines of where the next modules would go
+    let gx = x + 0.5;
+    for (let i = 0; i < ghost; i++) {
+      const e = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.1, 1.2, 0.8)), MAT.ghost);
+      e.position.x = gx + 0.55; cur.add(e); ghostLines.push(e); gx += 1.5;
+    }
+    root.updateMatrixWorld(true);
+    const end = new THREE.Vector3(); (ghost ? ghostLines.at(-1) : tip).getWorldPosition(end);
+    parts = { spins, floats, tip, len: Math.max(2, end.x + (ghost ? 0.6 : 0)) };
+  }
+
+  // foes
+  const foes = new Map(); // view entry -> { g, mats, wx }
+  const K = 0.034; // foe radius (2D units) -> world units
+
+  let W = 1, H = 1;
+  function resize(w, h, dpr) {
+    W = w; H = h;
+    const pr = Math.min(1.75, dpr);
+    renderer.setPixelRatio(pr); renderer.setSize(w, h, false);
+    composer.setPixelRatio(pr); composer.setSize(w, h);
+    bloom.resolution.set(w / 2, h / 2);
+    cam.aspect = w / h;
+    // keep about 19 units of floor in view across the width
+    const halfW = 8.6, z = halfW / (Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.aspect);
+    cam.position.set(0, 2.2 + z * 0.08, Math.max(12, z));
+    cam.lookAt(0, 1.6, 0);
+    scene.fog.near = cam.position.z + 6; scene.fog.far = cam.position.z + 40;
+    cam.updateProjectionMatrix();
+  }
+
+  const v3 = new THREE.Vector3();
+  function screen(x, y, z) { v3.set(x, y, z).project(cam); return [(v3.x + 1) / 2 * W, (1 - v3.y) / 2 * H]; }
+
+  // One frame. o: { phase, L, peak, ghost, view, dt, t, swing, swingDur, tracer, glow, grade, melee }
+  function frame(o) {
+    const key = JSON.stringify([o.L.grips, o.L.cores, o.L.head, Math.min(15, Math.floor(o.peak / 2)), o.phase === "build" ? o.ghost : 0]);
+    if (key !== wkey) { wkey = key; buildWeapon(o.L, o.peak, o.phase === "build" ? o.ghost : 0); }
+    const t = o.t;
+    for (const sp of parts.spins) sp.rotation.z -= o.dt * (o.phase === "fight" ? 6 : 1.5);
+    for (const f of parts.floats) { f.position.y = 0.25 + Math.sin(t * 2.1) * 0.06; f.rotation.y += o.dt * 0.8; }
+    light.color.copy(BLUE).multiplyScalar(5 + o.glow * 8 + Math.min(3, o.grade * 0.1));
+
+    if (o.phase === "build") {
+      const s = Math.min(1.3, 14 / parts.len);
+      root.scale.setScalar(s);
+      root.position.set(-parts.len * s / 2, 1.6, 0);
+      root.rotation.set(0, Math.sin(t * 0.35) * 0.35 - 0.12, 0);
+      tracer.visible = false;
+      for (const [v, f] of foes) { scene.remove(f.g); disposeTree(f.g); foes.delete(v); }
+    } else {
+      const s = Math.min(1.1, 9 / parts.len);
+      root.scale.setScalar(s);
+      const p = o.swing > 0 ? 1 - o.swing / o.swingDur : 1;
+      let rz = 0, dx = 0;
+      if (o.L.head === "point") dx = Math.sin(p * Math.PI) * 1.0;
+      else if (o.melee) { const raise = o.L.head === "weight" ? 0.5 : 0.32; rz = o.swing > 0 ? raise + (-0.1 - raise) * Math.sin(p * Math.PI * 0.5) : raise * 0.6 + Math.sin(t * 1.5) * 0.02; }
+      else dx = -Math.sin(p * Math.PI) * 0.3;
+      root.position.set(-7.7 + dx, 1.9, 0.6);
+      root.rotation.set(0, -0.16, rz);
+    }
+    root.updateMatrixWorld(true);
+    const tipW = parts.tip.getWorldPosition(new THREE.Vector3());
+
+    if (o.phase === "fight") {
+      // foes line up in front of the weapon, nearest first
+      const live = new Set();
+      let x = tipW.x + 0.5;
+      for (const v of o.view) {
+        if (v.foe.hp <= 0) continue;
+        live.add(v);
+        const r = (o.foes[v.foe.type]?.r || 17) * K;
+        let f = foes.get(v);
+        if (!f) { f = foeMesh(v.foe.type, r); f.wx = 12 + v.i * 1.6; f.r = r; scene.add(f.g); foes.set(v, f); }
+        const target = x + r * 1.1;
+        f.wx += (target - f.wx) * Math.min(1, o.dt * 5);
+        x += r * 2.2 + 0.15;
+        const bob = v.foe.type === "warden" ? 0 : Math.abs(Math.sin(t * 6 + v.bob)) * 0.08;
+        f.g.position.set(f.wx, bob, 0);
+        f.g.rotation.y = -0.25;
+        const fl = Math.min(1, v.flash * 8);
+        for (const m of f.mats) m.emissive.setScalar(fl * 0.7);
+        const sq = 1 - fl * 0.08; f.g.scale.set(1 + fl * 0.05, sq, 1);
+        const top = screen(f.wx, (v.foe.type === "warden" ? 2.4 : 2.2) * r + 0.35, 0);
+        v.x = top[0]; v.sy = top[1]; v.sr = r;
+        v.base = screen(f.wx, 0.2, 0)[1];
+      }
+      for (const [v, f] of foes) if (!live.has(v)) { scene.remove(f.g); disposeTree(f.g); f.mats.forEach((m) => m.dispose()); foes.delete(v); }
+      // tracer for guns
+      const tv = o.view.find((v) => v.foe.hp > 0 && foes.get(v));
+      if (!o.melee && o.tracer > 0 && tv) {
+        const fx = foes.get(tv).wx, len = Math.max(0.1, fx - tipW.x);
+        tracer.visible = true; tracer.scale.set(len, 1, 1); tracer.position.set(tipW.x + len / 2, tipW.y, tipW.z);
+        tracer.material.opacity = Math.min(1, o.tracer * 16);
+      } else tracer.visible = false;
+    }
+    composer.render();
+    return { tip: screen(tipW.x, tipW.y, tipW.z) };
+  }
+
+  return { resize, frame, screen, dispose: () => renderer.dispose() };
+}
