@@ -152,3 +152,36 @@ console.log("patents ok");
   assert.ok([41, 42, 43, 44].some((n) => C.waveFoes(n).some((x) => x.type === "brute" || x.type === "bulwark")), "late waves bring the new foes");
 }
 console.log("foes ok");
+{
+  // Marks follow level; milestones open at each Mark and multiply the module, past Lv 100 too
+  assert.deepEqual([1, 9, 10, 25, 50, 99, 100, 400].map(C.markOf), [1, 1, 2, 3, 4, 4, 5, 5]);
+  assert.equal(C.milestonesOpen(9), 0); assert.equal(C.milestonesOpen(100), 4); assert.equal(C.milestonesOpen(300), 6);
+  assert.equal(C.milestoneMult(4), 1.5 * 2 * 2 * 2); assert.equal(C.milestoneMult(5), 12 * 1.25);
+  const s = C.newState(); s.points = 99; C.add(s, "blade"); C.add(s, "ratchet"); s.phase = "fight";
+  s.build[1].lvl = 12; s.scrap = 0;
+  assert.ok(C.canMilestone(s, 1), "needs scrap");
+  s.scrap = 1e9; const r0 = C.stats(s).rate, d0 = C.stats(s).dmg;
+  assert.ok(C.buyMilestone(s, 1)); assert.equal(C.canMilestone(s, 1), "Next milestone at Lv 25");
+  assert.ok(C.stats(s).rate > r0, "the bonus grows"); assert.ok(Math.abs(C.stats(s).dmg - d0) < 1e-9, "the ratchet's damage cost does not");
+}
+console.log("milestones ok");
+{
+  // overclocks: first clear of each warden per run, milestone wardens always drop, never twice
+  const s = C.newState(); s.points = 99; C.add(s, "blade"); C.add(s, "lens"); s.phase = "fight";
+  assert.equal(C.ocDrop(s, 7, () => 0), null, "not a warden");
+  assert.equal(C.ocDrop(s, 10, () => 0.9), null, "an ordinary warden can miss");
+  assert.equal(C.ocDrop(s, 10, () => 0), null, "and is spent for this run");
+  const d = C.ocDrop(s, 25, () => 0.99); assert.ok(d, "milestone warden always drops");
+  assert.ok(d.fresh); assert.equal(C.ocDrop(s, 25, () => 0), null);
+  assert.ok(C.spawn(25)[0].hp > C.spawn(20)[0].hp * 2, "milestone wardens are harder");
+  const id = d.id, before = C.stats(s);
+  s.oc[id] += 2; assert.ok(C.ocMult(s, id) === 2.5);
+  const after = C.stats(s);
+  assert.ok(id === "lens" ? after.crit > before.crit : after.dmg > before.dmg, "stacks grow the module");
+  // kept through retirement, wiped by closing the workshop; moving costs marks at the bench
+  s.best = 30; C.retire(s); assert.equal(s.oc[id], 3); assert.equal(s.bossBest, 0, "a new run can earn again");
+  s.marks = 4; assert.ok(C.moveOc(s, id, "magnet", 2)); assert.equal(s.marks, 0); assert.equal(s.oc.magnet, 2);
+  assert.ok(!C.moveOc(s, id, "magnet", 1), "no marks left");
+  s.marksEver = 100; C.closeWorkshop(s); assert.deepEqual(s.oc, {}); assert.ok(s.ocSeen[C.ocFamily(id)], "what the family does stays known");
+}
+console.log("overclocks ok");
