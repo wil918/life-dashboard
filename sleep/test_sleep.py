@@ -122,6 +122,14 @@ class SleepTest(unittest.TestCase):
         self.assertEqual(self.post("alarm", {"alarms": [{"in_hours": 30}]})[0], 400)
         self.assertEqual(self.post("alarm", {"alarms": [{"time": "07:00"}] * 9})[0], 400)
 
+    def test_test_alarm_rings_once_shortly(self):
+        st, body = self.post("alarm/test", {})
+        self.assertEqual(st, 200)
+        runner_argv = self.spawned[0]
+        self.assertAlmostEqual(int(runner_argv[3]), time.time() + 60, delta=3)
+        self.assertEqual(runner_argv[6:], ["45", "0"])
+        self.assertEqual(len(body["alarms"]), 1)
+
     def test_old_single_alarm_state_is_migrated(self):
         sleepsvc._write(sleepsvc.STATE, {"alarm": {"pid": 5, "caff": 6, "at": time.time() + 60, "time": "07:30"}})
         st, body = sleepsvc.handle_api("GET", "/api/sleep/status")
@@ -203,22 +211,42 @@ class RunnerTest(unittest.TestCase):
     def test_alarm_rings_again_every_5_minutes_for_an_hour(self):
         import runner
         clock = [1000.0]
-        rings, louds = [], []
+        rings, louds, wakes = [], [], []
         with mock.patch.object(runner.time, "time", lambda: clock[0]), \
              mock.patch.object(runner, "wait_until", lambda t: clock.__setitem__(0, max(clock[0], t))), \
              mock.patch.object(runner, "osa", lambda *a: ""), \
-             mock.patch.object(runner.ddc, "set_volume", lambda v: louds.append(v)):
+             mock.patch.object(runner.ddc, "set_volume", lambda v: louds.append(v) or 1), \
+             mock.patch.object(runner, "wake_display", lambda: wakes.append(clock[0])), \
+             mock.patch.object(runner, "log", lambda m: None), \
+             mock.patch.object(runner, "RING_LOCK", os.path.join(tempfile.mkdtemp(), "ringing.pid")):
             def ring():
                 rings.append(clock[0])
                 clock[0] += runner.RING_SECS
             runner.alarm(2000, "-", 50, ring=ring)
         self.assertEqual(rings[0], 2000)
         self.assertEqual(louds, [50] * len(rings))   # volume set again before every ring
+        self.assertEqual(wakes, rings)               # and the display woken before every ring
         gaps = {round(b - a) for a, b in zip(rings, rings[1:])}
         self.assertEqual(gaps, {runner.RING_SECS + runner.REPEAT_GAP})
         first_end = 2000 + runner.RING_SECS
         self.assertLessEqual(rings[-1], first_end + runner.REPEAT_FOR)
         self.assertGreater(rings[-1] + runner.RING_SECS + runner.REPEAT_GAP, first_end + runner.REPEAT_FOR)
+
+    def test_only_one_alarm_rings_at_a_time(self):
+        import runner
+        lock = os.path.join(tempfile.mkdtemp(), "ringing.pid")
+        with open(lock, "w") as f:
+            f.write(str(os.getppid()))   # a live process that is "already ringing"
+        rings = []
+        with mock.patch.object(runner, "RING_LOCK", lock), mock.patch.object(runner, "wait_until", lambda t: None), \
+             mock.patch.object(runner, "log", lambda m: None), mock.patch.object(runner, "wake_display", lambda: None), \
+             mock.patch.object(runner, "loud", lambda v: None):
+            runner.alarm(time.time(), "-", 100, ring=lambda: rings.append(1))
+            self.assertEqual(rings, [])
+            os.remove(lock)
+            runner.alarm(time.time(), "-", 100, ring=lambda: rings.append(1), repeat=False)
+            self.assertEqual(rings, [1])
+            self.assertFalse(os.path.exists(lock))   # released when done
 
 
 if __name__ == "__main__":
