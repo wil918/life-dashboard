@@ -137,3 +137,14 @@ h1, h2, h3, p { margin: 0; }
 .gauge i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--dark); border-radius: 2px; }
 .gauge.mark i { width: 2px; left: 50%; top: -3px; bottom: -3px; margin-left: -1px; }
 .gauge.mark::before { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: #b9b6ae; }
+
+/* links: synergies in play, and the full list */
+.linkl { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.linkl li { display: grid; grid-template-columns: 64px 1fr; gap: 10px; align-items: baseline; padding: 2px 0; }
+.linkl .k { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.linkl b { font-weight: 500; }
+.linkl small { display: block; color: var(--muted); }
+.linkl li.link b::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #4d74ff; margin-right: 7px; vertical-align: 1px; }
+.linkl li.link:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.linkl.off li { opacity: .7; }
+.linkl li.link.cost b::before { background: #b9b6ae; }

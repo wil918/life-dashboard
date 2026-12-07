@@ -11,7 +11,7 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { openSockets, mainChain, HEADS } from "./core.js";
+import { openSockets, mainChain, HEADS, synergies } from "./core.js";
 
 const BG = 0xeff0f2;
 const BLUE = new THREE.Color(0x4d74ff);
@@ -309,7 +309,7 @@ export function createArena(canvas) {
     if (k === "field") { pos.y = (pb.max.y + FIELD - cb.min.y) * 0.6; pos.z = (pb.max.z + FIELD - cb.min.z) * 0.8; }
     return { pos, bend: 0 };
   }
-  function neck(holder, par, k) { // the physical link from the parent's surface out to the child
+  function neck(holder, par, k, on) { // the physical link from the parent's surface out to the child
     const [dx, dy, dz] = DIR[k], x = par.len / 2;
     const surf = dy > 0 ? par.b.max.y : dy < 0 ? -par.b.min.y : dz > 0 ? par.b.max.z : -par.b.min.z;
     if (k === "field") { // emitter ring on the parent, field rings towards the floating module
@@ -322,9 +322,21 @@ export function createArena(canvas) {
     if (dy) { n.position.set(x, dy * (surf + GAP / 2), 0); c.position.set(x, dy * surf, 0); }
     else { n.rotation.x = Math.PI / 2; n.position.set(x, 0, dz * (surf + GAP / 2)); c.position.set(x, 0, dz * surf); }
     holder.add(n, c);
+    if (on) { const r = ring(0.2, 0.03, light, 0, 0, 0, dy ? "y" : "z"); r.position.copy(n.position); holder.add(r); }
   }
 
-  function buildWeapon(build, peak, held) {
+  // The joints an active link runs through: a child's joint when its parent is in the same link.
+  function linkJoints(build, only) {
+    const out = new Set();
+    synergies(build).forEach((x, n) => {
+      if (x.rule.cost || (only != null && n !== only)) return; // costs don't light up
+      const ms = new Set(x.members);
+      for (const i of x.members) if (ms.size === 1 || ms.has(build[i].p)) out.add(i);
+    });
+    return out;
+  }
+  function buildWeapon(build, peak, held, hl) {
+    const lit = held ? new Set() : linkJoints(build, hl);
     disposeTree(body); body.clear(); markers = [];
     root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.scale.setScalar(1); body.position.set(0, 0, 0);
     const spins = [], floats = [], main = new Set(mainChain(build)), nodes = new Map(), boxes = [];
@@ -338,8 +350,10 @@ export function createArena(canvas) {
       if (j < 0) break;
       const i = pending.splice(j, 1)[0], m = build[i], par = nodes.get(m.p), ext = extOf(m.id);
       const st = seat(par, m.k, ext, main.has(i));
-      if (m.k === "end" && m.p >= 0) { const b = bellows(); b.g.position.x = par.len; b.g.scale.set(1, THICK, THICK); par.holder.add(b.g); }
-      else if (m.k !== "end") neck(par.holder, par, m.k);
+      if (m.k === "end" && m.p >= 0) {
+        const b = bellows(); b.g.position.x = par.len; b.g.scale.set(1, THICK, THICK); par.holder.add(b.g);
+        if (lit.has(i)) par.holder.add(ring(0.5, 0.03, light, par.len + 0.23)); // a lit band: a link runs through this joint
+      } else if (m.k !== "end") neck(par.holder, par, m.k, lit.has(i));
       const holder = new THREE.Group(); holder.position.copy(st.pos); holder.rotation.z = st.bend;
       let mount = holder;
       if (m.k === "field") { mount = new THREE.Group(); holder.add(mount); floats.push(mount); }
@@ -351,7 +365,15 @@ export function createArena(canvas) {
         const ticks = Math.min(15, Math.floor(peak / 2)); // a light for every two grades ever reached
         for (let t = 0; t < ticks; t++) p.g.add(box(0.06, 0.16, 0.03, light, 0.2 + t * 0.12 + (m.id === "blade" ? 0.9 : 0.4), -0.12, m.id === "weight" ? 0.62 : 0.26, 0.01));
       }
-      nodes.set(i, { holder, len: ext.len, b: ext.b });
+      nodes.set(i, { holder, mount, len: ext.len, b: ext.b });
+    }
+    if (hl != null) { // the hovered link: outline the modules it runs through
+      const x = synergies(build)[hl];
+      for (const i of x ? x.members : []) {
+        const n = nodes.get(i); if (!n) continue;
+        const c = n.b.getCenter(new THREE.Vector3()), sz = n.b.getSize(new THREE.Vector3()).addScalar(0.18);
+        const e = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(sz.x, sz.y, sz.z)), MAT.ghost); e.position.copy(c); n.mount.add(e);
+      }
     }
     root.updateMatrixWorld(true);
     const all = new THREE.Box3().setFromObject(body);
@@ -433,8 +455,8 @@ export function createArena(canvas) {
   // One frame. o: { phase, L, peak, ghost, view, dt, t, swing, swingDur, tracer, glow, grade, melee }
   function frame(o) {
     const held = o.phase === "build" ? o.held : null;
-    const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k]), Math.min(15, Math.floor(o.peak / 2)), held]);
-    if (key !== wkey) { wkey = key; buildWeapon(o.build, o.peak, held); }
+    const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k]), Math.min(15, Math.floor(o.peak / 2)), held, o.hl ?? null]);
+    if (key !== wkey) { wkey = key; buildWeapon(o.build, o.peak, held, o.hl ?? null); }
     const t = o.t;
     for (const sp of parts.spins) sp.rotation.z -= o.dt * (o.phase === "fight" ? 6 : 1.5);
     parts.floats.forEach((f, i) => { f.position.y = (f.userData.y0 ??= f.position.y) + Math.sin(t * 2.1 + i) * 0.06; if (f.userData.spin !== false && f.children.length === 2) f.rotation.y += o.dt * 0.8; });

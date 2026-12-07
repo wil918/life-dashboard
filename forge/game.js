@@ -260,7 +260,7 @@ function hud3d(dt) {
   cx.clearRect(0, 0, W, H);
   cx.font = `500 11px "Helvetica Neue", Helvetica, Arial, sans-serif`; cx.textBaseline = "top"; cx.fillStyle = COL.muted;
   const L = layout(s.build);
-  const o = { L, build: s.build, held, now: performance.now(), peak: s.peak, view, dt, t: t0, swing, swingDur, tracer, glow, grade: s.grade, melee: L.head !== "barrel", foes: C.FOES };
+  const o = { L, build: s.build, held, now: performance.now(), peak: s.peak, view, dt, t: t0, swing, swingDur, tracer, glow, grade: s.grade, melee: L.head !== "barrel", foes: C.FOES, hl: linkHover };
   if (s.phase === "build") {
     const free = C.slotsOf(s) - s.build.length;
     A3.frame({ ...o, phase: "build", ghost: free, view: [] });
@@ -519,6 +519,8 @@ function act(what, arg) {
     case "name": nameWeapon(false); break;
   }
 }
+// hovering a link in the list lights its joints on the weapon
+document.addEventListener("pointerover", (e) => { const l = e.target.closest?.("[data-link]"); linkHover = l ? +l.dataset.link : null; });
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-act]");
   if (b && !b.disabled) act(b.dataset.act, b.dataset.arg);
@@ -547,15 +549,28 @@ function frameHTML() {
   const tilt = p.balance - 0.5;
   const balNote = Math.abs(tilt) < 0.04 ? "Even" : tilt > 0 ? `Tip-heavy: ${sgn(fx.dmg / Math.max(0.85, Math.min(1.3, 1 + 0.05 * (p.mass - 4))) - 1)} damage` : `Grip-heavy: ${sgn(-0.24 * tilt)} rate, ${sgn(fx.crit)} crit`;
   const massNote = `${sgn(Math.max(0.85, Math.min(1.3, 1 + 0.05 * (p.mass - 4))) - 1)} damage, ${sgn(Math.max(0.8, Math.min(1.12, 1 - 0.03 * (p.mass - 4))) - 1)} rate`;
-  const powNote = p.net >= 0 ? (p.net > 0 ? `Spare charge: ${sgn(Math.min(0.16, 0.04 * p.net))} rate` : "Balanced") : `Short of charge: modules at ${Math.round(fx.mods * 100)}%`;
+  const powNote = p.net > -0.05 ? (p.net > 0 ? `Spare charge: ${sgn(Math.min(0.16, 0.04 * p.net))} rate` : "Balanced") : `Short of charge: modules at ${Math.round(fx.mods * 100)}%`;
   const rows = [
     ["Mass", `${p.mass.toFixed(1)} kg`, gauge(p.mass / lim), `${massNote}. Frame limit ${lim.toFixed(1)} kg`],
     ["Length", `${Math.round(p.length)} cm`, gauge(p.length / 300), fx.pierce >= 0.005 ? `Long reach: ${sgn(fx.pierce)} pierce` : "Reach adds pierce past 100 cm"],
     ["Balance", `${Math.round(p.balance * 100)}% to tip`, gauge(p.balance, true), balNote],
-    ["Power", `${p.net >= 0 ? "+" : "−"}${Math.abs(p.net).toFixed(1)}`, gauge(0.5 + p.net / 12, true), `${powNote}. Made ${p.supply.toFixed(1)}, drawn ${p.demand.toFixed(1)}; 10% lost per joint`],
+    ["Power", `${p.net > -0.05 ? "+" : "−"}${Math.abs(p.net).toFixed(1)}`, gauge(0.5 + p.net / 12, true), `${powNote}. Made ${p.supply.toFixed(1)}, drawn ${p.demand.toFixed(1)}; 10% lost per joint`],
   ];
   return `<section class="panel frame"><div class="panel-head"><h3>Frame</h3></div><ul class="phys">${rows.map(([k, v, g, n]) =>
     `<li><span class="k">${k}</span><b>${v}</b>${g}<small>${esc(n)}</small></li>`).join("")}</ul></section>`;
+}
+
+// Links: the synergy rules this build sets off, and the rest as a reference.
+let linkHover = null;
+function linksHTML() {
+  if (!s.build.length) return "";
+  const on = C.synergies(s.build), names = (x) => x.members.map((i) => label(s.build[i].id).split(" · ")[0]);
+  const ids = new Set(on.map((x) => x.rule.id));
+  const act = on.map((x, n) => [x, n]).sort((a, b) => !!a[0].rule.cost - !!b[0].rule.cost).map(([x, n]) => `<li class="link${x.rule.cost ? " cost" : ""}" data-link="${n}"><span class="k">${esc(x.rule.kind)}</span><div><b>${esc(x.rule.name)}</b><small>${esc(x.rule.text)}. ${esc(names(x).join(" + "))}</small></div></li>`).join("");
+  const rest = C.RULES.filter((r) => !ids.has(r.id)).map((r) => `<li><span class="k">${esc(r.kind)}</span><div><b>${esc(r.name)}</b><small>${esc(r.text)}</small></div></li>`).join("");
+  return `<section class="panel links"><div class="panel-head"><h3>Links</h3><span class="count"><b>${on.filter((x) => !x.rule.cost).length}</b> in play</span></div>
+    ${act ? `<ul class="linkl">${act}</ul>` : `<p class="hint">No links yet. Modules set each other off by what they touch, where they sit on the spine, and how they're mounted.</p>`}
+    <details class="addmore"><summary>Every link</summary><ul class="linkl off">${rest}</ul><p class="hint">A module takes at most three links; the strongest win.</p></details></section>`;
 }
 
 function benchHTML() {
@@ -571,6 +586,7 @@ function benchHTML() {
       <button class="btn go wide" data-act="forge" ${C.ready(s) ? "" : "disabled"}>${C.ready(s) ? "Forge it and fight" : "Pick a head first"}</button>
     </section>
     ${frameHTML()}
+    ${linksHTML()}
     <section class="panel">${shopHTML(false)}</section>`;
   }
   const g = s.grade, o = C.odds(g), ec = C.enhanceCost(g), maxed = g >= C.GRADE_MAX;
@@ -597,7 +613,8 @@ function benchHTML() {
     <ul class="mods-list">${rows}</ul>
     ${add ? `<details class="addmore"><summary>Add a module to a free slot</summary>${add}</details>` : ""}
   </section>
-  ${frameHTML()}`;
+  ${frameHTML()}
+  ${linksHTML()}`;
 }
 
 function metaHTML() {

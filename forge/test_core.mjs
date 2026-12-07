@@ -79,3 +79,18 @@ console.log("sockets ok");
   assert.equal(s.build.find((m) => m.id === "blade").p, 1, "the blade moved to the flywheel's end");
 }
 console.log("insert ok");
+{
+  // synergies: a lens joined to a prism sets off the pair and the family link
+  const b = [{ id: "standard", lvl: 0, p: -1, k: "end" }, { id: "lens", lvl: 0, p: 0, k: "end" }, { id: "blade", lvl: 0, p: 1, k: "end" }, { id: "prism", lvl: 0, p: 1, k: "top" }];
+  const ids = C.synergies(b).map((x) => x.rule.id).sort();
+  assert.deepEqual(ids, ["lens-front", "lens-prism", "optics", "side"]);
+  const s = C.newState(); s.build = b; const with_ = C.stats(s);
+  s.build = [b[0], { ...b[1] }, b[2]]; s.build.push({ id: "prism", lvl: 0, p: 0, k: "bottom" }); // the prism moved off the lens
+  assert.ok(with_.crit > C.stats(s).crit, "the links raise crit");
+  // guard rails: no rule moves a stat more than 25%, and no module takes more than three
+  for (const r of C.RULES) for (const x of r.find(b)) for (const [, , f] of x.mods || []) assert.ok(Math.abs(1 - f) <= 0.25 + 1e-9, r.id);
+  const many = [{ id: "standard", lvl: 0, p: -1, k: "end" }, { id: "flywheel", lvl: 0, p: 0, k: "end" }, { id: "ratchet", lvl: 0, p: 1, k: "end" }, { id: "capacitor", lvl: 0, p: 2, k: "end" }, { id: "blade", lvl: 0, p: 3, k: "end" }, { id: "flywheel", lvl: 0, p: 2, k: "top" }];
+  const per = new Map(); for (const x of C.synergies(many)) for (const [i] of x.mods || []) per.set(i, (per.get(i) || 0) + 1);
+  assert.ok([...per.values()].every((n) => n <= 3));
+}
+console.log("links ok");

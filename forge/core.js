@@ -220,6 +220,74 @@ export function enhance(s, rand = Math.random) {
 
 // ---------- stats ----------
 
+// ---------- synergies ----------
+// Rules that nudge modules by where they sit and what they touch. Four kinds:
+// pairs (two modules joined directly), position on the spine, families joined
+// in a chain, and mounting (spine, side, under or field link). Guard rails: a
+// module is touched by at most three rules, and no rule moves a stat by more
+// than 25%. Each active rule names the modules it runs through, so the bench
+// can list it and the 3D view can light those joints.
+export const FAMILY = { lens: "Optics", prism: "Optics", flywheel: "Drive", capacitor: "Drive", ratchet: "Drive", coil: "Field", magnet: "Field", ballast: "Mass" };
+const joined = (build, a, b) => build[a].p === b || build[b].p === a;
+function neighbours(build, i) { const out = []; build.forEach((m, j) => { if (j !== i && joined(build, i, j)) out.push(j); }); return out; }
+// connected groups of one family (joined directly, any socket)
+function familyGroups(build, fam) {
+  const seen = new Set(), groups = [];
+  build.forEach((m, i) => {
+    if (seen.has(i) || FAMILY[m.id] !== fam) return;
+    const g = [], stack = [i]; seen.add(i);
+    while (stack.length) { const k = stack.pop(); g.push(k); for (const n of neighbours(build, k)) if (!seen.has(n) && FAMILY[build[n].id] === fam) { seen.add(n); stack.push(n); } }
+    groups.push(g);
+  });
+  return groups;
+}
+// Each rule returns its active instances: { members, mods: [[module, stat, ×]], add: { weapon stat: + } }
+export const RULES = [
+  { id: "lens-prism", kind: "Pair", name: "Focused prism", text: "A lens joined to a prism: the prism's crit chance +25%",
+    find: (b) => b.flatMap((m, i) => m.id !== "prism" ? [] : neighbours(b, i).filter((j) => b[j].id === "lens").slice(0, 1).map((j) => ({ members: [j, i], mods: [[i, "crit", 1.25]] }))) },
+  { id: "cap-barrel", kind: "Pair", name: "Direct feed", text: "A capacitor joined to a barrel: +15% rate",
+    find: (b) => b.flatMap((m, i) => m.id !== "barrel" ? [] : neighbours(b, i).filter((j) => b[j].id === "capacitor").slice(0, 1).map((j) => ({ members: [j, i], add: { rateM: 0.15 } }))) },
+  { id: "coil-magnet", cost: true, kind: "Pair", name: "Interference", text: "A coil joined to a magnet: both lose 10%",
+    find: (b) => b.flatMap((m, i) => m.id !== "coil" ? [] : neighbours(b, i).filter((j) => b[j].id === "magnet").map((j) => ({ members: [i, j], mods: [[i, "*", 0.9], [j, "*", 0.9]] }))) },
+  { id: "fly-ratchet", kind: "Pair", name: "Smoothed ratchet", text: "A flywheel joined to a ratchet: the ratchet's damage cost halves",
+    find: (b) => b.flatMap((m, i) => m.id !== "ratchet" ? [] : neighbours(b, i).filter((j) => b[j].id === "flywheel").slice(0, 1).map((j) => ({ members: [j, i], mods: [[i, "dmgP", 0.5]] }))) },
+  { id: "ballast-head", kind: "Pair", name: "Backed head", text: "A ballast joined to the head: the ballast's damage +20%",
+    find: (b) => b.flatMap((m, i) => m.id !== "ballast" ? [] : neighbours(b, i).filter((j) => HEADS[b[j].id]).map((j) => ({ members: [i, j], mods: [[i, "dmgP", 1.2]] }))) },
+  { id: "fly-front", kind: "Position", name: "Forward flywheel", text: "A flywheel in the front third of the spine: its damage +20%",
+    find: (b) => { const c = mainChain(b); return c.flatMap((i, k) => b[i].id === "flywheel" && k >= c.length * 2 / 3 - 1e-9 && !HEADS[b[i].id] ? [{ members: [i], mods: [[i, "dmgP", 1.2]] }] : []); } },
+  { id: "fly-grip", kind: "Position", name: "Grip flywheel", text: "A flywheel on the end of a grip: +10% rate instead of extra damage",
+    find: (b) => b.flatMap((m, i) => m.id === "flywheel" && m.k === "end" && b[m.p] && PARTS[b[m.p].id]?.look === "grip" ? [{ members: [m.p, i], add: { rateP: 0.1 }, mods: [[i, "dmgP", 0.8]] }] : []) },
+  { id: "lens-front", kind: "Position", name: "Sighted", text: "A lens on the spine just behind the head: its crit chance +20%",
+    find: (b) => { const c = mainChain(b), h = c.findIndex((i) => HEADS[b[i].id]); return h > 0 && b[c[h - 1]].id === "lens" ? [{ members: [c[h - 1], c[h]], mods: [[c[h - 1], "crit", 1.2]] }] : []; } },
+  { id: "optics", kind: "Family", name: "Optics chain", text: "Two Optics joined (lens, prism): +0.3 crit multiplier",
+    find: (b) => familyGroups(b, "Optics").filter((g) => g.length >= 2).map((g) => ({ members: g, add: { critX: 0.3 } })) },
+  { id: "drive", kind: "Family", name: "Drive train", text: "Three Drive joined (flywheel, capacitor, ratchet): +10% rate",
+    find: (b) => familyGroups(b, "Drive").filter((g) => g.length >= 3).map((g) => ({ members: g, add: { rateM: 0.1 } })) },
+  { id: "field", kind: "Family", name: "Field pair", text: "Two Field modules joined, not a coil with a magnet: +1 target",
+    find: (b) => familyGroups(b, "Field").filter((g) => g.length >= 2 && new Set(g.map((i) => b[i].id)).size === 1).map((g) => ({ members: g, add: { targets: 1 } })) },
+  { id: "side", cost: true, kind: "Mounting", name: "Side mount", text: "On top or on a side: the module gives 85% (it adds no spine length)",
+    find: (b) => b.flatMap((m, i) => ["top", "near", "far"].includes(m.k) && PARTS[m.id] ? [{ members: [m.p, i], mods: [[i, "*", 0.85]] }] : []) },
+  { id: "under", kind: "Mounting", name: "Slung under", text: "A ballast underneath: its rate cost halves",
+    find: (b) => b.flatMap((m, i) => m.id === "ballast" && m.k === "bottom" ? [{ members: [m.p, i], mods: [[i, "rateP", 0.5]] }] : []) },
+  { id: "field-link", cost: true, kind: "Mounting", name: "Field link", text: "On a field link: the module gives 90%, but its charge travels without loss",
+    find: (b) => b.flatMap((m, i) => m.k === "field" && PARTS[m.id] ? [{ members: [m.p, i], mods: [[i, "*", 0.9]] }] : []) },
+];
+// Active rules for a build, with the guard rails applied.
+export function synergies(build) {
+  const out = [];
+  for (const r of RULES) for (const inst of r.find(build)) out.push({ rule: r, ...inst });
+  // at most three rules on any one module: keep the strongest
+  const strength = (x) => Math.max(...(x.mods || []).map(([, , k]) => Math.abs(1 - k)), ...Object.values(x.add || {}).map((v) => Math.abs(v)), 0);
+  const count = new Map(), kept = [];
+  for (const x of out.sort((a, b) => strength(b) - strength(a))) {
+    const touched = (x.mods || []).map(([i]) => i);
+    if (touched.some((i) => (count.get(i) || 0) >= 3)) continue;
+    touched.forEach((i) => count.set(i, (count.get(i) || 0) + 1));
+    kept.push(x);
+  }
+  return kept;
+}
+
 // ---------- physical numbers ----------
 // Every module has a mass (kg), a length (cm, only counted on the main line,
 // the spine) and a power figure: + makes charge, − draws it. Where things sit
@@ -253,7 +321,8 @@ export function physics(build) {
   const head = build.findIndex((m) => HEADS[m.id]);
   const up = (i) => { const out = []; while (i >= 0) { out.push(i); i = build[i].p; } return out; };
   const headPath = head >= 0 ? up(head) : [];
-  const joints = (i) => { const a = up(i), common = a.find((k) => headPath.includes(k)); return common === undefined ? a.length + headPath.length : a.indexOf(common) + headPath.indexOf(common); };
+  const hops = (path, n) => path.slice(0, n).filter((k) => build[k].k !== "field").length; // field links carry charge without loss
+  const joints = (i) => { const a = up(i), common = a.find((k) => headPath.includes(k)); return common === undefined ? hops(a, a.length) + hops(headPath, headPath.length) : hops(a, a.indexOf(common)) + hops(headPath, headPath.indexOf(common)); };
   let supply = 0, demand = 0;
   build.forEach((m, i) => { const p = PHYS[m.id].pw; if (p > 0) supply += p * Math.pow(0.9, joints(i)); else demand -= p; });
   const net = supply - demand;
@@ -273,10 +342,21 @@ export function stats(s) {
   const hm = headOf(s), h = HEADS[hm ? hm.id : "blade"], L = hm ? hm.lvl : 0;
   const t = s.name, tv = (id) => (t && t.trait === id ? t.value / 100 : 0);
   const sum = { dmgP: 0, rateP: 0, crit: 0, critX: 0, pierce: 0, targets: 0, cleave: 0, scrapP: 0, taps: 0 };
-  const ph = physics(s.build), fx = ph.fx;
-  for (const m of s.build) if (PARTS[m.id]) for (const [k, x] of Object.entries(partAt(m.id, m.lvl))) sum[k] += x * fx.mods;
+  const ph = physics(s.build), fx = ph.fx, syn = synergies(s.build), add = { rateM: 0, dmgM: 0, critX: 0, targets: 0, rateP: 0 };
+  const mult = new Map();
+  for (const x of syn) {
+    for (const [i, k, f] of x.mods || []) { const m = mult.get(i) || {}; m[k] = (m[k] || 1) * f; mult.set(i, m); }
+    for (const [k, v] of Object.entries(x.add || {})) add[k] += v;
+  }
+  s.build.forEach((m, i) => {
+    if (!PARTS[m.id]) return;
+    const mm = mult.get(i) || {};
+    // a rule shrinks a cost (a negative stat) by scaling it down, and grows a bonus by scaling it up
+    for (const [k, x] of Object.entries(partAt(m.id, m.lvl))) sum[k] += x * fx.mods * (k === "targets" || k === "taps" ? 1 : mm["*"] || 1) * (mm[k] || 1); // whole-number stats stay whole
+  });
+  sum.rateP += add.rateP; sum.critX += add.critX; sum.targets += add.targets;
   let dmg = h.dmg * (1 + 0.35 * L) * Math.pow(1.07, L) * Math.max(0.2, 1 + sum.dmgP) * fx.dmg;
-  let rate = h.rate * Math.max(0.2, 1 + sum.rateP) * fx.rate;
+  let rate = h.rate * Math.max(0.2, 1 + sum.rateP) * fx.rate * (1 + add.rateM);
   dmg *= gradeMult(s.grade) * (1 + 0.1 * s.perks.edge) * (1 + tv("heavy"));
   rate *= 1 + tv("quick");
   const crit = Math.min(0.75, h.crit + sum.crit + tv("keen") + fx.crit);
