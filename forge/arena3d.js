@@ -394,6 +394,37 @@ export function getQuality() {
   try { return localStorage.getItem(QKEY) === "low" ? "low" : "high"; } catch { return "high"; }
 }
 
+// ---------- the studio ----------
+// tools/build_forge_studio.py bakes the room's light (the low sun through the left window, the
+// overhead light box and their bounce) into studio.png, stored as sqrt(value / RANGE). The room is
+// drawn unlit with that light; the weapon and foes stay live and cast their shadows onto it.
+const STUDIO_RANGE = 4.0; // must match build_forge_studio.py
+const STUDIO_GAIN = 0.85; // keeps lit white walls under the bloom threshold, so only the blue lights glow
+function loadStudio(scene, onReady) {
+  if (new URLSearchParams(location.search).get("room") === "0") return;
+  const base = new URL("./models/", import.meta.url).href;
+  Promise.all([new GLTFLoader().loadAsync(base + "studio.glb"), new THREE.TextureLoader().loadAsync(base + "studio.png")]).then(([gl, lm]) => {
+    lm.flipY = false; lm.colorSpace = THREE.NoColorSpace; lm.channel = 0; lm.anisotropy = 4;
+    const made = new Map();
+    const bake = (m) => {
+      if (made.has(m)) return made.get(m);
+      let b;
+      if (/^LightBox/.test(m.name)) b = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.98, 0.95) });
+      else if (/^WindowGlass/.test(m.name)) b = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.08, depthWrite: false });
+      else {
+        b = new THREE.MeshBasicMaterial({ color: m.color, lightMap: lm });
+        b.onBeforeCompile = (sh) => {
+          sh.fragmentShader = sh.fragmentShader.replace(/reflectedLight\.indirectDiffuse \+= lightMapTexel\.rgb \* lightMapIntensity \* RECIPROCAL_PI;/,
+            `reflectedLight.indirectDiffuse += lightMapTexel.rgb * lightMapTexel.rgb * ${(STUDIO_RANGE * STUDIO_GAIN).toFixed(2)};`);
+        };
+      }
+      b.name = m.name; made.set(m, b); return b;
+    };
+    gl.scene.traverse((o) => { if (o.isMesh) { o.material = Array.isArray(o.material) ? o.material.map(bake) : bake(o.material); o.receiveShadow = false; o.castShadow = false; } });
+    onReady(gl.scene);
+  }).catch(() => { /* no baked room yet: the plain floor stays */ });
+}
+
 // ---------- the arena ----------
 export function createArena(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -423,6 +454,16 @@ export function createArena(canvas) {
   }
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: 0xe1e3e6, roughness: 0.6, metalness: 0 }));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+  const probePanels = scene.children.filter((o) => o.layers.mask === 1 << PROBE);
+  loadStudio(scene, (room) => { // the baked studio replaces the plain floor, the fog and the stand-in light panels
+    scene.add(room);
+    ground.visible = false; probePanels.forEach((m) => { m.visible = false; });
+    scene.fog = null; scene.background = new THREE.Color(0xdfe8f2); // the sky outside the window
+    const catcher = new THREE.Mesh(new THREE.PlaneGeometry(60, 40), new THREE.ShadowMaterial({ opacity: 0.35 })); // live shadows of the weapon and foes on the baked floor
+    catcher.rotation.x = -Math.PI / 2; catcher.position.y = 0.012; catcher.receiveShadow = true; scene.add(catcher);
+    scene.environmentIntensity = 0.38; // the probe now sees a bright white room
+    probeDirty = true; studio = true;
+  });
 
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, cam));
@@ -432,14 +473,14 @@ export function createArena(canvas) {
   gtao.blendIntensity = 0.85;
   composer.addPass(gtao);
   const bokeh = new BokehPass(scene, cam, { focus: 18, aperture: 0.0005, maxblur: 0.004 }); // the bench only: the room softens behind the weapon
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 128), 0.45, 0.2, 1.15); // threshold above 1: only the blue lights bloom, never white panels
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 128), 0.45, 0.2, 2.0); // threshold above 1: only the blue lights bloom, never white panels
   composer.addPass(bloom);
   composer.addPass(bokeh); // after bloom: its buffer is 8-bit, so it would clip the lights before they bloom
   composer.addPass(new OutputPass());
   // Live reflections: a cube camera at the weapon renders the arena (and the light panels above) whenever
   // the weapon or the quality changes, prefiltered into the scene's environment. Never every frame.
   const pmrem = new THREE.PMREMGenerator(renderer);
-  let cubeRT = null, cubeCam = null, envRT = null, probeDirty = true;
+  let cubeRT = null, cubeCam = null, envRT = null, probeDirty = true, studio = false;
   function probe() {
     const size = quality === "high" ? 256 : 64;
     if (!cubeRT || cubeRT.width !== size) {
@@ -657,6 +698,7 @@ export function createArena(canvas) {
         for (let i = 0; i < CAP; i++) im.setColorAt(i, white);
         im.castShadow = m.material !== MAT.frost; im.receiveShadow = true; im.count = 0;
         im.userData.local = m.matrixWorld.clone(); im.userData.shield = m === g.userData.shield;
+        const c = m.material.color; im.userData.flashK = c && (c.r + c.g + c.b) / 3 < 0.2 ? 5 : 0.35; // a dark body needs a lot to read as a flash; a white shell almost none
         scene.add(im); parts.push(im);
       });
       kits.set(key, parts);
@@ -668,11 +710,10 @@ export function createArena(canvas) {
     for (const parts of kits.values()) for (const im of parts) im.count = 0;
     for (const { f, bob, fl, guard } of list) {
       fp.set(f.wx, bob, 0); fs.set(1 + fl * 0.05, 1 - fl * 0.08, 1); fm.compose(fp, fq, fs);
-      tmpC.setScalar(1 + fl * 5);
       for (const im of kitOf(f.type, f.r)) {
         if (im.count >= CAP) continue;
         im.setMatrixAt(im.count, im.userData.shield && !guard ? zero : pm.multiplyMatrices(fm, im.userData.local));
-        im.setColorAt(im.count, tmpC); im.count++;
+        im.setColorAt(im.count, tmpC.setScalar(1 + fl * im.userData.flashK)); im.count++;
       }
     }
     for (const parts of kits.values()) for (const im of parts) { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; }
@@ -692,7 +733,7 @@ export function createArena(canvas) {
     const halfW = 8.6, z = halfW / (Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.aspect);
     cam.position.set(0, 2.2 + z * 0.08, Math.max(12, z));
     cam.lookAt(0, 1.6, 0);
-    scene.fog.near = cam.position.z + 6; scene.fog.far = cam.position.z + 40;
+    if (scene.fog) { scene.fog.near = cam.position.z + 6; scene.fog.far = cam.position.z + 40; }
     cam.updateProjectionMatrix();
   }
 
@@ -708,7 +749,7 @@ export function createArena(canvas) {
     for (const sp of parts.spins) sp.rotation.z -= o.dt * (o.phase === "fight" ? 6 : 1.5);
     parts.floats.forEach((f, i) => { f.position.y = (f.userData.y0 ??= f.position.y) + Math.sin(t * 2.1 + i) * 0.06; if (f.userData.spin !== false && f.children.length === 2) f.rotation.y += o.dt * 0.8; });
     for (const m of markers) m.userData.dot.material.opacity = 0.35 + 0.25 * Math.sin(t * 4);
-    light.color.copy(BLUE).multiplyScalar(5 + o.glow * 8 + Math.min(3, o.grade * 0.1));
+    light.color.copy(BLUE).multiplyScalar(12 + o.glow * 10 + Math.min(4, o.grade * 0.12)); // well above the lit room, so only these bloom
 
     if (o.phase === "build") {
       const s = Math.min(1.3, 6.2 / Math.max(1, parts.size.length() / 2)); // fits however it is turned
