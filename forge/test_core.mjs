@@ -16,7 +16,7 @@ assert.ok(C.add(s, "blade"));
 assert.equal(C.canAdd(s, "barrel"), "No free slot");
 assert.ok(C.remove(s, 1)); assert.equal(s.build.length, 1, "taking a module off takes the blade on its end too");
 assert.ok(C.add(s, "blade"));
-assert.equal(C.canAdd(s, "barrel"), "One head per weapon");
+assert.equal(C.canAdd(s, "barrel"), "A second head fuses on in the prestige tree: Workshop, New heads rank 3");
 // prices follow stats: stronger versions of a stat cost more
 assert.ok(C.partCost("prism") > C.partCost("lens"));
 for (const id of Object.keys(C.PARTS)) assert.ok(C.partCost(id) >= 1 && C.partCost(id) <= 6, id);
@@ -196,4 +196,27 @@ console.log("overclocks ok");
     s.phase = "fight"; assert.equal(C.spin(s, i), false);
   }
   console.log("spin ok");
+}
+
+{ // hybrids: a second head on the first, two streams of strikes
+  const mk = () => { const s = C.newState(); s.points = 99; s.perks.slots = 3; s.perks.heads = 3; C.add(s, "standard"); C.add(s, "blade"); return s; };
+  const s = mk();
+  const open = C.openSockets(s.build, "barrel");
+  assert.ok(open.length && open.every((o) => s.build[o.p].id === "blade"), "a second head only goes on the first");
+  assert.equal(C.openSockets(s.build, "lens").some((o) => s.build[o.p].id === "blade"), false, "modules never go on a head");
+  assert.ok(C.add(s, "barrel", { p: 1, k: "top" }));
+  assert.equal(C.fusionOf(s.build).id, "gunblade");
+  const st = C.stats(s); assert.ok(st.alt && st.alt.rate > st.rate, "the gun fires its own stream");
+  assert.equal(C.canAdd(s, "point"), "Two heads at most");
+  const one = mk(), solo = C.clearTime(one, 4), both = C.clearTime(s, 4);
+  assert.ok(both < solo, "a fused head clears faster");
+  const l = mk(); C.add(l, "barrel", { p: 1, k: "field" });
+  assert.equal(C.fusionOf(l.build).id, "laser"); const ls = C.stats(l);
+  assert.ok(!ls.alt && ls.targets >= C.stats(one).targets + 2, "the laser sword merges into the cut");
+  const r = C.newState(); r.points = 99; r.perks.heads = 3; C.add(r, "standard"); C.add(r, "point"); C.add(r, "rifle", { p: 1, k: "bottom" });
+  assert.equal(C.fusionOf(r.build).id, "railspear");
+  const x = C.newState(); x.points = 99; x.perks.heads = 3; C.add(x, "standard"); C.add(x, "point"); C.add(x, "weight", { p: 1, k: "near" });
+  assert.equal(C.fusionOf(x.build).id, "fused");
+  C.remove(x, 1); assert.equal(x.build.length, 1, "taking the first head takes the fused one too");
+  console.log("hybrids ok");
 }
