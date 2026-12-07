@@ -17,6 +17,9 @@ h1, h2, h3, p { margin: 0; }
 .readout .lbl { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-left: 14px; }
 .readout .lbl:first-child { margin-left: 0; }
 .readout b { font-weight: 500; font-size: 15px; min-width: 2ch; }
+.quality { margin-left: auto; border: 0; background: none; padding: 0; cursor: pointer; color: var(--muted); font: inherit; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+.quality:hover { color: var(--fg); }
+.quality + .back { margin-left: 22px; }
 .back { margin-left: auto; color: var(--muted); text-decoration: none; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
 .back:hover { color: var(--fg); }
 .back::after { content: ""; display: inline-block; width: 26px; height: 10px; margin-left: 10px; vertical-align: -1px; background: radial-gradient(circle, #b9b6ae 1.4px, transparent 1.7px) 0 0 / 7px 7px; }

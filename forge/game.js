@@ -90,6 +90,9 @@ if (new URLSearchParams(location.search).get("flat") !== "1") {
       A3 = m.createArena($("arena3d")); window.forge3d = A3;
       A3.onSocket = (sock) => { if (held && C.add(s, held, sock)) { held = null; restat(); save(); } };
       if (W) A3.resize(W, H, dpr); draw(0); refresh();
+      const qb = $("quality"), showQ = () => { qb.textContent = A3.quality === "high" ? "High quality" : "Low quality"; qb.setAttribute("aria-pressed", A3.quality === "high"); };
+      qb.hidden = false; showQ();
+      qb.addEventListener("click", () => { A3.setQuality(A3.quality === "high" ? "low" : "high"); showQ(); });
     }
     catch (e) { console.warn("Forge: 3D arena unavailable, drawing in 2D", e); A3 = null; }
   }).catch((e) => console.warn("Forge: 3D arena failed to load", e));
