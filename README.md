@@ -181,6 +181,18 @@ plugged in with the lid open). You can set several alarms, as clock times or "in
 background jobs: sleep/runner.py. The first time, macOS asks to let the Terminal control Spotify.
 Alarms ring at full volume by default: the Mac's volume, Spotify's, and an external monitor's own speakers, which macOS can't control, set over DDC with [m1ddc](https://github.com/waydabber/m1ddc) (`brew install m1ddc`; works only if the monitor accepts DDC volume, and Settings shows whether it does). 
 
+## Weather and layers
+
+Under the greeting on the main hologram: the temperature, what it feels like, the sky, and
+how many layers to wear (the bars show the count). The advice goes by the coldest it will
+feel over the next 10 hours, makes the outer layer waterproof when rain is likely, and adds
+scarf and gloves below 4°, or a layer you can take off when the day warms up a lot.
+Data comes from Open-Meteo (free, no key) through `/api/weather`, cached for 10 minutes
+(`weather/weathersvc.py`). The place is London, like the sky; to change it, create
+`weather/settings.json` with `{"name": "Paris", "lat": 48.86, "lon": 2.35}`. The assistant
+can answer "what should I wear?" (`get_weather`), and the morning brief includes it.
+Tests: `python3 -m unittest weather/test_weathersvc.py`.
+
 ## Hi-fi: Spotify now playing
 
 When Spotify is playing (or paused) on the Mac, the tape deck in the hi-fi unit turns into a

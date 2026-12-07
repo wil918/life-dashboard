@@ -38,6 +38,7 @@ SETTINGS_PATH = os.path.join(HERE, "assistant.json")
 sys.path.insert(0, os.path.join(ROOT, "mail"))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "stocks"))
+sys.path.insert(0, os.path.join(ROOT, "weather"))
 
 DEFAULTS = {
     "model": "qwen3:14b",
@@ -95,7 +96,8 @@ READ_TOOLS = [
          "query": {"type": "string", "description": "words to find in the messages"}}),
     _fn("get_instagram_messages", "Instagram direct-message previews from notifications mirrored to this Mac: sender and the first line only, not whole conversations.",
         {"days": {"type": "integer", "description": "how many days back, default 2"}}),
-    _fn("get_morning_brief", "Everything for a morning brief in one call: today's timetable, tasks due soon, mail needing attention, watchlist prices and holdings. Use this whenever the user asks for a brief, a summary of their day, or 'what's on today'."),
+    _fn("get_weather", "The weather now and for the next 10 hours: temperature, feels-like, rain chance, and how many layers to wear. Use for any question about weather or what to wear."),
+    _fn("get_morning_brief", "Everything for a morning brief in one call: the weather and layers, today's timetable, tasks due soon, mail needing attention, watchlist prices and holdings. Use this whenever the user asks for a brief, a summary of their day, or 'what's on today'."),
 ]
 
 # Actions: never run by the server on the model's say-so. They become cards the user confirms.
@@ -338,6 +340,18 @@ def tool_get_instagram_messages(args, snap):
             "notifications": items}
 
 
+def tool_get_weather(args, snap):
+    import weathersvc
+    status, res = weathersvc.current()
+    if status != 200:
+        return {"unavailable": res.get("error")}
+    return {"place": res["place"], "temp_c": res["now"]["temp"], "feels_like_c": res["now"]["feels"],
+            "sky": res["now"]["sky"], "wind_kmh": res["now"]["wind"],
+            "next_10h": {"feels_like_low_c": res["later"]["feels_min"], "feels_like_high_c": res["later"]["feels_max"],
+                         "rain_chance_pct": res["later"]["rain_chance"]},
+            "layers": res["layers"]["line"]}
+
+
 # ---------- morning brief ----------
 def _market_line(symbol, name=""):
     import stocksvc
@@ -356,6 +370,10 @@ def tool_get_morning_brief(args, snap):
     today = datetime.now().astimezone().date()
     soon = (today + timedelta(days=3)).isoformat()
     brief = {"date": f"{today:%A} {today.day} {today:%B}"}
+    try:
+        brief["weather"] = tool_get_weather({}, snap)
+    except Exception as e:
+        brief["weather"] = {"unavailable": str(e)}
     # Each part fails on its own, so one service being down doesn't spoil the brief.
     try:
         brief["timetable_today"] = tool_get_timetable({"days": 1}, snap)["items"]
@@ -409,6 +427,7 @@ READ_IMPL = {
     "get_tasks": tool_get_tasks, "get_timetable": tool_get_timetable, "get_subscriptions": tool_get_subscriptions,
     "get_series": tool_get_series, "get_sites": tool_get_sites,
     "search_fashion": tool_search_fashion, "get_messages": tool_get_messages, "get_instagram_messages": tool_get_instagram_messages, "get_morning_brief": tool_get_morning_brief,
+    "get_weather": tool_get_weather,
 }
 STATUS_TEXT = {"get_mail_digest": "Checking your mail digest", "search_mail": "Searching your mail",
                "read_email": "Reading the email", "get_tasks": "Checking your tasks",
@@ -417,7 +436,8 @@ STATUS_TEXT = {"get_mail_digest": "Checking your mail digest", "search_mail": "S
                "search_fashion": "Searching your archive and projects",
                "get_messages": "Reading your recent messages",
                "get_instagram_messages": "Checking Instagram notifications",
-               "get_morning_brief": "Gathering your day: timetable, tasks, mail, messages and markets"}
+               "get_weather": "Checking the weather",
+               "get_morning_brief": "Gathering your day: weather, timetable, tasks, mail, messages and markets"}
 LOOKED_AT = {"get_mail_digest": "mail digest", "search_mail": "mail headers", "read_email": "one email",
              "get_tasks": "tasks", "get_timetable": "timetable", "get_subscriptions": "subscriptions", "get_series": "series",
              "get_sites": "saved sites", "search_fashion": "fashion archive", "get_messages": "Messages", "get_instagram_messages": "Instagram notifications",
