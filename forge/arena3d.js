@@ -808,8 +808,8 @@ export function createArena(canvas) {
       else if (o.melee) { const raise = o.L.head === "weight" ? 0.5 : 0.32; rz = o.swing > 0 ? raise + (-0.1 - raise) * Math.sin(p * Math.PI * 0.5) : raise * 0.6 + Math.sin(t * 1.5) * 0.02; }
       else dx = -Math.sin(p * Math.PI) * 0.3 * Math.min(1, 6 / rate); // single shots kick; past ~6/s the sustained shake below takes over
       if (!o.melee || o.L.head === "point") { // a fast weapon never settles: it chatters against the hand
-        const amp = heat * Math.min(0.16, 0.035 * Math.log2(1 + rate / 3)), n = Math.sin(t * 53.1) * 0.6 + Math.sin(t * 87.7) * 0.4;
-        dx -= amp * (1.2 + 0.8 * n); rz += amp * 0.22 * Math.sin(t * 61.3 + 1.7); shake = amp * 0.35 * Math.sin(t * 73.9);
+        const amp = heat * 0.05 * (1 - Math.exp(-rate / 40)), n = Math.sin(t * 23.1) * 0.6 + Math.sin(t * 31.7) * 0.4; // levels off: a hum at 600/s, not a seizure
+        dx -= amp * (1.2 + 0.8 * n); rz += amp * 0.15 * Math.sin(t * 27.3 + 1.7); shake = amp * 0.3 * Math.sin(t * 29.9);
       }
       const back = Math.max(0, z.x / 2 - parts.center.x) * s; // anything hanging behind the butt stays on screen
       root.position.set(-7.7 + dx + Math.min(back, 1.6), 1.9 + shake, 0.6);
@@ -821,7 +821,7 @@ export function createArena(canvas) {
     if (o.phase === "fight") {
       // foes line up in front of the weapon, nearest first
       const live = new Set(), draw = [];
-      let x = tipW.x + 0.5;
+      let x = tipW.x + (o.melee ? 0.5 : 2.6); // guns keep a beam's length of air between the muzzle and the first foe
       for (const v of o.view) {
         if (v.foe.hp <= 0) continue;
         live.add(v);
