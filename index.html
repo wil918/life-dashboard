@@ -53,6 +53,7 @@
       <p class="date"><span id="date"></span><span class="sky-line"> · <span id="skyPhase">—</span> · <span id="skySunLabel">Sunset</span> <span id="skySunTime">—</span></span></p>
       <h1 class="clock" id="clock">--:--</h1>
       <p class="greeting" id="greeting"></p>
+      <p class="weather" id="weather" hidden aria-live="polite"></p>
       <form class="search" id="searchForm" autocomplete="off">
         <input id="search" type="search" placeholder="Filter sites, or search the web  /" aria-label="Filter sites or search the web">
         <button class="ask-btn" id="askBtn" type="button" title="Ask the local assistant">Ask</button>
@@ -161,6 +162,7 @@
   <script src="mail/digest.js"></script>
   <script src="assistant/panel.js"></script>
   <script src="app.js"></script>
+  <script src="weather/widget.js"></script>
   <script src="sleep/panel.js"></script>
   <script src="forge/launcher.js"></script>
   <script type="module" src="scene/main.js"></script>

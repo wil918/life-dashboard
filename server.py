@@ -37,6 +37,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "sle
 import sleepsvc  # noqa: E402  (sleep mode: Spotify, sleep timer, caffeinate, alarm: /api/sleep/*)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "hifi"))
 import hifisvc  # noqa: E402  (hi-fi wall: Spotify now playing and its buttons: /api/hifi/*)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "weather"))
+import weathersvc  # noqa: E402  (temperature, feels like and layers: /api/weather)
 
 PORT = int(os.environ.get("DASH_PORT", "8787"))
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -257,6 +259,9 @@ class Handler(SimpleHTTPRequestHandler):
             return
         parsed = urllib.parse.urlparse(self.path)
         if self._ibkr("GET") or self._sleep("GET") or self._hifi("GET"):
+            return
+        if parsed.path.rstrip("/") == weathersvc.PREFIX:
+            self._send_json(*weathersvc.handle(parsed.path, urllib.parse.parse_qs(parsed.query)))
             return
         if parsed.path.startswith(stocksvc.PREFIX):
             self._send_json(*stocksvc.handle(parsed.path, urllib.parse.parse_qs(parsed.query)))

@@ -16,3 +16,4 @@ fashion-tool.log
 assistant/.voice-venv/
 sleep/alarm.log
 sleep/ringing.pid
+weather/settings.json

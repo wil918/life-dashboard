@@ -82,6 +82,16 @@ body.scene-on .look-hint { display: block; }
 }
 .holo-main .clock .ampm { font-size: .22em; letter-spacing: .2em; margin-left: .35em; color: var(--holo-dim); }
 .holo-main .greeting { margin: 2px 0 18px; font-family: "Fraunces", var(--font-display); font-style: italic; font-weight: 300; font-size: 32px; color: var(--holo-dim); }
+/* Weather under the greeting (weather/widget.js) */
+.holo-main .weather { margin: -8px 0 20px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-weight: 500; }
+.holo-main .weather[hidden] { display: none; }
+.wx-now { display: flex; align-items: baseline; gap: 18px; font-size: 22px; letter-spacing: .14em; text-transform: uppercase; color: var(--holo-dim); }
+.wx-now .wx-temp { font-size: 30px; letter-spacing: .04em; color: var(--holo); font-variant-numeric: tabular-nums; }
+.wx-now > span + span::before { content: "·"; margin-right: 18px; opacity: .6; }
+.wx-layers { display: flex; align-items: center; gap: 12px; font-size: 19px; letter-spacing: .08em; color: var(--holo); }
+.wx-pips { display: inline-flex; gap: 3px; }
+.wx-pips i { width: 5px; height: 16px; border: 1px solid var(--holo-line); border-radius: 1px; }
+.wx-pips i.on { background: var(--holo); border-color: var(--holo); box-shadow: 0 0 6px rgba(150,220,255,.7); }
 .search { max-width: 640px; margin: 0 auto 22px; }
 .search input {
   width: 100%; padding: 13px 22px; border-radius: 2px; border: 1px solid var(--holo-line, var(--border));
