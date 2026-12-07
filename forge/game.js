@@ -104,7 +104,7 @@ const GRIP_LEN = { standard: 2.4, long: 3.4, servo: 2.4, damped: 2.6 };
 const CORE_W = 2.0, STUB = 1.6;
 const GROUND = 0.68;
 
-let swing = 0, swingDur = 0.15, floaters = [], puffs = [], tracer = 0, t0 = 0, glow = 0, rate = 1, shots = 0;
+let swing = 0, swingDur = 0.15, floaters = [], puffs = [], tracer = 0, t0 = 0, glow = 0, rate = 1, shots = 0, altTracer = 0, altShots = 0;
 
 function rr(x, y, w, h, r) { cx.beginPath(); cx.roundRect(x, y, w, h, r); }
 function dots(x, y, w, h, gap, r, col) {
@@ -278,7 +278,7 @@ function hud3d(dt) {
   cx.clearRect(0, 0, W, H);
   cx.font = `500 11px "Helvetica Neue", Helvetica, Arial, sans-serif`; cx.textBaseline = "top"; cx.fillStyle = COL.muted;
   const L = layout(s.build);
-  const o = { L, build: s.build, held, now: performance.now(), peak: s.peak, view, dt, t: t0, swing, swingDur, tracer, glow, rate, shots, grade: s.grade, melee: L.head !== "barrel", foes: C.FOES, hl: linkHover, oc: s.oc };
+  const o = { L, build: s.build, held, now: performance.now(), peak: s.peak, view, dt, t: t0, swing, swingDur, tracer, glow, rate, shots, alt: st?.alt ? { head: st.alt.head, rate: st.alt.rate, tracer: altTracer, shots: altShots } : null, grade: s.grade, melee: L.head !== "barrel", foes: C.FOES, hl: linkHover, oc: s.oc };
   if (s.phase === "build") {
     const free = C.slotsOf(s) - s.build.length;
     A3.frame({ ...o, phase: "build", ghost: free, view: [] });
@@ -391,7 +391,7 @@ function draw(dt) {
 }
 
 function fx(dt) {
-  swing = Math.max(0, swing - dt); tracer = Math.max(0, tracer - dt); glow = Math.max(0, glow - dt * 1.5);
+  swing = Math.max(0, swing - dt); tracer = Math.max(0, tracer - dt); altTracer = Math.max(0, altTracer - dt); glow = Math.max(0, glow - dt * 1.5);
   for (const f of floaters) { f.life -= dt; f.y -= 28 * dt; }
   floaters = floaters.filter((f) => f.life > 0);
   for (const q of puffs) { q.life -= dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 300 * dt; }
@@ -400,11 +400,11 @@ function fx(dt) {
 
 function absorbEvents() {
   if (!fight) return;
-  let struck = false;
+  let struck = false, altStruck = false;
   for (const e of fight.events) {
     const v = view.find((v) => v.foe === e.foe);
     if (e.k === "hit") {
-      if (e.main) struck = true;
+      if (e.main) { if (e.alt) altStruck = true; else struck = true; }
       if (v) v.flash = 0.12;
       if (v && e.main && floaters.length < 8) floaters.push({ text: e.guarded ? "Guarded" : fmt(e.dealt), crit: e.crit, x: v.x - 30 + Math.random() * 50, y: (A3 && v.sy != null ? v.sy - 14 : H * GROUND - 90 * Math.min(2, H / 300)) - (floaters.length % 4) * 18, life: 0.8 });
     } else if (e.k === "seal") {
@@ -421,6 +421,7 @@ function absorbEvents() {
   }
   fight.events.length = 0;
   if (struck) { swingDur = Math.min(0.18, 0.8 / st.rate); swing = swingDur; tracer = Math.max(0.06, Math.min(0.12, 1.2 / st.rate)); rate = st.rate; shots++; }
+  if (altStruck && st.alt) { altTracer = Math.max(0.06, Math.min(0.12, 1.2 / st.alt.rate)); altShots++; }
 }
 
 // ---------- loop ----------
@@ -576,7 +577,8 @@ function shopHTML(onlyAffordable) {
     return `<li class="item${why ? " off" : ""}"><div><b>${esc(label(id))}</b><small>${esc(C.describe(id))}</small></div>
       <button class="btn${held === id ? " held" : ""}" data-act="add" data-arg="${id}" ${why ? `disabled title="${esc(why)}"` : ""}>${held === id ? "In hand" : cost + " pt"}</button></li>`;
   };
-  const heads = C.headOf(s) ? "" : `<h4>Heads</h4><ul class="shop">${Object.keys(C.HEADS).map(row).join("")}</ul>`;
+  const fuse = C.headOf(s) && (s.perks.heads || 0) >= C.FUSE_RANK && C.headsOf(s.build).length < 2; // a second head, fused onto the first
+  const heads = C.headOf(s) && !fuse ? "" : `<h4>${fuse ? "Fuse a second head" : "Heads"}</h4>${fuse ? `<p class="hint">Goes on a side of the head, or floats beside it. Both heads strike. ${esc(C.FUSIONS.map((f) => f.label).join(", "))} have their own moves.</p>` : ""}<ul class="shop">${Object.keys(C.HEADS).map(row).join("")}</ul>`;
   const parts = Object.keys(C.PARTS).map(row).join("");
   return heads + (parts ? `<h4>Modules</h4><ul class="shop">${parts}</ul>` : "");
 }
@@ -686,7 +688,8 @@ function benchHTML() {
   const lr = lastRoll ? ROLL[lastRoll.out](lastRoll) : null;
   const rows = s.build.map((m, i) => {
     const c = C.upCost(m), oc = C.ocOf(s, m.id), mk = C.markOf(m.lvl), ready = !C.canMilestone(s, i);
-    const what = C.HEADS[m.id] ? `${fmt(st.dmg)} damage · ${st.rate.toFixed(2)}/s` : C.describe(m.id, m.lvl);
+    const sec = C.HEADS[m.id] && C.HEADS[s.build[m.p]?.id], fu = sec && C.fusionOf(s.build), w = sec ? st.alt : st;
+    const what = !C.HEADS[m.id] ? C.describe(m.id, m.lvl) : w ? `${fmt(w.dmg)} damage · ${w.rate.toFixed(2)}/s${fu ? " · " + fu.label : ""}` : `${fu.label}: ${fu.note}`;
     return `<li class="mod${oc ? " oc" : ""}${openMod === i ? " open" : ""}"><div class="mod-top"><span class="key">${i + 1}</span>
       <button class="name" data-act="menu" data-arg="${i}" title="Open this module"><b>${esc(label(m.id))}</b><span class="mk">${C.MARK_NAMES[mk]}</span>${oc ? `<span class="ocx">×${oc}</span>` : ""}${ready ? `<span class="ms-dot" title="A milestone upgrade is ready"></span>` : ""}</button><span class="lvl">Lv ${m.lvl}</span>
       <button class="btn" data-act="up" data-arg="${i}" ${s.scrap < c ? "disabled" : ""} title="Upgrade (${i + 1})">Upgrade · ${fmt(c)}</button></div>
@@ -782,7 +785,9 @@ let naming = false;
 function plate() {
   const h = C.headOf(s);
   const parts = s.build.filter((m) => !C.HEADS[m.id]).map((m) => C.PARTS[m.id].label);
-  $("kind").textContent = [h ? C.HEADS[h.id].kind + (C.HEADS[h.id].base ? ` (${C.HEADS[h.id].label})` : "") : "No head yet", ...parts].join(" · ");
+  const fu = C.fusionOf(s.build);
+  $("kind").textContent = [fu ? fu.label : h ? C.HEADS[h.id].kind + (C.HEADS[h.id].base ? ` (${C.HEADS[h.id].label})` : "") : "No head yet", ...parts].join(" · ");
+  $("kind").title = fu ? fu.note : "";
   const building = s.phase === "build" && !s.reworking;
   const mod = C.MODS[s.mod];
   $("wname").textContent = building ? "On the workbench" : (mod ? mod.label + " " : "") + (s.name?.name || "Unnamed") + (s.grade ? ` +${s.grade}` : "");

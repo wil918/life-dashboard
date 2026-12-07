@@ -177,7 +177,7 @@ export const TREE = {
   alloy:  { branch: "Frame",    tier: 2, label: "Light alloy",   max: 3,  cost: grow(8),  note: (n) => `modules weigh ${8 * n}% less` },
   heavy:  { branch: "Frame",    tier: 3, label: "Heavy frame",   max: 3,  cost: grow(14), note: (n) => `+${25 * n}% mass limit` },
   points: { branch: "Workshop", tier: 1, label: "Stock",         max: 10, cost: grow(2),  note: (n) => `+${3 * n} build points` },
-  heads:  { branch: "Workshop", tier: 2, label: "New heads",     max: 2,  cost: grow(8),  note: (n) => n >= 2 ? "sabre, scatter, cleaver and rifle" : n ? "sabre and scatter heads" : "two new heads per rank" },
+  heads:  { branch: "Workshop", tier: 2, label: "New heads",     max: 3,  cost: grow(8),  note: (n) => n >= 3 ? "all heads, and a second head fused onto the first" : n >= 2 ? "sabre, scatter, cleaver and rifle" : n ? "sabre and scatter heads" : "two new heads per rank, then fusing" },
   start:  { branch: "Workshop", tier: 3, label: "Head start",    max: 3,  cost: grow(14), note: (n) => `modules start at level ${2 * n}` },
   steady: { branch: "Temper",   tier: 1, label: "Steady hand",   max: 3,  cost: grow(3),  note: (n) => `after ${6 - n} misses in a row, the next try can't drop` },
   seals:  { branch: "Temper",   tier: 2, label: "Warden seals",  max: 3,  cost: grow(8),  note: (n) => `wardens drop a seal ${25 * n}% of the time; a seal stops one drop` },
@@ -230,6 +230,34 @@ export const headOf = (s) => s.build.find((m) => HEADS[m.id]);
 // "far" sit alongside it, and "field" floats off it, held by a field link.
 // A head can only go on the end of the main line (the chain of ends from the butt).
 export const SOCKETS = ["end", "top", "bottom", "near", "far", "field"];
+// ---------- hybrids ----------
+// From New heads rank 3 a second head can go on the first: on a side (fused) or on a field
+// link (floating beside it). The pair then attacks two ways at once: the main head as before,
+// the second head as its own stream of strikes, at 40% of what it would do on its own (named pairs more) and
+// sharing every module bonus. Some pairs have a name and do more (FUSIONS); any pair works.
+export const FUSE_RANK = 3;
+export const FUSE_SOCKETS = ["top", "bottom", "near", "far", "field"];
+export const FUSE_EFF = 0.4;
+// match(mainBase, secondBase, socket) → the pair's name and what it adds
+export const FUSIONS = [
+  { id: "gunblade", label: "Gunblade", match: (a, b, k) => a === "blade" && b === "barrel" && k !== "field",
+    note: "A gun on the blade's back: shots at 55%, and each crit cut fires one at once.", eff: 0.55, critShot: true },
+  { id: "laser", label: "Laser sword", match: (a, b, k) => a === "blade" && b === "barrel" && k === "field",
+    note: "A floating emitter lights the edge: no shots, but every cut reaches two more foes and shrugs off plate.", merge: { targets: 2, cleave: 0.25, pierce: 0.35, rateP: 0.15 } },
+  { id: "railspear", label: "Railspear", match: (a, b) => a === "point" && b === "barrel",
+    note: "Rails along the shaft: shots at 55% that pierce the whole line.", eff: 0.55, alt: { pierce: 0.4, targets: 3, cleave: 0.6 } },
+  { id: "bayonet", label: "Bayonet", match: (a, b) => a === "barrel" && (b === "blade" || b === "point"),
+    note: "A blade under the barrel: cuts at 55% that open guards for the shots.", eff: 0.55, guardBreak: true },
+  { id: "breacher", label: "Breacher", match: (a, b) => (a === "weight" && b === "barrel") || (a === "barrel" && b === "weight"),
+    note: "Hammer and gun: the second stream hits wardens 50% harder.", eff: 0.5, warden: 0.5 },
+];
+export const headsOf = (build) => build.filter((m) => HEADS[m.id]);
+export function fusionOf(build) {
+  const hs = headsOf(build);
+  if (hs.length < 2) return null;
+  const [a, b] = hs, k = b.k;
+  return FUSIONS.find((f) => f.match(baseOf(a.id), baseOf(b.id), k)) || { id: "fused", label: "Fused", note: `The second head strikes on its own at ${FUSE_EFF * 100}%.`, eff: FUSE_EFF };
+}
 export function mainChain(build) {
   const out = []; let p = -1;
   for (;;) { const i = build.findIndex((m) => m.p === p && m.k === "end"); if (i < 0) return out; out.push(i); p = i; }
@@ -241,11 +269,15 @@ export function openSockets(build, id) {
   // A spine module can always go just behind the head: the head moves forward.
   const hi = build.findIndex((m) => HEADS[m.id]);
   if (!head && hi >= 0 && build[hi].k === "end") out.push({ p: build[hi].p, k: "end", insert: true });
+  const heads = build.filter((m) => HEADS[m.id]).length;
   build.forEach((m, i) => {
-    if (HEADS[m.id]) return; // nothing attaches to a head
+    if (HEADS[m.id]) { // only a second head attaches to a head, fused on its side or floating by it
+      if (head && heads === 1 && i === hi) for (const k of FUSE_SOCKETS) if (!taken.has(i + ":" + k)) out.push({ p: i, k });
+      return;
+    }
     for (const k of SOCKETS) {
       if (taken.has(i + ":" + k)) continue;
-      if (head && !(k === "end" && chain.has(i))) continue;
+      if (head && (heads || !(k === "end" && chain.has(i)))) continue;
       out.push({ p: i, k });
     }
   });
@@ -275,7 +307,10 @@ const sameSock = (a, b) => a.p === b.p && a.k === b.k;
 export function canAdd(s, id, at) {
   if (s.build.length >= slotsOf(s)) return "No free slot";
   if (partCost(id) > s.points) return "Not enough points";
-  if (HEADS[id] && headOf(s)) return "One head per weapon";
+  if (HEADS[id] && headOf(s)) {
+    if ((s.perks.heads || 0) < FUSE_RANK) return "A second head fuses on in the prestige tree: Workshop, New heads rank 3";
+    if (s.build.filter((m) => HEADS[m.id]).length >= 2) return "Two heads at most";
+  }
   if (HEADS[id]?.unlock > (s.perks.heads || 0)) return "Unlocks in the prestige tree: Workshop, New heads";
   if (!HEADS[id] && !headOf(s) && s.build.length >= slotsOf(s) - 1) return "Leave a slot for a head";
   const open = openSockets(s.build, id);
@@ -540,22 +575,34 @@ export function stats(s) {
   sum.rateP += add.rateP; sum.critX += add.critX; sum.targets += add.targets;
   const ox = ocExtras(s);
   sum.crit += ox.crit; sum.rateP += ox.rateP; sum.scrapP += ox.scrapP; sum.pierce += ox.pierce; sum.taps += ox.taps;
-  const headBoost = hm ? milestoneMult(hm.ms || 0) * ocMult(s, hm.id) : 1;
-  let dmg = h.dmg * (1 + 0.35 * L) * Math.pow(1.07, L) * headBoost * Math.max(0.2, 1 + sum.dmgP) * fx.dmg;
-  let rate = h.rate * Math.max(0.2, 1 + sum.rateP) * fx.rate * (1 + add.rateM);
   const md = MODS[s.mod] || {}, twin = Math.pow(2, s.patents?.twin || 0);
-  dmg *= gradeMult(s.grade) * (1 + 0.1 * (s.perks.edge || 0)) * (1 + tv("heavy")) * (1 + (md.dmg || 0)) * twin;
-  rate *= (1 + tv("quick")) * (1 + (md.rate || 0)) / (1 + 0.05 * overweight(s));
-  // Soft caps, never walls: past a knee a stat keeps growing, just more slowly,
-  // so pushing a build idea always pays off a little more.
-  const crit = ease(h.crit + sum.crit + tv("keen") + fx.crit + (md.crit || 0), 0.75, 0.95);
-  const critX = h.critX + bend(sum.critX, 3, 0.5);
-  const pierce = ease(h.pierce + sum.pierce + tv("biting") + fx.pierce, 0.9, 0.99);
-  const targets = Math.floor(bend(h.targets + Math.floor(sum.targets), 3, 0.5));
-  const cleave = targets ? ease((h.targets ? h.cleave : 0) + sum.cleave + tv("sweeping"), 0.8, 1) : 0;
+  const fu = fusionOf(s.build), h2m = fu ? headsOf(s.build)[1] : null;
+  if (fu?.merge) for (const [k, v] of Object.entries(fu.merge)) sum[k] += v; // the second head joins the first
+  // One head's strikes, with every module bonus. Soft caps, never walls: past a knee a stat
+  // keeps growing, just more slowly, so pushing a build idea always pays off a little more.
+  const strikes = (hm, h, extra = {}) => {
+    const L = hm ? hm.lvl : 0, headBoost = hm ? milestoneMult(hm.ms || 0) * ocMult(s, hm.id) : 1;
+    let dmg = h.dmg * (1 + 0.35 * L) * Math.pow(1.07, L) * headBoost * Math.max(0.2, 1 + sum.dmgP) * fx.dmg;
+    let rate = h.rate * Math.max(0.2, 1 + sum.rateP) * fx.rate * (1 + add.rateM);
+    dmg *= gradeMult(s.grade) * (1 + 0.1 * (s.perks.edge || 0)) * (1 + tv("heavy")) * (1 + (md.dmg || 0)) * twin;
+    rate *= (1 + tv("quick")) * (1 + (md.rate || 0)) / (1 + 0.05 * overweight(s));
+    const crit = ease(h.crit + sum.crit + tv("keen") + fx.crit + (md.crit || 0), 0.75, 0.95);
+    const critX = h.critX + bend(sum.critX, 3, 0.5);
+    const pierce = ease(h.pierce + sum.pierce + tv("biting") + fx.pierce + (extra.pierce || 0), 0.9, 0.99);
+    const targets = Math.floor(bend(h.targets + Math.floor(sum.targets) + (extra.targets || 0), 3, 0.5));
+    const cleave = targets ? ease((h.targets ? h.cleave : 0) + sum.cleave + tv("sweeping") + (extra.cleave || 0), 0.8, 1) : 0;
+    return { dmg, rate, crit, critX, pierce, targets, cleave };
+  };
   const scrapX = (1 + sum.scrapP) * (1 + 0.1 * (s.perks.edge || 0)) * (1 + tv("greedy")) * twin;
-  return { dmg, rate, crit, critX, pierce, targets, cleave, taps: 0.5 + sum.taps, scrapX,
+  const out = { ...strikes(hm, h), taps: 0.5 + sum.taps, scrapX,
     bounty: 1 + 0.5 * (s.perks.bounty || 0), sealP: 0.25 * (s.perks.seals || 0), warden: 1 + ox.warden };
+  if (fu) out.fusion = fu.id;
+  if (fu && !fu.merge) { // the second head: its own stream of strikes
+    const a = strikes(h2m, HEADS[h2m.id], fu.alt || {});
+    a.dmg *= fu.eff;
+    out.alt = { ...a, head: baseOf(h2m.id), warden: out.warden + (fu.warden || 0), critShot: !!fu.critShot, guardBreak: !!fu.guardBreak };
+  }
+  return out;
 }
 
 // ---------- monsters ----------
@@ -609,18 +656,19 @@ export const hitOn = (dmg, foe, pierce) => Math.max(dmg * 0.12, dmg - foe.armour
 // "clear time" readout run the same rules faster, with a seeded random source.
 export function newFight(n) { return { n, foes: spawn(n), t: timeFor(n), cd: 0.4, gained: 0, events: [] }; }
 
-function strike(f, st, rand, power = 1) {
+// `w` is the head striking: the stats themselves, or st.alt for a hybrid's second head.
+function strike(f, st, rand, power = 1, w = st) {
   const front = f.foes[0];
   if (!front) return;
-  const crit = rand() < st.crit, dmg = st.dmg * power * (crit ? st.critX : 1);
+  const alt = w !== st, crit = rand() < w.crit, dmg = w.dmg * power * (crit ? w.critX : 1);
   const hit = (foe, d, main) => {
-    if (foe.guard > 0) { foe.guard--; f.events.push({ k: "hit", foe, dealt: 0, crit: false, main, guarded: true }); return; } // the guard takes it
-    const dealt = hitOn(foe.type === "warden" ? d * (st.warden || 1) : d, foe, st.pierce);
+    if (foe.guard > 0) { foe.guard = alt && w.guardBreak ? 0 : foe.guard - 1; f.events.push({ k: "hit", foe, dealt: 0, crit: false, main, guarded: true, alt }); return; } // the guard takes it
+    const dealt = hitOn(foe.type === "warden" ? d * (w.warden || 1) : d, foe, w.pierce);
     foe.hp -= dealt;
-    f.events.push({ k: "hit", foe, dealt, crit: crit && main, main });
+    f.events.push({ k: "hit", foe, dealt, crit: crit && main, main, alt });
   };
   hit(front, dmg, true);
-  for (let i = 1; i <= st.targets && i < f.foes.length; i++) hit(f.foes[i], dmg * st.cleave, false);
+  for (let i = 1; i <= w.targets && i < f.foes.length; i++) hit(f.foes[i], dmg * w.cleave, false);
   for (let i = f.foes.length - 1; i >= 0; i--) if (f.foes[i].hp <= 0) {
     const foe = f.foes[i];
     f.foes.splice(i, 1);
@@ -629,6 +677,7 @@ function strike(f, st, rand, power = 1) {
     f.events.push({ k: "kill", foe, scrap: foe.scrap * st.scrapX * bounty });
     if (foe.type === "warden" && st.sealP && rand() < st.sealP) f.events.push({ k: "seal" }); // Warden seals
   }
+  if (!alt && crit && st.alt?.critShot) strike(f, st, rand, 1, st.alt); // Gunblade: a crit cut fires a shot at once
 }
 
 // Advance a fight. Returns "won", "lost" or null while it runs.
@@ -636,6 +685,7 @@ export function step(f, st, dt, rand = Math.random) {
   if (!f.foes.length) return "won";
   f.t -= dt; f.cd -= dt;
   while (f.cd <= 0 && f.foes.length) { strike(f, st, rand); f.cd += 1 / st.rate; }
+  if (st.alt) { f.cd2 = (f.cd2 ?? 0.25) - dt; while (f.cd2 <= 0 && f.foes.length) { strike(f, st, rand, 1, st.alt); f.cd2 += 1 / st.alt.rate; } }
   if (!f.foes.length) return "won";
   return f.t <= 0 ? "lost" : null;
 }

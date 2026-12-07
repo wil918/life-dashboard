@@ -14,7 +14,7 @@ import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { BokehPass } from "three/addons/postprocessing/BokehPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { openSockets, mainChain, HEADS, synergies, baseOf, markOf, physics } from "./core.js";
+import { openSockets, mainChain, HEADS, synergies, baseOf, markOf, physics, fusionOf } from "./core.js";
 
 const BG = 0xeff0f2;
 const BLUE = new THREE.Color(0x4d74ff);
@@ -513,7 +513,7 @@ export function createArena(canvas) {
   const markMat = new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(1.4), toneMapped: false, transparent: true, opacity: 0.55, depthWrite: false });
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body); scene.add(root);
-  let wkey = "", parts = { spins: [], rotors: [], floats: [], tip: new THREE.Object3D(), size: new THREE.Vector3(1, 1, 1), center: new THREE.Vector3() }, markers = [];
+  let wkey = "", parts = { spins: [], rotors: [], floats: [], tip: new THREE.Object3D(), tip2: new THREE.Object3D(), size: new THREE.Vector3(1, 1, 1), center: new THREE.Vector3() }, markers = [];
   // the gun's beam: a hot core inside a soft sheath, a flash at the muzzle and one where it lands,
   // and a light at the muzzle that throws blue onto the weapon while it fires
   const tracer = new THREE.Group();
@@ -532,7 +532,7 @@ export function createArena(canvas) {
   const muzzleLight = new THREE.PointLight(BLUE, 0, 6, 1.6); scene.add(muzzleLight); // always present (intensity 0 when idle), so no shader rebuilds
   const hideAO = gtao._overrideVisibility.bind(gtao); // the beam and flashes are light, not surfaces: keep them out of the occlusion pass
   gtao._overrideVisibility = () => { hideAO(); for (const x of [tracer, muzzle, impact]) if (x.visible) { x.visible = false; gtao._visibilityCache.push(x); } };
-  let lastShots = 0, lastShotT = -1, heat = 0, spool = 0, ratchetGo = 0;
+  let lastShots = 0, lastAlt = 0, lastShotT = -1, heat = 0, spool = 0, ratchetGo = 0;
 
   function disposeTree(o) { o.traverse((m) => { if (m.geometry && !m.userData.shared) m.geometry.dispose(); }); }
   loadModels(() => { wkey = ""; });
@@ -604,7 +604,7 @@ export function createArena(canvas) {
     const butt = new THREE.Group(); body.add(butt);
     butt.add(box(0.4, 0.5, 0.5, MAT.dark, -0.14, 0, 0, 0.1)); butt.add(box(0.05, 0.05, 0.03, light, -0.14, 0, 0.26, 0.01));
     nodes.set(-1, { holder: butt, ...BUTT });
-    const tip = new THREE.Object3D(); butt.add(tip);
+    const tip = new THREE.Object3D(), tip2 = new THREE.Object3D(); butt.add(tip); butt.add(tip2);
     const pending = build.map((m, i) => i);
     for (let guard = 0; pending.length && guard < 200; guard++) { // parents before children
       const j = pending.findIndex((i) => nodes.has(build[i].p));
@@ -631,8 +631,14 @@ export function createArena(canvas) {
       if (real) { mount.add(real); disposeTree(p.g); real.traverse((c) => { if (/_rotor$/.test(c.name)) rotors.push({ o: c, kind: c.name.split("_")[0], a: 0 }); }); }
       else { p.g.scale.set(1, THICK, THICK); mount.add(p.g); if (p.spin) spins.push(p.spin); }
       if (p.float) floats.push(p.float);
-      if (HEADS[m.id]) {
+      if (HEADS[m.id] && HEADS[build[m.p]?.id]) { tip2.removeFromParent(); tip2.position.set(p.tip, 0, 0); holder.add(tip2); tip2.userData.on = true; } // a hybrid's second head
+      else if (HEADS[m.id]) {
         tip.removeFromParent(); tip.position.set(p.tip, 0, 0); holder.add(tip);
+        if (fusionOf(build)?.id === "laser") { // the floating emitter lights the blade's edge: a light sheath past the tip
+          const L = ext.len, ey = ext.b.min.y - 0.03, edge = cap(0.045, L * 1.15, light, L * 0.6, ey, 0); edge.castShadow = false; holder.add(edge);
+          const halo = cap(0.14, L * 1.2, new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(1.6), toneMapped: false, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }), L * 0.6, ey, 0);
+          halo.castShadow = false; holder.add(halo);
+        }
         const ticks = Math.min(15, Math.floor(peak / 2)); // a light for every two grades ever reached
         if (!real) for (let t = 0; t < ticks; t++) p.g.add(box(0.06, 0.16, 0.03, light, 0.2 + t * 0.12 + (baseOf(m.id) === "blade" ? 0.9 : 0.4), -0.12, m.id === "weight" ? 0.62 : m.id === "cleaver" ? 0.4 : 0.26, 0.01));
       }
@@ -669,7 +675,7 @@ export function createArena(canvas) {
         all.union(wb);
       }
     }
-    parts = { spins, rotors, floats, tip, size: all.getSize(new THREE.Vector3()), center: all.getCenter(new THREE.Vector3()) };
+    parts = { spins, rotors, floats, tip, tip2, size: all.getSize(new THREE.Vector3()), center: all.getCenter(new THREE.Vector3()) };
   }
 
   // turning the weapon at the bench, and picking sockets
@@ -770,12 +776,15 @@ export function createArena(canvas) {
     // strike, the barrels spool up while firing and run down after
     const fight = o.phase === "fight", rate = Math.max(0.2, o.rate || 1);
     const struck = fight && (o.shots || 0) !== lastShots; lastShots = o.shots || 0;
+    const altStruck = fight && !!o.alt && (o.alt.shots || 0) !== lastAlt; lastAlt = o.alt?.shots || 0;
+    // whichever head is the gun draws the beam: the main head, or a hybrid's second head (gunblade, railspear)
+    const gun = !o.melee ? { tip: parts.tip, tracer: o.tracer, struck, rate } : o.alt?.head === "barrel" ? { tip: parts.tip2, tracer: o.alt.tracer, struck: altStruck, rate: Math.max(0.2, o.alt.rate || 1) } : null;
     const firing = fight && o.view.some((v) => v.foe.hp > 0);
     heat += ((firing ? 1 : 0) - heat) * Math.min(1, o.dt * (firing ? 3 : 1.2));
     spool += ((firing ? 1 : 0) - spool) * Math.min(1, o.dt * (firing ? 1.5 : 0.6));
     if (struck) ratchetGo += Math.min(4, Math.max(1, rate / 12)); // past ~12 hits/s it skips teeth rather than lag behind
     const fly = fight ? Math.min(26, 2.5 + rate * 0.9) * (0.35 + 0.65 * heat) : 0.5;
-    const bar = fight ? Math.min(34, 4 + rate * 1.4) * spool : 0;
+    const bar = fight ? Math.min(34, 4 + (gun ? gun.rate : rate) * 1.4) * spool : 0;
     const tooth = Math.PI * 2 / 24, click = Math.min(ratchetGo, o.dt * 30);
     for (const r of parts.rotors) {
       if (r.kind === "flywheel") r.o.rotation.x -= o.dt * fly;
@@ -841,19 +850,20 @@ export function createArena(canvas) {
       drawFoes(draw);
       // tracer for guns
       const tv = o.view.find((v) => v.foe.hp > 0 && foes.get(v));
-      if (struck) lastShotT = t;
-      const a = Math.max(Math.min(1, o.tracer * 16), 1 - (t - lastShotT) / 0.15); // every shot shows for at least a frame, however slow the frame
-      if (!o.melee && a > 0 && tv) {
-        const f = foes.get(tv), fx = f.wx - f.r * 0.9, len = Math.max(0.1, fx - tipW.x);
-        const pulse = 0.8 + 0.2 * Math.sin(t * 97) * Math.sin(t * 41), w = Math.min(1.6, 0.8 + Math.log2(1 + rate) * 0.12);
-        tracer.visible = true; tracer.position.set(tipW.x + len / 2, tipW.y, tipW.z);
+      if (gun?.struck) lastShotT = t;
+      const a = gun ? Math.max(Math.min(1, gun.tracer * 16), 1 - (t - lastShotT) / 0.15) : 0; // every shot shows for at least a frame, however slow the frame
+      const gW = gun ? gun.tip.getWorldPosition(new THREE.Vector3()) : null;
+      if (gun && a > 0 && tv && foes.get(tv).wx - foes.get(tv).r * 0.9 > gW.x + 0.1) {
+        const f = foes.get(tv), fx = f.wx - f.r * 0.9, len = Math.max(0.1, fx - gW.x);
+        const pulse = 0.8 + 0.2 * Math.sin(t * 97) * Math.sin(t * 41), w = Math.min(1.6, 0.8 + Math.log2(1 + gun.rate) * 0.12);
+        tracer.visible = true; tracer.position.set(gW.x + len / 2, gW.y, gW.z);
         beamCore.scale.set(len, w * pulse, w * pulse); beamSheath.scale.set(len, w, w);
         beamCore.material.opacity = a; beamSheath.material.opacity = a * 0.55 * pulse;
         muzzle.visible = impact.visible = true;
-        muzzle.position.set(tipW.x + 0.1, tipW.y, tipW.z + 0.05); muzzle.scale.setScalar((0.45 + Math.random() * 0.3) * w * a);
-        impact.position.set(fx, tipW.y, tipW.z + 0.3); impact.scale.setScalar((0.4 + Math.random() * 0.25) * w * a);
+        muzzle.position.set(gW.x + 0.1, gW.y, gW.z + 0.05); muzzle.scale.setScalar((0.45 + Math.random() * 0.3) * w * a);
+        impact.position.set(fx, gW.y, gW.z + 0.3); impact.scale.setScalar((0.4 + Math.random() * 0.25) * w * a);
         muzzle.material.opacity = impact.material.opacity = a;
-        muzzleLight.position.set(tipW.x + 0.6, tipW.y + 0.3, tipW.z + 0.8); muzzleLight.intensity = 6 * a * pulse;
+        muzzleLight.position.set(gW.x + 0.6, gW.y + 0.3, gW.z + 0.8); muzzleLight.intensity = 6 * a * pulse;
       } else { tracer.visible = muzzle.visible = impact.visible = false; muzzleLight.intensity = 0; }
     }
     if (probeDirty) probe();
