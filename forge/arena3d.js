@@ -10,6 +10,8 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
+import { BokehPass } from "three/addons/postprocessing/BokehPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { openSockets, mainChain, HEADS, synergies, baseOf, markOf, physics } from "./core.js";
@@ -382,6 +384,16 @@ function studioEnv(renderer) {
   return tex;
 }
 
+// ---------- quality ----------
+// "high": ambient occlusion, depth of field at the bench, a sharper reflection probe and shadows, up to
+// 1.75x pixels. "low": none of the costly passes, 1x pixels. ?q=low|high wins, then the saved choice.
+const QKEY = "dash.forge.quality";
+export function getQuality() {
+  const q = new URLSearchParams(location.search).get("q");
+  if (q === "low" || q === "high") return q;
+  try { return localStorage.getItem(QKEY) === "low" ? "low" : "high"; } catch { return "high"; }
+}
+
 // ---------- the arena ----------
 export function createArena(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -401,14 +413,56 @@ export function createArena(canvas) {
   sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02;
   Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 8, bottom: -6, near: 1, far: 40 });
   scene.add(sun);
+  // What the reflection probe sees besides the arena: the studio's light box overhead and the long window
+  // on the left, as bright panels on layer 1 (the main camera never draws them).
+  const PROBE = 1;
+  for (const [w, h, x, y, z, k] of [[20, 10, 0, 9, 1, 2.2], [16, 4.3, -22, 3, 1, 1.6], [44, 9, 0, 4.5, -9, 0.55], [44, 9, 0, 4.5, 28, 0.6]]) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.98, 0.95).multiplyScalar(k), side: THREE.DoubleSide, toneMapped: false }));
+    m.position.set(x, y, z); if (y === 9) m.rotation.x = Math.PI / 2; else if (x === -22) m.rotation.y = Math.PI / 2;
+    m.layers.set(PROBE); scene.add(m);
+  }
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: 0xe1e3e6, roughness: 0.6, metalness: 0 }));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, cam));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 128), 0.45, 0.2, 1.15);
+  let quality = getQuality();
+  const gtao = new GTAOPass(scene, cam, 512, 512); // contact shadows where parts meet and under foes
+  gtao.updateGtaoMaterial({ radius: 0.5, distanceExponent: 1.5, thickness: 1, scale: 1 });
+  gtao.blendIntensity = 0.85;
+  composer.addPass(gtao);
+  const bokeh = new BokehPass(scene, cam, { focus: 18, aperture: 0.0005, maxblur: 0.004 }); // the bench only: the room softens behind the weapon
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 128), 0.45, 0.2, 1.15); // threshold above 1: only the blue lights bloom, never white panels
   composer.addPass(bloom);
+  composer.addPass(bokeh); // after bloom: its buffer is 8-bit, so it would clip the lights before they bloom
   composer.addPass(new OutputPass());
+  // Live reflections: a cube camera at the weapon renders the arena (and the light panels above) whenever
+  // the weapon or the quality changes, prefiltered into the scene's environment. Never every frame.
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  let cubeRT = null, cubeCam = null, envRT = null, probeDirty = true;
+  function probe() {
+    const size = quality === "high" ? 256 : 64;
+    if (!cubeRT || cubeRT.width !== size) {
+      cubeRT?.dispose(); cubeRT = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType });
+      cubeCam = new THREE.CubeCamera(0.3, 80, cubeRT); cubeCam.layers.enable(PROBE); scene.add(cubeCam);
+    }
+    root.updateMatrixWorld(true);
+    cubeCam.position.copy(new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3()));
+    const was = root.visible; root.visible = false; const fog = scene.fog; scene.fog = null;
+    cubeCam.update(renderer, scene);
+    root.visible = was; scene.fog = fog;
+    const next = pmrem.fromCubemap(cubeRT.texture);
+    envRT?.dispose(); envRT = next;
+    scene.environment = envRT.texture;
+    probeDirty = false;
+  }
+  function applyQuality() {
+    const hi = quality === "high";
+    gtao.enabled = hi; bokeh.enabled = false;
+    sun.shadow.mapSize.set(hi ? 2048 : 1024, hi ? 2048 : 1024); sun.shadow.map?.dispose(); sun.shadow.map = null;
+    probeDirty = true;
+    if (W > 1) resize(W, H, lastDpr);
+  }
 
   // weapon
   const light = new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(2.6), toneMapped: false });
@@ -587,16 +641,52 @@ export function createArena(canvas) {
   }
 
   // foes
-  const foes = new Map(); // view entry -> { g, mats, wx }
+  const foes = new Map(); // view entry -> { wx, r, type }
+  // Foes are instanced: one InstancedMesh per part of each foe kind, shared by every foe of that kind.
+  // A hit flash brightens that instance's colour; a spent guard scales its shield to nothing.
+  const kits = new Map(), CAP = 48, white = new THREE.Color(1, 1, 1), tmpC = new THREE.Color(), zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  function kitOf(type, r) {
+    const key = type + r.toFixed(3);
+    if (!kits.has(key)) {
+      const { g } = foeMesh(type, r), parts = [];
+      g.updateMatrixWorld(true);
+      g.traverse((m) => {
+        if (!m.isMesh) return;
+        const im = new THREE.InstancedMesh(m.geometry, m.material, CAP);
+        im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false;
+        for (let i = 0; i < CAP; i++) im.setColorAt(i, white);
+        im.castShadow = m.material !== MAT.frost; im.receiveShadow = true; im.count = 0;
+        im.userData.local = m.matrixWorld.clone(); im.userData.shield = m === g.userData.shield;
+        scene.add(im); parts.push(im);
+      });
+      kits.set(key, parts);
+    }
+    return kits.get(key);
+  }
+  const fm = new THREE.Matrix4(), fq = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -0.25, 0)), fp = new THREE.Vector3(), fs = new THREE.Vector3(), pm = new THREE.Matrix4();
+  function drawFoes(list) { // list: [{ f, bob, fl, guard }]
+    for (const parts of kits.values()) for (const im of parts) im.count = 0;
+    for (const { f, bob, fl, guard } of list) {
+      fp.set(f.wx, bob, 0); fs.set(1 + fl * 0.05, 1 - fl * 0.08, 1); fm.compose(fp, fq, fs);
+      tmpC.setScalar(1 + fl * 5);
+      for (const im of kitOf(f.type, f.r)) {
+        if (im.count >= CAP) continue;
+        im.setMatrixAt(im.count, im.userData.shield && !guard ? zero : pm.multiplyMatrices(fm, im.userData.local));
+        im.setColorAt(im.count, tmpC); im.count++;
+      }
+    }
+    for (const parts of kits.values()) for (const im of parts) { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; }
+  }
   const K = 0.034; // foe radius (2D units) -> world units
 
-  let W = 1, H = 1;
+  let W = 1, H = 1, lastDpr = 1;
   function resize(w, h, dpr) {
-    W = w; H = h;
-    const pr = Math.min(1.75, dpr);
+    W = w; H = h; lastDpr = dpr;
+    const pr = quality === "high" ? Math.min(1.75, dpr) : 1;
     renderer.setPixelRatio(pr); renderer.setSize(w, h, false);
     composer.setPixelRatio(pr); composer.setSize(w, h);
     bloom.resolution.set(w / 2, h / 2);
+    gtao.setSize(Math.round(w * pr / 2), Math.round(h * pr / 2));
     cam.aspect = w / h;
     // keep about 19 units of floor in view across the width
     const halfW = 8.6, z = halfW / (Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.aspect);
@@ -613,7 +703,7 @@ export function createArena(canvas) {
   function frame(o) {
     const held = o.phase === "build" ? o.held : null;
     const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k, markOf(m.lvl || 0), (o.oc || {})[m.id] > 0, m.r || 0]), Math.min(15, Math.floor(o.peak / 2)), held, o.hl ?? null, MODELS.size]);
-    if (key !== wkey) { wkey = key; buildWeapon(o.build, o.peak, held, o.hl ?? null, o.oc); }
+    if (key !== wkey) { wkey = key; buildWeapon(o.build, o.peak, held, o.hl ?? null, o.oc); probeDirty = true; }
     const t = o.t;
     for (const sp of parts.spins) sp.rotation.z -= o.dt * (o.phase === "fight" ? 6 : 1.5);
     parts.floats.forEach((f, i) => { f.position.y = (f.userData.y0 ??= f.position.y) + Math.sin(t * 2.1 + i) * 0.06; if (f.userData.spin !== false && f.children.length === 2) f.rotation.y += o.dt * 0.8; });
@@ -628,7 +718,7 @@ export function createArena(canvas) {
       const idle = o.now - touched > 6000 ? Math.sin(t * 0.35) * 0.25 : 0;
       root.rotation.set(pitch, yaw + idle, 0, "XYZ");
       tracer.visible = false;
-      for (const [v, f] of foes) { scene.remove(f.g); disposeTree(f.g); foes.delete(v); }
+      foes.clear(); drawFoes([]);
     } else {
       const z = parts.size, s = Math.min(1.1, 9 / Math.max(z.x, 1), 4.2 / Math.max(z.y, 1));
       body.position.set(0, 0, 0);
@@ -647,29 +737,25 @@ export function createArena(canvas) {
 
     if (o.phase === "fight") {
       // foes line up in front of the weapon, nearest first
-      const live = new Set();
+      const live = new Set(), draw = [];
       let x = tipW.x + 0.5;
       for (const v of o.view) {
         if (v.foe.hp <= 0) continue;
         live.add(v);
         const r = (o.foes[v.foe.type]?.r || 17) * K;
         let f = foes.get(v);
-        if (!f) { f = foeMesh(v.foe.type, r); f.wx = 12 + v.i * 1.6; f.r = r; scene.add(f.g); foes.set(v, f); }
+        if (!f) { f = { wx: 12 + v.i * 1.6, r, type: v.foe.type }; foes.set(v, f); }
         const target = x + r * 1.1;
         f.wx += (target - f.wx) * Math.min(1, o.dt * 5);
         x += r * 2.2 + 0.15;
         const bob = v.foe.type === "warden" ? 0 : Math.abs(Math.sin(t * 6 + v.bob)) * 0.08;
-        f.g.position.set(f.wx, bob, 0);
-        if (f.g.userData.shield) f.g.userData.shield.visible = v.foe.guard > 0; // the guard drops once spent
-        f.g.rotation.y = -0.25;
-        const fl = Math.min(1, v.flash * 8);
-        for (const m of f.mats) m.emissive.setScalar(fl * 0.7);
-        const sq = 1 - fl * 0.08; f.g.scale.set(1 + fl * 0.05, sq, 1);
+        draw.push({ f, bob, fl: Math.min(1, v.flash * 8), guard: v.foe.guard > 0 }); // the guard drops once spent
         const top = screen(f.wx, (v.foe.type === "warden" ? 2.4 : 2.2) * r + 0.35, 0);
         v.x = top[0]; v.sy = top[1]; v.sr = r;
         v.base = screen(f.wx, 0.2, 0)[1];
       }
-      for (const [v, f] of foes) if (!live.has(v)) { scene.remove(f.g); disposeTree(f.g); f.mats.forEach((m) => m.dispose()); foes.delete(v); }
+      for (const v of foes.keys()) if (!live.has(v)) foes.delete(v);
+      drawFoes(draw);
       // tracer for guns
       const tv = o.view.find((v) => v.foe.hp > 0 && foes.get(v));
       if (!o.melee && o.tracer > 0 && tv) {
@@ -678,11 +764,20 @@ export function createArena(canvas) {
         tracer.material.opacity = Math.min(1, o.tracer * 16);
       } else tracer.visible = false;
     }
+    if (probeDirty) probe();
+    bokeh.enabled = quality === "high" && o.phase === "build";
+    if (bokeh.enabled) bokeh.uniforms.focus.value = cam.position.distanceTo(new THREE.Box3().setFromObject(root).getCenter(v3)); // sharp across the weapon, softer behind it
     composer.render();
     return { tip: screen(tipW.x, tipW.y, tipW.z) };
   }
 
   // screen positions of the open sockets (used by tests and for hints)
   const sockets = () => markers.map((m) => { const v = m.getWorldPosition(new THREE.Vector3()); return { ...m.userData.sock, xy: screen(v.x, v.y, v.z) }; });
-  return { resize, frame, screen, pointer, sockets, set onSocket(f) { onSocket = f; }, dispose: () => renderer.dispose() };
+  function setQuality(q) {
+    quality = q === "low" ? "low" : "high";
+    try { localStorage.setItem(QKEY, quality); } catch { /* storage blocked */ }
+    applyQuality();
+  }
+  applyQuality();
+  return { resize, frame, screen, pointer, sockets, setQuality, get quality() { return quality; }, set onSocket(f) { onSocket = f; }, dispose: () => renderer.dispose() };
 }
