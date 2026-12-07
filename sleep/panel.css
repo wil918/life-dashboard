@@ -82,3 +82,4 @@ body.sleep-mode #sleepBtn { color: #ffb37a; }
 }
 .sl-input:focus { border-color: rgba(220,245,255,.9); }
 .sl-mon { color: var(--holo-dim); text-align: right; max-width: 330px; }
+.sl-log { margin: 0; max-width: 460px; max-height: 160px; overflow: auto; text-align: left; white-space: pre-wrap; font: 12px/1.45 ui-monospace, Menlo, monospace; color: var(--holo-dim); text-shadow: none; }
