@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Forge</title>
 <link rel="stylesheet" href="forge.css">
+<script type="importmap">
+  { "imports": { "three": "../vendor/three/three.module.js", "three/addons/": "../vendor/three/addons/" } }
+</script>
 </head>
 <body>
 <header class="bar">
@@ -25,6 +28,7 @@
 <main class="deck">
   <section class="arena-col">
     <div class="arena-wrap">
+      <canvas id="arena3d" aria-hidden="true"></canvas>
       <canvas id="arena" aria-label="Arena. Click or press Space to strike."></canvas>
       <p class="banner" id="banner" hidden></p>
     </div>
@@ -38,6 +42,7 @@
       <div class="plate-side">
         <p class="trait" id="trait" hidden></p>
         <button class="btn" id="nameBtn" type="button" title="Ask the local model to name this weapon">Name</button>
+        <button class="btn" id="reworkBtn" type="button" data-act="rework" hidden title="Take the weapon back to the bench to rearrange it (a Patent)">Rework</button>
         <p class="hint" id="nameNote"></p>
       </div>
     </div>

@@ -14,11 +14,12 @@ const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && s.v === 3) return Object.assign(C.newState(), s);
+    if (s && s.v === 3) return C.upgradeSave(Object.assign(C.newState(), s));
   } catch { /* start fresh */ }
   return C.newState(); // first visit, or a save from an earlier version of the game
 }
 const s = load();
+C.normalize(s.build); // saves from before sockets: one straight line
 let st = C.stats(s);
 function save() {
   s.seen = Date.now();
@@ -63,14 +64,28 @@ function onLost() {
 }
 
 // ---------- canvas ----------
+// The weapon and foes are drawn in 3D (arena3d.js) when WebGL is there; this 2D
+// canvas sits on top for the readouts, health bars and numbers. Without WebGL
+// the 2D drawing below does everything, as before.
 const cv = $("arena"), cx = cv.getContext("2d");
-let W = 0, H = 0, dpr = 1;
+let W = 0, H = 0, dpr = 1, A3 = null;
 new ResizeObserver(() => {
   dpr = Math.min(2, window.devicePixelRatio || 1);
   W = cv.clientWidth; H = cv.clientHeight;
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  if (A3) A3.resize(W, H, dpr);
   draw(0);
 }).observe(cv);
+if (new URLSearchParams(location.search).get("flat") !== "1") {
+  import("./arena3d.js").then((m) => {
+    try {
+      A3 = m.createArena($("arena3d")); window.forge3d = A3;
+      A3.onSocket = (sock) => { if (held && C.add(s, held, sock)) { held = null; restat(); save(); } };
+      if (W) A3.resize(W, H, dpr); draw(0); refresh();
+    }
+    catch (e) { console.warn("Forge: 3D arena unavailable, drawing in 2D", e); A3 = null; }
+  }).catch((e) => console.warn("Forge: 3D arena failed to load", e));
+}
 
 const COL = { panel: "#f4f3ef", hi: "#fbfaf7", line: "#d3d0c8", groove: "#dcd9d2", fg: "#262626", muted: "#86837b", accent: "#e2561c", dark: "#3b3a37", alu: "#c4c2bb", ok: "#3f8a4f" };
 const HEAD_LEN = { blade: 5.6, barrel: 4.6, point: 5.4, weight: 4.6 };
@@ -90,7 +105,7 @@ function dots(x, y, w, h, gap, r, col) {
 function layout(build) {
   const grips = build.filter((m) => C.PARTS[m.id]?.look === "grip").map((m) => m.id);
   const cores = build.filter((m) => C.PARTS[m.id]?.look === "core").map((m) => m.id);
-  const head = C.headOf(s)?.id || null;
+  const head = C.headOf(s) ? C.baseOf(C.headOf(s).id) : null; // variants move and draw (in 2D) like their base head
   const len = (grips.length ? grips.reduce((a, g) => a + GRIP_LEN[g], 0) : STUB) + cores.length * CORE_W + (head ? HEAD_LEN[head] : 0);
   return { grips, cores, head, len };
 }
@@ -232,6 +247,13 @@ function drawFoe(v, x, ground, k) {
       cx.lineWidth = 1;
       break;
   }
+  if (v.foe.type === "brute") {
+    rr(-1.2 * r, -2.1 * r + bob * 0.4, 2.4 * r, 2.1 * r, 0.5 * r); cx.fillStyle = "#4a4844"; cx.fill();
+    cx.fillStyle = COL.accent; cx.fillRect(-1.0 * r, -1.5 * r + bob * 0.4, 0.5 * r, 0.1 * r);
+  } else if (v.foe.type === "bulwark") {
+    rr(-0.9 * r, -2 * r + bob * 0.5, 1.8 * r, 2 * r, 0.2 * r); cx.fillStyle = COL.dark; cx.fill();
+    if (v.foe.guard > 0) { rr(-1.5 * r, -2.2 * r, 0.35 * r, 2.2 * r, 0.1 * r); cx.fillStyle = "#dcd9d2"; cx.fill(); cx.strokeStyle = "#a9a69e"; cx.stroke(); }
+  }
   if (v.flash > 0) { cx.globalAlpha = v.flash * 2.5; cx.fillStyle = "#fff"; const h = v.foe.type === "warden" ? 2.4 : 2; cx.fillRect(-1.25 * r, -h * r - 2, 2.5 * r, h * r + 2); cx.globalAlpha = 1; }
   const hw = Math.max(18, 2 * r), top = (v.foe.type === "warden" ? -2.4 : -2.1) * r - 9 * k;
   cx.fillStyle = COL.groove; cx.fillRect(-hw / 2, top, hw, 2);
@@ -239,8 +261,55 @@ function drawFoe(v, x, ground, k) {
   cx.restore();
 }
 
+const BLUE = "#4d74ff";
+function hud3d(dt) {
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cx.clearRect(0, 0, W, H);
+  cx.font = `500 11px "Helvetica Neue", Helvetica, Arial, sans-serif`; cx.textBaseline = "top"; cx.fillStyle = COL.muted;
+  const L = layout(s.build);
+  const o = { L, build: s.build, held, now: performance.now(), peak: s.peak, view, dt, t: t0, swing, swingDur, tracer, glow, grade: s.grade, melee: L.head !== "barrel", foes: C.FOES, hl: linkHover };
+  if (s.phase === "build") {
+    const free = C.slotsOf(s) - s.build.length;
+    A3.frame({ ...o, phase: "build", ghost: free, view: [] });
+    cx.fillText(`THE WORKBENCH  ·  ${s.build.length} OF ${C.slotsOf(s)} SLOTS  ·  ${s.points} POINTS LEFT`, 16, 16);
+    const m = held ? `Click a glowing socket to fit the ${label(held).split(" · ")[0].toLowerCase()}. Click it in the list again to fit it automatically. Esc puts it back.`
+      : !L.head ? "Every weapon needs a head. Pick one from the shop." : "Pick a module from the shop, then click where it goes. Drag to turn the weapon.";
+    cx.fillText(m, (W - cx.measureText(m).width) / 2, H - 34);
+    return;
+  }
+  A3.frame({ ...o, phase: "fight", ghost: 0 });
+  if (fight) {
+    const f = Math.max(0, fight.t / C.timeFor(fight.n));
+    cx.fillStyle = COL.groove; cx.fillRect(0, 0, W, 3);
+    cx.fillStyle = f < 0.25 ? COL.accent : COL.dark; cx.fillRect(0, 0, W * f, 3);
+    cx.fillStyle = COL.muted;
+  }
+  const lab = fight ? (C.isBoss(fight.n) ? `WAVE ${fight.n}  ·  WARDEN` : `WAVE ${fight.n}  ·  ${fight.foes.length} LEFT`) : `WAVE ${s.wave}`;
+  cx.fillText(lab, 16, 16);
+  if (fight) { const tt = Math.max(0, fight.t).toFixed(1) + " s"; cx.fillText(tt, W - 16 - cx.measureText(tt).width, 16); }
+  if (s.grade) { cx.fillStyle = COL.fg; cx.font = `300 28px "Helvetica Neue", Helvetica, Arial, sans-serif`; cx.fillText("+" + s.grade, 16, 36); cx.font = `500 11px "Helvetica Neue", Helvetica, Arial, sans-serif`; }
+  for (const v of view) {
+    v.flash = Math.max(0, v.flash - dt);
+    if (v.foe.hp <= 0 || v.sy == null) continue;
+    const hw = Math.max(22, v.sr * 60), top = v.sy;
+    cx.fillStyle = "rgba(0,0,0,.08)"; cx.fillRect(v.x - hw / 2, top, hw, 2);
+    cx.fillStyle = v.foe.type === "warden" ? BLUE : COL.dark; cx.fillRect(v.x - hw / 2, top, hw * Math.max(0, v.foe.hp / v.foe.max), 2);
+  }
+  for (const q of puffs) { cx.globalAlpha = Math.max(0, q.life / 0.6); cx.fillStyle = q.c; cx.fillRect(q.x, q.y, q.s, q.s); }
+  cx.globalAlpha = 1;
+  cx.textBaseline = "alphabetic";
+  for (const f of floaters) {
+    cx.globalAlpha = Math.min(1, f.life * 2);
+    cx.fillStyle = f.crit ? BLUE : f.scrap ? COL.ok : COL.muted;
+    cx.font = `${f.crit ? 600 : 500} ${f.crit ? 16 : 13}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+    cx.fillText(f.text, f.x, f.y);
+  }
+  cx.globalAlpha = 1;
+}
+
 function draw(dt) {
   if (!W) return;
+  if (A3) return hud3d(dt);
   cx.setTransform(dpr, 0, 0, dpr, 0, 0);
   cx.clearRect(0, 0, W, H);
   const k = Math.max(0.8, Math.min(2.4, H / 260));
@@ -326,13 +395,16 @@ function absorbEvents() {
     if (e.k === "hit") {
       if (e.main) struck = true;
       if (v) v.flash = 0.12;
-      if (v && e.main && floaters.length < 8) floaters.push({ text: fmt(e.dealt), crit: e.crit, x: v.x - 30 + Math.random() * 50, y: H * GROUND - 90 * Math.min(2, H / 300) - (floaters.length % 4) * 18, life: 0.8 });
+      if (v && e.main && floaters.length < 8) floaters.push({ text: e.guarded ? "Guarded" : fmt(e.dealt), crit: e.crit, x: v.x - 30 + Math.random() * 50, y: (A3 && v.sy != null ? v.sy - 14 : H * GROUND - 90 * Math.min(2, H / 300)) - (floaters.length % 4) * 18, life: 0.8 });
+    } else if (e.k === "seal") {
+      s.seals = (s.seals || 0) + 1; banner("The warden dropped a seal. It stops one enhance drop.");
     } else if (e.k === "kill") {
       s.kills++;
       s.scrap += e.scrap;
       if (v) {
-        for (let i = 0; i < 6 && puffs.length < 60; i++) puffs.push({ x: v.x, y: H * GROUND - 14, vx: (Math.random() - 0.3) * 160, vy: -80 - Math.random() * 120, s: 3 + Math.random() * 3, c: i % 3 ? "#5a5853" : COL.accent, life: 0.6 });
-        floaters.push({ text: "+" + fmt(e.scrap), scrap: true, x: v.x - 10, y: H * GROUND - 50 * Math.min(2, H / 300), life: 0.9 });
+        const by = A3 && v.base != null ? v.base - 20 : H * GROUND - 14;
+        for (let i = 0; i < 6 && puffs.length < 60; i++) puffs.push({ x: v.x, y: by, vx: (Math.random() - 0.3) * 160, vy: -80 - Math.random() * 120, s: 3 + Math.random() * 3, c: i % 3 ? "#5a5853" : (A3 ? BLUE : COL.accent), life: 0.6 });
+        floaters.push({ text: "+" + fmt(e.scrap), scrap: true, x: v.x - 10, y: A3 && v.sy != null ? v.sy - 30 : H * GROUND - 50 * Math.min(2, H / 300), life: 0.9 });
       }
     }
   }
@@ -386,13 +458,22 @@ function strikeTap() {
   absorbEvents();
   if (!fight.foes.length) onWon();
 }
-cv.addEventListener("pointerdown", (e) => { e.preventDefault(); strikeTap(); });
+// At the bench the 3D view takes the pointer: drag to turn the weapon, click a socket to fit a module.
+const benchPointer = () => A3 && s.phase === "build";
+cv.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  if (benchPointer()) { cv.setPointerCapture(e.pointerId); A3.pointer("down", e.offsetX, e.offsetY, performance.now()); }
+  else strikeTap();
+});
+cv.addEventListener("pointermove", (e) => { if (benchPointer()) cv.style.cursor = A3.pointer("move", e.offsetX, e.offsetY, performance.now()) || ""; else cv.style.cursor = ""; });
+cv.addEventListener("pointerup", (e) => { if (benchPointer()) A3.pointer("up", e.offsetX, e.offsetY, performance.now()); });
 addEventListener("keydown", (e) => {
   if (e.target.closest?.("input, textarea")) return;
   if (e.key === " " && !e.repeat) { e.preventDefault(); strikeTap(); }
   else if (/^[1-9]$/.test(e.key) && s.phase === "fight") act("up", +e.key - 1);
   else if ((e.key === "e" || e.key === "E") && s.phase === "fight" && !e.repeat) act("enhance");
   else if (e.key === "p" || e.key === "P") setPush(!s.push);
+  else if (e.key === "Escape" && held) { held = null; refresh(); }
   else if (e.key === "Escape" && embedded) window.parent.postMessage({ type: "dash:home" }, location.origin);
 });
 $("back").addEventListener("click", (e) => { if (embedded) { e.preventDefault(); window.parent.postMessage({ type: "dash:home" }, location.origin); } });
@@ -402,7 +483,7 @@ function setPush(on) { s.push = on; $("push").checked = on; if (on) $("banner").
 // ---------- workbench ----------
 // The bench is rebuilt from a string and only written when that string changes,
 // so hover and focus survive the 4-per-second refresh.
-let armed = null, lastRoll = null;
+let armed = null, lastRoll = null, held = null;
 const ROLL = {
   fine: (r) => [`Enhanced to +${r.to}`, false],
   great: (r) => [`Exceptional: +${r.from} to +${r.to}`, false],
@@ -412,7 +493,13 @@ const ROLL = {
 };
 function act(what, arg) {
   switch (what) {
-    case "add": if (C.add(s, arg)) { if (s.phase === "fight") setPush(true); restat(); save(); } break;
+    case "add":
+      // At the bench in 3D: take the module in hand and click a socket on the weapon.
+      // Clicking it again in the list fits it wherever it goes by default.
+      if (A3 && s.phase === "build" && held !== arg) { if (!C.canAdd(s, arg)) { held = arg; refresh(); } break; }
+      held = null;
+      if (C.add(s, arg)) { if (s.phase === "fight") setPush(true); restat(); save(); } else refresh();
+      break;
     case "remove": if (C.remove(s, +arg)) restat(); break;
     case "up": if (C.upgrade(s, +arg)) { setPush(true); restat(); } break;
     case "enhance": {
@@ -425,52 +512,122 @@ function act(what, arg) {
     }
     case "forge":
       if (!C.ready(s)) return;
-      s.phase = "fight"; s.wave = 1; startWave(); restat(); save();
-      if (!s.name) nameWeapon(true);
+      held = null;
+      if (s.reworking) { s.reworking = false; s.phase = "fight"; startWave(); restat(); save(); break; } // back from a rework: same wave, same name
+      s.phase = "fight"; s.wave = s.best = C.startWave(s); startWave(); restat(); save();
+      if (!s.name) nameWeapon();
       break;
     case "perk": if (C.buyPerk(s, arg)) { restat(); save(); } break;
+    case "respec": if (C.respec(s)) { restat(); save(); banner("Tree cleared. Every mark is back."); } break;
+    case "patent": if (C.buyPatent(s, arg)) { restat(); save(); } break;
+    case "close": {
+      const gain = C.pendingPatents(s); if (!gain) return;
+      if (armed !== "close") { armed = "close"; refresh(); setTimeout(() => { armed = null; refresh(); }, 3000); return; }
+      armed = null; C.closeWorkshop(s); fight = null; lastRoll = null; held = null;
+      restat(); save(); banner(`Workshop closed: +${gain} Patent${gain > 1 ? "s" : ""}.`);
+      break;
+    }
+    case "reforge": {
+      const m = C.reforge(s); if (!m) return;
+      banner(`Reforged: ${C.MODS[m].label} (${C.rarityOf(m).toLowerCase()})`); restat(); save();
+      break;
+    }
+    case "rework": if (C.rework(s)) { fight = null; restat(); save(); } break;
     case "retire": {
       const gain = C.marksFor(s.best); if (!gain) return;
       if (armed !== "retire") { armed = "retire"; refresh(); setTimeout(() => { armed = null; refresh(); }, 3000); return; }
-      armed = null; C.retire(s); fight = null; lastRoll = null;
+      armed = null; const old = { ...s, build: s.build.map((m) => ({ ...m })) };
+      C.retire(s); fight = null; lastRoll = null;
       restat(); save();
       banner(`+${gain} marks. Build your next weapon.`);
+      finalName(old); // the model gives the retired weapon its name for the rack
       break;
     }
-    case "name": nameWeapon(false); break;
+    case "name": nameWeapon(); break;
   }
 }
+// hovering a link in the list lights its joints on the weapon
+document.addEventListener("pointerover", (e) => { const l = e.target.closest?.("[data-link]"); linkHover = l ? +l.dataset.link : null; });
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-act]");
   if (b && !b.disabled) act(b.dataset.act, b.dataset.arg);
 });
 
+const SOCK_WORD = { end: "On the end of the", top: "On top of the", bottom: "Under the", near: "On the near side of the", far: "On the far side of the", field: "Floating off the" };
 function shopHTML(onlyAffordable) {
   const row = (id) => {
     const why = C.canAdd(s, id), cost = C.partCost(id);
     if (onlyAffordable && why) return "";
     return `<li class="item${why ? " off" : ""}"><div><b>${esc(label(id))}</b><small>${esc(C.describe(id))}</small></div>
-      <button class="btn" data-act="add" data-arg="${id}" ${why ? `disabled title="${esc(why)}"` : ""}>${cost} pt</button></li>`;
+      <button class="btn${held === id ? " held" : ""}" data-act="add" data-arg="${id}" ${why ? `disabled title="${esc(why)}"` : ""}>${held === id ? "In hand" : cost + " pt"}</button></li>`;
   };
   const heads = C.headOf(s) ? "" : `<h4>Heads</h4><ul class="shop">${Object.keys(C.HEADS).map(row).join("")}</ul>`;
   const parts = Object.keys(C.PARTS).map(row).join("");
   return heads + (parts ? `<h4>Modules</h4><ul class="shop">${parts}</ul>` : "");
 }
 
+
+// The frame: the weapon's physical numbers, each with a gauge, and what they do.
+const sgn = (x) => (x >= 0 ? "+" : "−") + Math.round(Math.abs(x) * 100) + "%";
+function frameHTML() {
+  if (!s.build.length) return "";
+  const p = C.physics(s.build, s), fx = p.fx, lim = C.massLimit(s);
+  const gauge = (frac, mark = false, over = false) => `<span class="gauge${mark ? " mark" : ""}${over ? " over" : ""}"><i style="${mark ? "left" : "width"}:${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%"></i></span>`;
+  const tilt = p.balance - 0.5;
+  const balNote = Math.abs(tilt) < 0.04 ? "Even" : tilt > 0 ? `Tip-heavy: ${sgn(fx.dmg / Math.max(0.85, Math.min(1.3, 1 + 0.05 * (p.mass - 4))) - 1)} damage` : `Grip-heavy: ${sgn(-0.24 * tilt)} rate, ${sgn(fx.crit)} crit`;
+  const massNote = `${sgn(Math.max(0.85, Math.min(1.3, 1 + 0.05 * (p.mass - 4))) - 1)} damage, ${sgn(Math.max(0.8, Math.min(1.12, 1 - 0.03 * (p.mass - 4))) - 1)} rate`;
+  const powNote = p.net > -0.05 ? (p.net > 0 ? `Spare charge: ${sgn(Math.min(0.16, 0.04 * p.net))} rate` : "Balanced") : `Short of charge: modules at ${Math.round(fx.mods * 100)}%`;
+  const rows = [
+    ["Mass", `${p.mass.toFixed(1)} kg`, gauge(p.mass / lim, false, p.mass > lim + 1e-9), p.mass > lim + 1e-9 ? `${massNote}. Over the frame's ${lim.toFixed(1)} kg: −${Math.round(100 - 100 / (1 + 0.05 * (p.mass - lim)))}% rate` : `${massNote}. Past ${lim.toFixed(1)} kg it swings slower`],
+    ["Length", `${Math.round(p.length)} cm`, gauge(p.length / 300), fx.pierce >= 0.005 ? `Long reach: ${sgn(fx.pierce)} pierce` : "Reach adds pierce past 100 cm"],
+    ["Balance", `${Math.round(p.balance * 100)}% to tip`, gauge(p.balance, true), balNote],
+    ["Power", `${p.net > -0.05 ? "+" : "−"}${Math.abs(p.net).toFixed(1)}`, gauge(0.5 + p.net / 12, true), `${powNote}. Made ${p.supply.toFixed(1)}, drawn ${p.demand.toFixed(1)}; 10% lost per joint`],
+  ];
+  return `<section class="panel frame"><div class="panel-head"><h3>Frame</h3></div><ul class="phys">${rows.map(([k, v, g, n]) =>
+    `<li><span class="k">${k}</span><b>${v}</b>${g}<small>${esc(n)}</small></li>`).join("")}</ul></section>`;
+}
+
+// Links: the synergy rules this build sets off, and the rest as a reference.
+let linkHover = null;
+function linksHTML() {
+  if (!s.build.length) return "";
+  const on = C.synergies(s.build), names = (x) => x.members.map((i) => label(s.build[i].id).split(" · ")[0]);
+  const ids = new Set(on.map((x) => x.rule.id));
+  const act = on.map((x, n) => [x, n]).sort((a, b) => !!a[0].rule.cost - !!b[0].rule.cost).map(([x, n]) => `<li class="link${x.rule.cost ? " cost" : ""}" data-link="${n}"><span class="k">${esc(x.rule.kind)}</span><div><b>${esc(x.rule.name)}</b><small>${esc(x.rule.text)}. ${esc(names(x).join(" + "))}${x.half ? ". At half: a module past three links" : ""}</small></div></li>`).join("");
+  const rest = C.RULES.filter((r) => !ids.has(r.id)).map((r) => `<li><span class="k">${esc(r.kind)}</span><div><b>${esc(r.name)}</b><small>${esc(r.text)}</small></div></li>`).join("");
+  return `<section class="panel links"><div class="panel-head"><h3>Links</h3><span class="count"><b>${on.filter((x) => !x.rule.cost).length}</b> in play</span></div>
+    ${act ? `<ul class="linkl">${act}</ul>` : `<p class="hint">No links yet. Modules set each other off by what they touch, where they sit on the spine, and how they're mounted.</p>`}
+    <details class="addmore"><summary>Every link</summary><ul class="linkl off">${rest}</ul><p class="hint">A module takes three links at full strength; any more count at half.</p></details></section>`;
+}
+
+// What protects the next enhance try: the pity count, seals, annealing.
+function safety() {
+  const out = [], pa = C.pityAt(s);
+  if (C.pityReady(s)) out.push("Steady hand: this try can't drop");
+  else if (isFinite(pa)) out.push(`Steady hand in ${pa - (s.fails || 0)} more miss${pa - (s.fails || 0) > 1 ? "es" : ""}`);
+  if (s.seals) out.push(`${s.seals} seal${s.seals > 1 ? "s" : ""} ready to stop a drop`);
+  const safe = 10 + 5 * (s.perks.anneal || 0);
+  out.push(s.grade < 3 ? "Below +3 it never drops" : `Above +2 it can slip back; from +${safe} it can crack to half`);
+  return out.join(". ") + ".";
+}
+
 function benchHTML() {
   const slots = C.slotsOf(s), free = slots - s.build.length;
   if (s.phase === "build") {
-    const fitted = s.build.map((m, i) => `<li class="fit"><div><b>${esc(label(m.id))}</b><small>${esc(C.describe(m.id))}</small></div>
-      <button class="x" data-act="remove" data-arg="${i}" title="Take it off (full refund)" aria-label="Remove ${esc(label(m.id))}">×</button></li>`).join("");
+    const where = (m) => m.p < 0 ? "At the grip end" : `${SOCK_WORD[m.k]} ${label(s.build[m.p].id).split(" · ")[0].toLowerCase()}`;
+    const fitted = s.build.map((m, i) => `<li class="fit"><div><b>${esc(label(m.id))}</b><small>${esc(where(m))} · ${esc(C.describe(m.id))}</small></div>
+      <button class="x" data-act="remove" data-arg="${i}" title="Take it off, with anything fitted to it (full refund)" aria-label="Remove ${esc(label(m.id))}">×</button></li>`).join("");
     return `<section class="panel">
       <div class="panel-head"><h3>Workbench</h3><span class="count"><b>${s.points}</b> points · <b>${s.build.length}/${slots}</b> slots</span></div>
-      <p class="hint">Spend build points on modules: one head, then anything else. The build locks when you forge it; after that, upgrades cost scrap.</p>
+      <p class="hint">Spend build points on modules: one head, then anything else.${A3 ? " Pick one, then click a socket on the weapon: the end of a line, any side, or a field link." : ""} The build locks when you forge it; after that, upgrades cost scrap.</p>
       ${fitted ? `<ul class="fitted">${fitted}</ul>` : ""}
       <button class="btn go wide" data-act="forge" ${C.ready(s) ? "" : "disabled"}>${C.ready(s) ? "Forge it and fight" : "Pick a head first"}</button>
     </section>
+    ${frameHTML()}
+    ${linksHTML()}
     <section class="panel">${shopHTML(false)}</section>`;
   }
-  const g = s.grade, o = C.odds(g), ec = C.enhanceCost(g), maxed = g >= C.GRADE_MAX;
+  const g = s.grade, o = C.odds(g, s), ec = C.enhanceCost(g), maxed = g >= C.GRADE_MAX;
   const oddsRow = [["+1", o.fine], ["+2", o.great], ["Same", o.hold], ["−1", o.slip], ["Crack", o.crack]]
     .map(([k, v]) => `<span class="${(k === "−1" || k === "Crack") && v ? "bad" : ""}"><small>${k}</small>${v ? pct(v) : "—"}</span>`).join("");
   const lr = lastRoll ? ROLL[lastRoll.out](lastRoll) : null;
@@ -487,31 +644,51 @@ function benchHTML() {
     <div class="grade-row"><div class="grade">+${g}<small>×${C.gradeMult(g).toFixed(2)} damage</small></div>
       <button class="btn go" data-act="enhance" ${maxed || s.scrap < ec ? "disabled" : ""} title="Enhance (E)">${maxed ? "Max grade" : "Enhance · " + fmt(ec)}</button></div>
     <div class="odds" aria-label="Odds for the next attempt">${oddsRow}</div>
-    <p class="hint">${lr ? `<span class="${lr[1] ? "bad" : ""}">Last: ${esc(lr[0])}.</span> ` : ""}Each attempt risks scrap on the whole weapon. Above +2 it can slip back; from +10 it can crack to half.</p>
+    <p class="hint">${lr ? `<span class="${lr[1] ? "bad" : ""}">Last: ${esc(lr[0])}${lastRoll.sealed ? " (a seal stopped the drop)" : ""}.</span> ` : ""}${safety()}</p>
   </section>
   <section class="panel">
     <div class="panel-head"><h3>Modules</h3><span class="count"><b>${s.build.length}/${slots}</b> slots${s.points ? ` · <b>${s.points}</b> points` : ""}</span></div>
     <ul class="mods-list">${rows}</ul>
     ${add ? `<details class="addmore"><summary>Add a module to a free slot</summary>${add}</details>` : ""}
-  </section>`;
+  </section>
+  ${frameHTML()}
+  ${linksHTML()}`;
 }
 
+// The rack: retiring, the prestige tree, and Patents.
+function nodeHTML(id) {
+  const N = C.TREE[id], n = s.perks[id] || 0, max = n >= N.max, open = C.nodeOpen(s, id), cost = max ? 0 : N.cost(n);
+  const why = max ? "" : !open ? (N.needs ? "Needs " + N.needs.map((k) => C.TREE[k].label).join(" and ") : "Needs the node above") : s.marks < cost ? "Not enough marks" : "";
+  return `<li class="node${n ? " has" : ""}${open ? "" : " shut"}"><div><b>${N.label}</b> <span class="lvl">${n}${N.max < 99 ? "/" + N.max : ""}</span>
+    <small title="${n && !max ? esc("Next rank: " + N.note(n + 1)) : ""}">${esc(n ? N.note(n) : N.note(1))}</small></div>
+    <button class="btn" data-act="perk" data-arg="${id}" ${why || max ? `disabled title="${esc(why)}"` : ""}>${max ? "Max" : cost + " mk"}</button></li>`;
+}
 function metaHTML() {
   const gain = C.marksFor(s.best);
-  const perks = Object.entries(C.PERKS).map(([id, P]) => {
-    const n = s.perks[id], max = n >= P.max, cost = max ? 0 : P.cost(n);
-    return `<li class="item${!max && s.marks >= cost ? "" : " off"}"><div><b>${P.label}</b> <span class="lvl">${n}${P.max < 99 ? "/" + P.max : ""}</span><small>${P.note}</small></div>
-      <button class="btn" data-act="perk" data-arg="${id}" ${max || s.marks < cost ? "disabled" : ""}>${max ? "Max" : cost + " mk"}</button></li>`;
-  }).join("");
-  const rack = s.rack.map((r) => `<li>${esc(r.name)}<span>${esc(r.kind)} +${r.grade ?? 0} · wave ${r.best}</span></li>`).join("");
+  const branches = C.BRANCHES.map((b) => `<div class="branch"><h5>${b}</h5><ul class="tree">${Object.keys(C.TREE).filter((k) => C.TREE[k].branch === b).map(nodeHTML).join("")}</ul></div>`).join("");
+  const caps = Object.keys(C.TREE).filter((k) => C.TREE[k].branch === "Capstone").map(nodeHTML).join("");
+  const spent = C.spentOn(s), canRespec = s.phase === "build" && !s.build.length && spent > 0;
+  const rack = s.rack.map((r) => `<li title="${esc([r.epithet, r.lore].filter(Boolean).join(". "))}">${esc(r.name)}<span>${esc(r.kind)} +${r.grade ?? 0} · wave ${r.best}</span></li>`).join("");
   const note = s.phase === "build" ? `Forge a weapon and reach wave ${C.RETIRE_WAVE} to retire it for marks.`
-    : gain ? `Hang this weapon on the rack for <b>+${gain}</b> mark${gain > 1 ? "s" : ""}. Scrap, modules and grade reset; marks and perks stay.`
+    : gain ? `Hang this weapon on the rack for <b>+${gain}</b> mark${gain > 1 ? "s" : ""}. Scrap, modules and grade reset; marks and the tree stay.`
     : `Reach wave ${C.RETIRE_WAVE} to retire this weapon for marks.`;
+  const pend = C.pendingPatents(s), pat = Object.entries(C.PATENTS).map(([id, P]) => {
+    const n = s.patents[id] || 0, max = n >= P.max, cost = max ? 0 : P.cost(n);
+    return `<li class="node${n ? " has" : ""}"><div><b>${P.label}</b> <span class="lvl">${n}${P.max < 99 ? "/" + P.max : ""}</span><small>${esc(P.note(Math.max(1, n)))}</small></div>
+      <button class="btn" data-act="patent" data-arg="${id}" ${max || s.patentBank < cost ? "disabled" : ""}>${max ? "Max" : cost + " pat"}</button></li>`;
+  }).join("");
+  const showPat = pend || s.patentBank || s.closes || (s.marksEver || 0) >= 20;
   return `<section class="panel">
-    <div class="panel-head"><h3>Rack</h3><span class="count"><b>${s.marks}</b> marks</span></div>
+    <div class="panel-head"><h3>Rack</h3><span class="count"><b>${s.marks}</b> marks${s.seals ? ` · <b>${s.seals}</b> seal${s.seals > 1 ? "s" : ""}` : ""}</span></div>
     <div class="row"><p class="hint">${note}</p>
       <button class="btn${armed === "retire" ? " go" : ""}" data-act="retire" ${gain && s.phase === "fight" && !naming ? "" : "disabled"}>${armed === "retire" ? `Retire for +${gain}?` : "Retire"}</button></div>
-    <h4>Perks</h4><ul class="shop">${perks}</ul>
+    <div class="panel-head sub"><h4>Prestige tree</h4>${spent ? `<button class="btn quiet" data-act="respec" ${canRespec ? "" : `disabled title="Free at the workbench before you fit anything"`}>Respec · ${spent} mk back</button>` : ""}</div>
+    <div class="branches">${branches}</div>
+    <ul class="tree caps">${caps}</ul>
+    ${showPat ? `<div class="panel-head sub"><h4>Patents</h4><span class="count"><b>${s.patentBank}</b> held</span></div>
+    <div class="row"><p class="hint">Close the workshop: all ${s.marksEver || 0} marks ever earned become Patents (+${pend} now). Marks, the tree and seals are wiped; the rack stays.</p>
+      <button class="btn${armed === "close" ? " go" : ""}" data-act="close" ${pend ? "" : "disabled"}>${armed === "close" ? `Close for +${pend}?` : "Close"}</button></div>
+    <ul class="tree">${pat}</ul>` : ""}
     ${rack ? `<h4>Retired</h4><ol class="rack">${rack}</ol>` : ""}
   </section>`;
 }
@@ -548,39 +725,45 @@ function refresh() {
 
 // ---------- naming (local model, with an offline fallback) ----------
 let naming = false;
-const renameCost = () => { const h = C.headOf(s); return h ? C.upCost(h) : 0; };
 function plate() {
   const h = C.headOf(s);
   const parts = s.build.filter((m) => !C.HEADS[m.id]).map((m) => C.PARTS[m.id].label);
-  $("kind").textContent = [h ? C.HEADS[h.id].kind : "No head yet", ...parts].join(" · ");
-  const building = s.phase === "build";
-  $("wname").textContent = building ? "On the workbench" : (s.name?.name || "Unnamed") + (s.grade ? ` +${s.grade}` : "");
+  $("kind").textContent = [h ? C.HEADS[h.id].kind + (C.HEADS[h.id].base ? ` (${C.HEADS[h.id].label})` : "") : "No head yet", ...parts].join(" · ");
+  const building = s.phase === "build" && !s.reworking;
+  const mod = C.MODS[s.mod];
+  $("wname").textContent = building ? "On the workbench" : (mod ? mod.label + " " : "") + (s.name?.name || "Unnamed") + (s.grade ? ` +${s.grade}` : "");
   $("epithet").textContent = building ? "It gets its name when you forge it." : s.name?.epithet || "";
   $("lore").textContent = building ? "" : s.name?.lore || "";
   const t = !building && s.name && C.TRAITS[s.name.trait];
-  $("trait").hidden = !t;
-  if (t) $("trait").innerHTML = `${t.label} · <b>+${s.name.value}%</b> ${t.stat}`;
-  const nb = $("nameBtn");
-  nb.hidden = building;
-  nb.textContent = naming ? "Naming…" : s.name ? `Rename · ${fmt(renameCost())}` : "Name";
-  nb.disabled = naming || (s.name && s.scrap < renameCost());
-  nb.title = s.name ? "Ask the local model for a new name and temper trait. Costs scrap." : "Ask the local model to name this weapon";
+  $("trait").hidden = !t && !mod;
+  const modTxt = mod ? `Reforged ${mod.label} (${C.rarityOf(s.mod).toLowerCase()}) · ${["dmg", "rate", "crit"].filter((k) => mod[k]).map((k) => `<b>${mod[k] > 0 ? "+" : "−"}${Math.round(Math.abs(mod[k]) * 100)}%</b> ${{ dmg: "damage", rate: "rate", crit: "crit chance" }[k]}`).join(", ")}` : "";
+  $("trait").innerHTML = [t ? `${t.label} · <b>+${s.name.value}%</b> ${t.stat}` : "", modTxt].filter(Boolean).join("<br>");
+  // Reforge: scrap rolls a preset modifier; the local model is only asked at the forge and at retirement.
+  const nb = $("nameBtn"), rc = C.reforgeCost(s);
+  nb.hidden = building || s.phase !== "fight";
+  nb.dataset.act = naming ? "" : s.name ? "reforge" : "name";
+  nb.textContent = naming ? "Naming…" : s.name ? `Reforge · ${fmt(rc)}` : "Name";
+  nb.disabled = naming || (s.name && s.scrap < rc);
+  nb.title = s.name ? "Roll a modifier for the name: Rough, Light, Heavy, Keen, Balanced, Tuned or Exemplary. Better ones are rarer." : "Ask the local model to name this weapon";
+  const rw = $("reworkBtn");
+  if (rw) { rw.hidden = !s.patents?.rework || s.phase !== "fight"; rw.textContent = `Rework · ${fmt(C.reworkCost(s))}`; rw.disabled = s.scrap < C.reworkCost(s); }
   if (building) $("nameNote").textContent = "";
 }
-$("nameBtn").dataset.act = "name";
-async function nameWeapon(auto = false) {
-  if (naming || !C.headOf(s)) return;
-  if (s.name && !auto) { if (s.scrap < renameCost()) return; s.scrap -= renameCost(); }
-  naming = true; plate(); $("nameNote").textContent = "Asking the local model…";
+async function askModel(body) {
   const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 50000);
   try {
     if (location.protocol === "file:") throw new Error("no server");
-    const r = await fetch("../api/forge/name", {
-      method: "POST", headers: { "Content-Type": "application/json" }, signal: ctrl.signal,
-      body: JSON.stringify({ head: C.headOf(s).id, modules: s.build.filter((m) => !C.HEADS[m.id]).map((m) => m.id), wave: s.best, stats: { dmg: st.dmg, rate: st.rate, crit: st.crit } }),
-    });
+    const r = await fetch("../api/forge/name", { method: "POST", headers: { "Content-Type": "application/json" }, signal: ctrl.signal, body: JSON.stringify(body) });
     if (!r.ok) throw new Error("model " + r.status);
-    const n = await r.json();
+    return await r.json();
+  } finally { clearTimeout(timer); }
+}
+const brief = (w, stt) => ({ head: C.headOf(w).id, modules: w.build.filter((m) => !C.HEADS[m.id]).map((m) => m.id), wave: w.best, stats: { dmg: stt.dmg, rate: stt.rate, crit: stt.crit } });
+async function nameWeapon() {
+  if (naming || !C.headOf(s) || s.name) return;
+  naming = true; plate(); $("nameNote").textContent = "Asking the local model…";
+  try {
+    const n = await askModel(brief(s, st));
     const T = C.TRAITS[n.trait];
     if (!T) throw new Error("bad trait");
     n.value = Math.max(T.lo, Math.min(T.hi, Math.round(n.value)));
@@ -590,9 +773,21 @@ async function nameWeapon(auto = false) {
     s.name = C.fallbackName(s);
     $("nameNote").textContent = "Local model is off, so the game named it.";
   } finally {
-    clearTimeout(timer); naming = false;
+    naming = false;
     restat(); save();
   }
+}
+// At retirement the model gives the weapon its final name for the rack; the
+// grade it reached decides how grand that name may be. If the model is off,
+// the rack keeps the name it fought under.
+async function finalName(w) {
+  const entry = s.rack[0]; if (!entry || !C.headOf(w)) return;
+  if (C.MODS[w.mod]) entry.name = `${C.MODS[w.mod].label} ${entry.name}`;
+  try {
+    const n = await askModel({ ...brief(w, C.stats(w)), final: true, grade: w.peak, name: w.name?.name || "", modifier: C.MODS[w.mod]?.label || "" });
+    if (n.name) { entry.name = n.name; entry.epithet = n.epithet; entry.lore = n.lore; }
+  } catch { /* keep the fighting name */ }
+  save(); lastMeta = ""; refresh();
 }
 
 // ---------- banner ----------
@@ -607,4 +802,4 @@ settleAway();
 restat();
 startWave();
 run();
-if (s.phase === "fight" && !s.name) nameWeapon(true);
+if (s.phase === "fight" && !s.name) nameWeapon();

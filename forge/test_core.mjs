@@ -11,7 +11,11 @@ assert.equal(C.canAdd(s, "lens"), "Leave a slot for a head", "the last slot is k
 assert.ok(C.add(s, "blade"));
 assert.equal(C.canAdd(s, "point"), "No free slot");
 assert.equal(s.points, 10 - C.partCost("flywheel") - C.partCost("magnet") - C.partCost("blade"));
-assert.ok(C.remove(s, 1)); assert.equal(s.build.length, 2);
+assert.ok(C.remove(s, 2)); assert.equal(s.build.length, 2);
+assert.ok(C.add(s, "blade"));
+assert.equal(C.canAdd(s, "barrel"), "No free slot");
+assert.ok(C.remove(s, 1)); assert.equal(s.build.length, 1, "taking a module off takes the blade on its end too");
+assert.ok(C.add(s, "blade"));
 assert.equal(C.canAdd(s, "barrel"), "One head per weapon");
 // prices follow stats: stronger versions of a stat cost more
 assert.ok(C.partCost("prism") > C.partCost("lens"));
@@ -43,3 +47,108 @@ assert.ok(C.buyPerk(s, "points")); assert.equal(s.points, 13, "a points perk bou
 assert.equal(C.marksFor(C.RETIRE_WAVE - 1), 0);
 for (let i = 0; i < 50; i++) { s.build = [{ id: "point", lvl: 0 }]; const n = C.fallbackName(s); const T = C.TRAITS[n.trait]; assert.ok(T && n.value >= T.lo && n.value <= T.hi && n.name); }
 console.log("core ok");
+
+// sockets: a tree of modules
+{
+  const s = C.newState(); s.perks.slots = 5; s.points = 99;
+  assert.ok(C.add(s, "standard"));                       // grip on the butt
+  assert.ok(C.add(s, "flywheel"));                       // carries on along the line
+  assert.deepEqual([s.build[1].p, s.build[1].k], [0, "end"]);
+  assert.ok(C.add(s, "capacitor", { p: 1, k: "bottom" })); // hangs under the flywheel
+  assert.ok(C.add(s, "lens", { p: 2, k: "near" }));        // off the capacitor: grows outwards
+  assert.equal(C.add(s, "coil", { p: 1, k: "bottom" }), false, "socket taken");
+  assert.equal(C.add(s, "blade", { p: 2, k: "end" }), false, "heads only on the main line");
+  assert.ok(C.add(s, "blade", { p: 1, k: "end" }));
+  assert.deepEqual(C.mainChain(s.build), [0, 1, 4]);
+  assert.ok(!C.openSockets(s.build, "coil").some((o) => o.p === 4), "nothing hangs off a head");
+  const pts = s.points;
+  assert.ok(C.remove(s, 2));                               // capacitor and the lens on it
+  assert.equal(s.build.length, 3);
+  assert.equal(s.points, pts + C.partCost("capacitor") + C.partCost("lens"));
+  assert.deepEqual(C.mainChain(s.build), [0, 1, 2]);
+  const old = [{ id: "blade", lvl: 2 }, { id: "coil", lvl: 0 }, { id: "long", lvl: 1 }];
+  C.normalize(old);
+  assert.deepEqual(C.mainChain(old), [2, 1, 0], "old saves become grip, core, head in a line");
+}
+console.log("sockets ok");
+{
+  // head first, then modules slot in behind it
+  const s = C.newState(); s.points = 99;
+  assert.ok(C.add(s, "blade")); assert.ok(C.add(s, "flywheel"));
+  assert.deepEqual(C.mainChain(s.build).map((i) => s.build[i].id), ["flywheel", "blade"]);
+  assert.equal(s.build.find((m) => m.id === "blade").p, 1, "the blade moved to the flywheel's end");
+}
+console.log("insert ok");
+{
+  // synergies: a lens joined to a prism sets off the pair and the family link
+  const b = [{ id: "standard", lvl: 0, p: -1, k: "end" }, { id: "lens", lvl: 0, p: 0, k: "end" }, { id: "blade", lvl: 0, p: 1, k: "end" }, { id: "prism", lvl: 0, p: 1, k: "top" }];
+  const ids = C.synergies(b).map((x) => x.rule.id).sort();
+  assert.deepEqual(ids, ["lens-front", "lens-prism", "optics", "side"]);
+  const s = C.newState(); s.build = b; const with_ = C.stats(s);
+  s.build = [b[0], { ...b[1] }, b[2]]; s.build.push({ id: "prism", lvl: 0, p: 0, k: "bottom" }); // the prism moved off the lens
+  assert.ok(with_.crit > C.stats(s).crit, "the links raise crit");
+  // guard rails: no rule moves a stat more than 25%, and past three on a module the rest count at half
+  for (const r of C.RULES) for (const x of r.find(b)) for (const [, , f] of x.mods || []) assert.ok(Math.abs(1 - f) <= 0.25 + 1e-9, r.id);
+  const many = [{ id: "standard", lvl: 0, p: -1, k: "end" }, { id: "flywheel", lvl: 0, p: 0, k: "end" }, { id: "ratchet", lvl: 0, p: 1, k: "end" }, { id: "capacitor", lvl: 0, p: 2, k: "end" }, { id: "blade", lvl: 0, p: 3, k: "end" }, { id: "flywheel", lvl: 0, p: 2, k: "top" }];
+  const per = new Map(); for (const x of C.synergies(many)) if (!x.half) for (const [i] of x.mods || []) per.set(i, (per.get(i) || 0) + 1);
+  assert.ok([...per.values()].every((n) => n <= 3));
+}
+console.log("links ok");
+{
+  // no walls: past the old caps stats keep growing, and an overweight frame only slows down
+  const s = C.newState(); s.points = 999; s.perks.slots = 5;
+  C.add(s, "blade"); for (let i = 0; i < 7; i++) C.add(s, "ballast");
+  assert.ok(C.overweight(s) > 0, "a frame can go over its mass limit");
+  const st = C.stats(s); assert.ok(st.rate > 0 && st.dmg > 0);
+  const t = C.newState(); t.points = 999; t.perks.slots = 20; C.add(t, "blade");
+  for (let i = 0; i < 8; i++) C.add(t, "damped"); for (const m of t.build) m.lvl = 40;
+  assert.ok(C.stats(t).critX > C.HEADS.blade.critX + 3, "crit multiplier keeps growing past +3");
+}
+console.log("soft caps ok");
+{
+  // prestige tree: a node needs the one above it; respec gives every mark back
+  const s = C.newState(); s.marks = 500;
+  assert.equal(C.buyPerk(s, "alloy"), false, "tier 2 needs tier 1");
+  assert.ok(C.buyPerk(s, "slots")); assert.ok(C.buyPerk(s, "alloy"));
+  assert.equal(C.slotsOf(s), 4);
+  assert.equal(C.canAdd(s, "rifle"), "Unlocks in the prestige tree: Workshop, New heads");
+  assert.ok(C.buyPerk(s, "points")); assert.ok(C.buyPerk(s, "heads")); assert.ok(C.buyPerk(s, "heads"));
+  assert.equal(C.canAdd(s, "rifle"), null);
+  const before = s.marks + C.spentOn(s);
+  assert.ok(C.respec(s)); assert.equal(s.marks, before); assert.equal(C.slotsOf(s), 3);
+}
+console.log("tree ok");
+{
+  // enhance safety: pity after misses, seals stop a drop, annealing stops cracks
+  const s = C.newState(); s.perks.steady = 1; s.grade = 12; s.scrap = 1e12;
+  s.fails = 5; assert.equal(C.odds(12, s).slip, 0); assert.equal(C.odds(12, s).crack, 0);
+  s.fails = 0; assert.ok(C.odds(12, s).crack > 0);
+  s.perks.anneal = 1; assert.equal(C.odds(12, s).crack, 0, "no cracks below +15");
+  s.seals = 1; const r = C.enhance(s, () => 0.9999); // would be the worst roll
+  assert.equal(r.out, "hold"); assert.ok(r.sealed); assert.equal(s.seals, 0); assert.equal(s.grade, 12);
+}
+console.log("enhance safety ok");
+{
+  // reforge rolls a modifier that changes stats; Patents come from all marks ever earned
+  const s = C.newState(); s.points = 99; C.add(s, "blade"); s.phase = "fight"; s.scrap = 1e9;
+  const d0 = C.stats(s).dmg;
+  assert.equal(C.reforge(s, () => 0.999), "exemplary"); assert.ok(C.stats(s).dmg > d0);
+  assert.equal(C.reforge(s, () => 0), "rough"); assert.ok(C.stats(s).dmg < d0);
+  s.marksEver = 125; s.marks = 40; s.perks.slots = 2;
+  assert.equal(C.pendingPatents(s), 5);
+  assert.equal(C.closeWorkshop(s), 5);
+  assert.equal(s.marks, 0); assert.equal(s.perks.slots, 0); assert.equal(C.pendingPatents(s), 0);
+  assert.ok(C.buyPatent(s, "twin")); assert.ok(C.buyPatent(s, "start"));
+  assert.equal(s.wave, 11, "running start");
+  C.add(s, "blade"); s.phase = "fight"; assert.ok(Math.abs(C.stats(s).dmg / d0 - 2) < 1e-9, "twin dies double damage");
+}
+console.log("patents ok");
+{
+  // a bulwark's guard turns aside its first blows whole
+  const f = { foes: [{ type: "bulwark", hp: 10, max: 10, armour: 0, scrap: 1, guard: 2 }], events: [] };
+  const st = { dmg: 5, crit: 0, critX: 2, pierce: 0, targets: 0, cleave: 0, rate: 1, scrapX: 1 };
+  C.step({ ...f, t: 99, cd: 0 }, st, 0.01); // one strike
+  assert.equal(f.foes[0].hp, 10); assert.equal(f.foes[0].guard, 1);
+  assert.ok([41, 42, 43, 44].some((n) => C.waveFoes(n).some((x) => x.type === "brute" || x.type === "bulwark")), "late waves bring the new foes");
+}
+console.log("foes ok");
