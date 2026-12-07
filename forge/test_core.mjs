@@ -185,3 +185,15 @@ console.log("milestones ok");
   s.marksEver = 100; C.closeWorkshop(s); assert.deepEqual(s.oc, {}); assert.ok(s.ocSeen[C.ocFamily(id)], "what the family does stays known");
 }
 console.log("overclocks ok");
+
+{ // spinning side parts: bench only, wraps at 360°, survives normalize
+  const s = C.newState(); s.points = 99; C.add(s, "blade"); C.add(s, "standard"); C.add(s, "lens", { p: 1, k: "top" });
+  const i = s.build.findIndex((m) => m.id === "lens");
+  if (i >= 0) {
+    assert.ok(C.spin(s, i)); assert.equal(s.build[i].r, 1);
+    for (let k = 0; k < 23; k++) C.spin(s, i); assert.equal(s.build[i].r, 0);
+    assert.equal(C.spin(s, 0), false, "spine parts don't spin");
+    s.phase = "fight"; assert.equal(C.spin(s, i), false);
+  }
+  console.log("spin ok");
+}
