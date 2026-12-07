@@ -16,7 +16,7 @@ Routes (wired through assistsvc.handle_api):
   POST /api/assistant/voice/transcribe  body: 16-bit little-endian PCM, 16 kHz mono -> {"text": "..."}
 
 Settings in assistant/assistant.json: "whisper_model" (default mlx-community/whisper-large-v3-turbo),
-"voice_language" (e.g. "en"; default: detect).
+"voice_language" (default "en"; "auto" to detect, which often guesses wrong on short clips).
 """
 import json
 import os
@@ -67,7 +67,8 @@ def _start():
     if _proc is not None and _proc.poll() is None:
         return _proc
     s = _settings()
-    _proc = subprocess.Popen([VENV_PY, WORKER, model_name(), s.get("voice_language") or ""],
+    lang = s.get("voice_language", "en")      # English by default: detecting the language on short clips guesses wrong
+    _proc = subprocess.Popen([VENV_PY, WORKER, model_name(), "" if lang == "auto" else lang],
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                              text=True, bufsize=1)
     ready = _proc.stdout.readline()          # the worker says {"ready": true} once the model is loaded

@@ -253,7 +253,10 @@
       const ctx = audio();
       starting = (async () => {
         try {
-          const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: {
+            // Raw sound: the browser's call-quality processing (gain control, noise suppression, echo
+            // cancellation) clipped and smeared speech in tests, which is what made Whisper mishear.
+            channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
           if (ctx.state !== "running") await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 800))]);
           if (ctx.state !== "running") throw new Error("the browser kept audio paused; click the mic button once, then the key works too");
           const src = ctx.createMediaStreamSource(stream);
@@ -312,6 +315,7 @@
         const j = await r.json();
         if (!r.ok) throw new Error(j.error || r.statusText);
         root.classList.remove("asst-busy"); input.placeholder = PLACEHOLDER;
+        input.focus();
         if (j.text) send(j.text, true); else { bubble({ role: "note", content: "I didn't catch that." }); scroll(); }
       } catch (err) {
         root.classList.remove("asst-busy"); input.placeholder = PLACEHOLDER;
@@ -320,6 +324,9 @@
     }
 
     mic.onclick = () => (rec || starting ? stopListening() : startListening());
+    // Keep the cursor in the message box: if the mic button kept focus, typing went nowhere and
+    // Space or Enter pressed the mic again instead of sending.
+    mic.addEventListener("mousedown", (e) => e.preventDefault());
     // Hold the right Option key to talk. Pressing another key while holding it cancels (it was a shortcut).
     const visible = () => root.offsetParent !== null || root.getClientRects().length > 0;
     document.addEventListener("keydown", (e) => {

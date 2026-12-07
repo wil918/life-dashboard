@@ -11,7 +11,9 @@ import mlx_whisper
 
 def run(model, language, pcm):
     audio = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
-    kw = {"path_or_hf_repo": model, "condition_on_previous_text": False}
+    kw = {"path_or_hf_repo": model, "condition_on_previous_text": False,
+          # Words this dashboard hears a lot, so Whisper spells them right.
+          "initial_prompt": "Morning brief. Tasks, to-dos, emails, timetable, subscriptions, Instagram, manga, Trackers."}
     if language:
         kw["language"] = language
     return mlx_whisper.transcribe(audio, **kw).get("text", "")
