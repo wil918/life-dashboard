@@ -208,7 +208,7 @@ export function newRun(s) {
   const g = s.perks.masterwork ? 3 : 0, w = startWave(s);
   Object.assign(s, {
     scrap: 0, wave: w, best: w, push: true, phase: "build",
-    build: [], points: startPoints(s), grade: g, peak: g, name: null, mod: null, fails: 0, bossBest: 0,
+    build: [], points: startPoints(s), grade: g, peak: g, name: null, mod: null, fails: 0, bossBest: 0, ab: undefined,
   });
   return s;
 }
@@ -245,12 +245,66 @@ export const FUSIONS = [
   { id: "laser", label: "Laser sword", match: (a, b, k) => a === "blade" && b === "barrel" && k === "field",
     note: "A floating emitter lights the edge: no shots, but every cut reaches two more foes and shrugs off plate.", merge: { targets: 2, cleave: 0.25, pierce: 0.35, rateP: 0.15 } },
   { id: "railspear", label: "Railspear", match: (a, b) => a === "point" && b === "barrel",
-    note: "Rails along the shaft: shots at 55% that pierce the whole line.", eff: 0.55, alt: { pierce: 0.4, targets: 3, cleave: 0.6 } },
+    note: "Two forms. Spear: quick thrusts that find crits. Rail: the rails fold out and fire slow charged shots through the whole line." },
   { id: "bayonet", label: "Bayonet", match: (a, b) => a === "barrel" && (b === "blade" || b === "point"),
     note: "A blade under the barrel: cuts at 55% that open guards for the shots.", eff: 0.55, guardBreak: true },
   { id: "breacher", label: "Breacher", match: (a, b) => (a === "weight" && b === "barrel") || (a === "barrel" && b === "weight"),
     note: "Hammer and gun: the second stream hits wardens 50% harder.", eff: 0.5, warden: 0.5 },
 ];
+// ---------- abilities ----------
+// Each named hybrid has one: a button (key Q) and an Auto switch that uses it whenever it's ready.
+// Runtime state lives in s.ab = { cd, on, form, auto }. Offline time and clear-time estimates ignore them.
+export const ABILITIES = {
+  railspear: { label: "Transform", cd: 20, dur: 5, note: "Switch forms, and the switch itself strikes. To rail: a charged shot through the whole line at 12×. To spear: 5 s of double-speed thrusts that always crit. Auto switches back and forth whenever it is ready." },
+  gunblade:  { label: "Overheat", cd: 25, dur: 6, note: "For 6 s the gun fires twice as fast at full strength, and every cut fires a shot too." },
+  laser:     { label: "Full beam", cd: 25, dur: 6, note: "For 6 s the blade reaches the whole line and cuts twice as hard." },
+  bayonet:   { label: "Fix blades", cd: 25, dur: 6, note: "For 6 s it fires twice as fast and the blade cuts at full strength." },
+  breacher:  { label: "Breach round", cd: 15, note: "One huge shot through the front five foes: 80× damage, wardens take half again." },
+};
+export const abilityOf = (s) => { const f = fusionOf(s.build); return f && ABILITIES[f.id] ? { id: f.id, ...ABILITIES[f.id] } : null; };
+const abState = (s) => (s.ab ||= { cd: 0, on: 0, form: "spear", auto: false });
+// The stats as they stand this moment, with a running ability folded in.
+export function liveStats(s, st) {
+  const a = abilityOf(s), ab = s.ab;
+  if (!a || !ab || !(ab.on > 0)) return st;
+  const o = { ...st, alt: st.alt && { ...st.alt } };
+  if (a.id === "gunblade" && o.alt) { o.alt.allShot = true; o.alt.rate *= 2; o.alt.dmg /= 0.55; }
+  if (a.id === "laser") { o.targets = 99; o.cleave = 1; o.dmg *= 2; }
+  if (a.id === "bayonet") { o.rate *= 2; if (o.alt) o.alt.dmg /= 0.55; }
+  if (a.id === "railspear" && ab.form === "spear") { o.rate *= 2; o.crit = 1; }
+  return o;
+}
+export function canUse(s, f) {
+  const a = abilityOf(s);
+  if (!a) return "No ability: fuse a named pair";
+  if (s.phase !== "fight" || !f) return "Only in a fight";
+  return abState(s).cd > 0 ? `Ready in ${Math.ceil(s.ab.cd)} s` : null;
+}
+// Use it. Returns what happened, for the page to show.
+export function useAbility(s, f, st, rand = Math.random) {
+  if (canUse(s, f)) return null;
+  const a = abilityOf(s), ab = abState(s);
+  ab.cd = a.cd;
+  if (a.id === "railspear") {
+    ab.form = ab.form === "rail" ? "spear" : "rail";
+    if (ab.form === "rail") { ab.on = 0; strike(f, st, rand, 12, { ...st, targets: 99, cleave: 1, pierce: Math.max(st.pierce, 0.9) }); return { k: "form", form: "rail", burst: true }; } // unfolding, it fires
+    ab.on = a.dur; return { k: "form", form: "spear" }; // folding, it lunges
+  }
+  if (a.dur) { ab.on = a.dur; return { k: "on", id: a.id }; }
+  if (a.id === "breacher" && f.foes.length) { const w = st.alt || st; strike(f, st, rand, 80, { ...w, targets: Math.max(4, w.targets), cleave: Math.max(0.8, w.cleave), pierce: Math.max(0.9, w.pierce), warden: (w.warden || 1) * 1.5 }); return { k: "burst", id: a.id }; }
+  return null;
+}
+// Timers, and Auto.
+export function tickAbility(s, f, st, dt, rand = Math.random) {
+  const a = abilityOf(s);
+  if (!a) return null;
+  const ab = abState(s);
+  ab.cd = Math.max(0, ab.cd - dt); ab.on = Math.max(0, ab.on - dt);
+  if (!ab.auto || ab.cd > 0 || !f?.foes.length) return null;
+  if (a.id === "railspear" && ab.form === "spear" && ab.on > 0) return null; // let a flurry finish before unfolding again
+  if (a.id === "breacher" && !f.foes.some((x) => x.type === "warden") && f.n % 5 === 0) return null; // save it for the warden
+  return useAbility(s, f, st, rand);
+}
 export const headsOf = (build) => build.filter((m) => HEADS[m.id]);
 export function fusionOf(build) {
   const hs = headsOf(build);
@@ -597,6 +651,14 @@ export function stats(s) {
   const out = { ...strikes(hm, h), taps: 0.5 + sum.taps, scrapX,
     bounty: 1 + 0.5 * (s.perks.bounty || 0), sealP: 0.25 * (s.perks.seals || 0), warden: 1 + ox.warden };
   if (fu) out.fusion = fu.id;
+  if (fu?.id === "railspear") { // two forms, switched with Transform: no second stream, one or the other
+    out.form = s.ab?.form === "rail" ? "rail" : "spear";
+    if (out.form === "rail") { // the rails fold out round the tip and fire it: slow, charged, through the line
+      const r = strikes(h2m, HEADS[h2m.id], { pierce: 0.5, targets: 4, cleave: 0.8 });
+      Object.assign(out, r, { dmg: r.dmg * 3.6, rate: r.rate * 0.2, gun: true });
+    } else { out.crit = ease(out.crit + 0.08, 0.75, 0.95); out.dmg *= 1.25; } // the folded rails stiffen the shaft
+    return out;
+  }
   if (fu && !fu.merge) { // the second head: its own stream of strikes
     const a = strikes(h2m, HEADS[h2m.id], fu.alt || {});
     a.dmg *= fu.eff;
@@ -677,7 +739,7 @@ function strike(f, st, rand, power = 1, w = st) {
     f.events.push({ k: "kill", foe, scrap: foe.scrap * st.scrapX * bounty });
     if (foe.type === "warden" && st.sealP && rand() < st.sealP) f.events.push({ k: "seal" }); // Warden seals
   }
-  if (!alt && crit && st.alt?.critShot) strike(f, st, rand, 1, st.alt); // Gunblade: a crit cut fires a shot at once
+  if (!alt && (st.alt?.allShot || (crit && st.alt?.critShot))) strike(f, st, rand, 1, st.alt); // Gunblade: a crit cut (or any, overheated) fires a shot at once
 }
 
 // Advance a fight. Returns "won", "lost" or null while it runs.

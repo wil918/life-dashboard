@@ -220,3 +220,23 @@ console.log("overclocks ok");
   C.remove(x, 1); assert.equal(x.build.length, 1, "taking the first head takes the fused one too");
   console.log("hybrids ok");
 }
+
+{ // hybrid abilities
+  const mk = (head, second, k) => { const s = C.newState(); s.points = 99; s.perks.slots = 3; s.perks.heads = 3; C.add(s, "standard"); C.add(s, head); C.add(s, second, { p: 1, k }); s.phase = "fight"; return s; };
+  const r = mk("point", "barrel", "top"), f = C.newFight(8);
+  assert.equal(C.abilityOf(r).id, "railspear"); assert.equal(C.stats(r).form, "spear");
+  const spear = C.stats(r), ev = C.useAbility(r, f, spear);
+  assert.equal(ev.form, "rail"); const rail = C.stats(r);
+  assert.ok(rail.gun && rail.targets >= 3 && rail.rate < spear.rate, "rail form: slow shots through the line");
+  assert.ok(f.events.some((e) => e.k === "hit" && !e.main) || f.foes.length < C.newFight(8).foes.length, "unfolding fires through the line");
+  C.tickAbility(r, f, rail, 21); assert.equal(C.canUse(r, f), null);
+  C.useAbility(r, f, rail); assert.equal(C.stats(r).form, "spear"); assert.equal(C.liveStats(r, C.stats(r)).crit, 1, "folding back: a flurry of sure crits");
+  const g = mk("blade", "barrel", "top"), gf = C.newFight(3), gst = C.stats(g);
+  C.useAbility(g, gf, gst); assert.ok(C.liveStats(g, gst).alt.allShot, "overheat: every cut fires");
+  C.tickAbility(g, gf, gst, 6); assert.equal(C.liveStats(g, gst), gst, "and it wears off");
+  const b = mk("weight", "barrel", "top"), bf = C.newFight(10), hp = bf.foes[0].hp;
+  C.useAbility(b, bf, C.stats(b)); assert.ok(bf.foes[0]?.hp < hp || bf.foes[0]?.type !== "warden", "the breach round lands");
+  const a = mk("blade", "barrel", "top"); a.ab = { cd: 0, on: 0, form: "spear", auto: true }; const af = C.newFight(3);
+  assert.ok(C.tickAbility(a, af, C.stats(a), 0.1), "Auto uses it when ready");
+  console.log("abilities ok");
+}

@@ -278,7 +278,7 @@ function hud3d(dt) {
   cx.clearRect(0, 0, W, H);
   cx.font = `500 11px "Helvetica Neue", Helvetica, Arial, sans-serif`; cx.textBaseline = "top"; cx.fillStyle = COL.muted;
   const L = layout(s.build);
-  const o = { L, build: s.build, held, now: performance.now(), peak: s.peak, view, dt, t: t0, swing, swingDur, tracer, glow, rate, shots, alt: st?.alt ? { head: st.alt.head, rate: st.alt.rate, tracer: altTracer, shots: altShots } : null, grade: s.grade, melee: L.head !== "barrel", foes: C.FOES, hl: linkHover, oc: s.oc };
+  const o = { L, build: s.build, held, now: performance.now(), peak: s.peak, view, dt, t: t0, swing, swingDur, tracer, glow, rate, shots, alt: st?.alt ? { head: st.alt.head, rate: st.alt.rate, tracer: altTracer, shots: altShots } : null, grade: s.grade, melee: L.head !== "barrel" && !st?.gun, ab: s.ab && C.abilityOf(s) ? { id: C.abilityOf(s).id, on: s.ab.on, form: s.ab.form, burst: abBurst } : null, foes: C.FOES, hl: linkHover, oc: s.oc };
   if (s.phase === "build") {
     const free = C.slotsOf(s) - s.build.length;
     A3.frame({ ...o, phase: "build", ghost: free, view: [] });
@@ -391,7 +391,7 @@ function draw(dt) {
 }
 
 function fx(dt) {
-  swing = Math.max(0, swing - dt); tracer = Math.max(0, tracer - dt); altTracer = Math.max(0, altTracer - dt); glow = Math.max(0, glow - dt * 1.5);
+  swing = Math.max(0, swing - dt); tracer = Math.max(0, tracer - dt); abBurst = Math.max(0, abBurst - dt); altTracer = Math.max(0, altTracer - dt); glow = Math.max(0, glow - dt * 1.5);
   for (const f of floaters) { f.life -= dt; f.y -= 28 * dt; }
   floaters = floaters.filter((f) => f.life > 0);
   for (const q of puffs) { q.life -= dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 300 * dt; }
@@ -430,9 +430,11 @@ function frame(now) {
   raf = requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - last) / 1000 || 0); last = now; t0 += dt;
   if (s.phase === "fight") {
-    if (pauseT > 0) { pauseT -= dt; if (pauseT <= 0) startWave(); }
+    if (pauseT > 0) { pauseT -= dt; C.tickAbility(s, null, st, dt); if (pauseT <= 0) startWave(); }
     else if (fight) {
-      const r = C.step(fight, st, dt);
+      const ev = C.tickAbility(s, fight, C.liveStats(s, st), dt);
+      if (ev) onAbility(ev);
+      const r = C.step(fight, C.liveStats(s, st), dt);
       absorbEvents();
       if (r === "won") onWon(); else if (r === "lost") onLost();
     } else startWave();
@@ -464,6 +466,28 @@ document.addEventListener("visibilitychange", () => {
 addEventListener("pagehide", save);
 
 // ---------- input ----------
+// A hybrid's ability: the button, Q, or Auto (in the loop).
+let abBurst = 0;
+function onAbility(ev) {
+  if (ev.k === "form") restat(); // the railspear changed shape: its numbers change with it
+  if (ev.k === "burst" || ev.burst) abBurst = 0.35;
+  absorbEvents();
+  if (fight && !fight.foes.length) onWon();
+}
+function useAbility() { const ev = fight && C.useAbility(s, fight, C.liveStats(s, st)); if (ev) onAbility(ev); abilityUI(); }
+function abilityUI() {
+  const a = C.abilityOf(s), el = $("ability");
+  el.hidden = !a || s.phase !== "fight";
+  if (el.hidden) return;
+  const ab = s.ab || {}, b = $("abBtn");
+  const name = a.id === "railspear" ? (ab.form === "rail" ? "Transform to spear" : "Transform to rail") : a.label;
+  b.textContent = ab.on > 0 ? `${a.label} · ${Math.ceil(ab.on)} s` : ab.cd > 0 ? `${name} · ${Math.ceil(ab.cd)} s` : `${name} · Q`;
+  b.title = a.note; b.classList.toggle("on", ab.on > 0);
+  b.style.setProperty("--fill", `${100 * (1 - (ab.cd || 0) / a.cd)}%`);
+  $("abAuto").checked = !!ab.auto;
+}
+$("abBtn").addEventListener("click", useAbility);
+$("abAuto").addEventListener("change", (e) => { (s.ab ||= { cd: 0, on: 0, form: "spear" }).auto = e.target.checked; save(); });
 function strikeTap() {
   if (!fight) return;
   C.tap(fight, st);
@@ -485,6 +509,7 @@ addEventListener("keydown", (e) => {
   else if (/^[1-9]$/.test(e.key) && s.phase === "fight") act("up", +e.key - 1);
   else if ((e.key === "e" || e.key === "E") && s.phase === "fight" && !e.repeat) act("enhance");
   else if (e.key === "p" || e.key === "P") setPush(!s.push);
+  else if ((e.key === "q" || e.key === "Q") && !e.repeat) useAbility();
   else if (e.key === "Escape" && held) { held = null; refresh(); }
   else if (e.key === "Escape" && embedded) window.parent.postMessage({ type: "dash:home" }, location.origin);
 });
@@ -752,6 +777,7 @@ function metaHTML() {
 
 let clearKey = "", clearSec = 0, lastBench = "", lastMeta = "";
 function refresh() {
+  abilityUI();
   $("scrap").textContent = fmt(s.scrap);
   $("best").textContent = s.best;
   $("wave").textContent = fight ? fight.n : s.wave;

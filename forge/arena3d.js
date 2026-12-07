@@ -532,6 +532,7 @@ export function createArena(canvas) {
   const muzzleLight = new THREE.PointLight(BLUE, 0, 6, 1.6); scene.add(muzzleLight); // always present (intensity 0 when idle), so no shader rebuilds
   const hideAO = gtao._overrideVisibility.bind(gtao); // the beam and flashes are light, not surfaces: keep them out of the occlusion pass
   gtao._overrideVisibility = () => { hideAO(); for (const x of [tracer, muzzle, impact]) if (x.visible) { x.visible = false; gtao._visibilityCache.push(x); } };
+  let laserEdge = null;
   let lastShots = 0, lastAlt = 0, lastShotT = -1, heat = 0, spool = 0, ratchetGo = 0;
 
   function disposeTree(o) { o.traverse((m) => { if (m.geometry && !m.userData.shared) m.geometry.dispose(); }); }
@@ -600,6 +601,7 @@ export function createArena(canvas) {
     const lit = held ? new Set() : linkJoints(build, hl);
     disposeTree(body); body.clear(); markers = [];
     root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.scale.setScalar(1); body.position.set(0, 0, 0);
+    laserEdge = null;
     const spins = [], rotors = [], floats = [], main = new Set(mainChain(build)), nodes = new Map(), boxes = [];
     const butt = new THREE.Group(); body.add(butt);
     butt.add(box(0.4, 0.5, 0.5, MAT.dark, -0.14, 0, 0, 0.1)); butt.add(box(0.05, 0.05, 0.03, light, -0.14, 0, 0.26, 0.01));
@@ -637,7 +639,7 @@ export function createArena(canvas) {
         if (fusionOf(build)?.id === "laser") { // the floating emitter lights the blade's edge: a light sheath past the tip
           const L = ext.len, ey = ext.b.min.y - 0.03, edge = cap(0.045, L * 1.15, light, L * 0.6, ey, 0); edge.castShadow = false; holder.add(edge);
           const halo = cap(0.14, L * 1.2, new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(1.6), toneMapped: false, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }), L * 0.6, ey, 0);
-          halo.castShadow = false; holder.add(halo);
+          halo.castShadow = false; holder.add(halo); laserEdge = [edge, halo];
         }
         const ticks = Math.min(15, Math.floor(peak / 2)); // a light for every two grades ever reached
         if (!real) for (let t = 0; t < ticks; t++) p.g.add(box(0.06, 0.16, 0.03, light, 0.2 + t * 0.12 + (baseOf(m.id) === "blade" ? 0.9 : 0.4), -0.12, m.id === "weight" ? 0.62 : m.id === "cleaver" ? 0.4 : 0.26, 0.01));
@@ -793,7 +795,9 @@ export function createArena(canvas) {
     }
     ratchetGo -= click;
     if (!fight) ratchetGo = 0;
-    glow.color.copy(BLUE).multiplyScalar(6.5 + o.glow * 4 + Math.min(2, o.grade * 0.07));
+    const abOn = o.phase === "fight" && o.ab?.on > 0;
+    glow.color.copy(BLUE).multiplyScalar(6.5 + o.glow * 4 + Math.min(2, o.grade * 0.07) + (abOn ? 5 + 2 * Math.sin(t * 20) : 0)); // an ability running: the weapon's lights burn hotter
+    if (laserEdge) { const k = abOn && o.ab.id === "laser" ? 3 : 1; for (const e of laserEdge) { e.userData.x0 ??= e.position.x; e.userData.sx ??= 1; e.userData.sx += (k - e.userData.sx) * Math.min(1, o.dt * 10); e.scale.x = e.userData.sx; e.position.x = e.userData.x0 * e.userData.sx; } } // Full beam: the light blade runs out along the line
     parts.floats.forEach((f, i) => { f.position.y = (f.userData.y0 ??= f.position.y) + Math.sin(t * 2.1 + i) * 0.06; if (f.userData.spin !== false && f.children.length === 2) f.rotation.y += o.dt * 0.8; });
     for (const m of markers) m.userData.dot.material.opacity = 0.35 + 0.25 * Math.sin(t * 4);
     light.color.copy(BLUE).multiplyScalar(12 + o.glow * 10 + Math.min(4, o.grade * 0.12)); // well above the lit room, so only these bloom
@@ -851,11 +855,12 @@ export function createArena(canvas) {
       // tracer for guns
       const tv = o.view.find((v) => v.foe.hp > 0 && foes.get(v));
       if (gun?.struck) lastShotT = t;
-      const a = gun ? Math.max(Math.min(1, gun.tracer * 16), 1 - (t - lastShotT) / 0.15) : 0; // every shot shows for at least a frame, however slow the frame
+      const burst = Math.min(1, (o.ab?.burst || 0) / 0.2); // Breach round
+      const a = gun ? Math.max(Math.min(1, gun.tracer * 16), 1 - (t - lastShotT) / 0.15, burst) : 0; // every shot shows for at least a frame, however slow the frame
       const gW = gun ? gun.tip.getWorldPosition(new THREE.Vector3()) : null;
       if (gun && a > 0 && tv && foes.get(tv).wx - foes.get(tv).r * 0.9 > gW.x + 0.1) {
         const f = foes.get(tv), fx = f.wx - f.r * 0.9, len = Math.max(0.1, fx - gW.x);
-        const pulse = 0.8 + 0.2 * Math.sin(t * 97) * Math.sin(t * 41), w = Math.min(1.6, 0.8 + Math.log2(1 + gun.rate) * 0.12);
+        const pulse = 0.8 + 0.2 * Math.sin(t * 97) * Math.sin(t * 41), w = Math.min(1.6, 0.8 + Math.log2(1 + gun.rate) * 0.12) * (1 + 2.5 * burst);
         tracer.visible = true; tracer.position.set(gW.x + len / 2, gW.y, gW.z);
         beamCore.scale.set(len, w * pulse, w * pulse); beamSheath.scale.set(len, w, w);
         beamCore.material.opacity = a; beamSheath.material.opacity = a * 0.55 * pulse;
