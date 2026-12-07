@@ -77,10 +77,13 @@ def take_ring_lock():
 
 def wake_display():
     """Turn the display on (and so the monitor and its speakers) and keep it on while ringing."""
+    quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        subprocess.Popen(["caffeinate", "-d", "-u", "-w", str(os.getpid())], stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except OSError as err:
+        # -u declares user activity, which is what turns a sleeping display back on; it is
+        # short-lived, so a second caffeinate holds the display on until this alarm ends
+        subprocess.run(["caffeinate", "-u", "-t", "3"], timeout=10, **quiet)
+        subprocess.Popen(["caffeinate", "-d", "-i", "-w", str(os.getpid())], **quiet)
+    except (OSError, subprocess.SubprocessError) as err:
         log(f"could not wake the display: {err}")
     time.sleep(MONITOR_WAKE_SECS)
 

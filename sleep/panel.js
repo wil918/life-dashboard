@@ -226,6 +226,7 @@
     if (!monitor) api("monitor").then((m) => { monitor = m; mon.textContent = monitorText(m); }).catch(() => { mon.textContent = "Unknown"; });
     wrap.append(row("Presets", presets), pl("playlist", "Sleep playlist"), pl("wake_playlist", "Wake playlist"),
       row("Alarm volume", vol), row("Monitor speakers", mon),
+      row("Wake the Mac from sleep", wakeRow()),
       row("Test the alarm", button("Ring in 1 minute", () => act(async () => {
         const r = await api("alarm/test", {});
         const t = r.alarms.filter((a) => a.id).sort((a, b) => b.at - a.at)[0];
@@ -234,6 +235,22 @@
       row("What alarms did", logLink()), row("Shuffle", shuf), row("Fade out at the end", fade),
       choiceButtons(button("Done", () => { step = null; render(); })));
     return wrap;
+  }
+
+  // Alarms can wake a sleeping Mac only after a one-time Terminal command (sleep/wake.py)
+  function wakeRow() {
+    const box = h("div", { className: "sl-wake-row", textContent: "Checking…" });
+    api("wake").then((w) => {
+      if (w.ready) { box.textContent = "Ready: the Mac wakes a minute before each alarm"; return; }
+      const copy = h("button", { type: "button", className: "sl-btn", textContent: "Copy setup command" });
+      copy.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(w.setup); copy.textContent = "Copied"; } catch { copy.textContent = "Select the command and copy it"; }
+      });
+      box.replaceChildren(
+        h("span", { textContent: "Needs a one-time setup. Paste this into Terminal, enter your password, then reopen Settings:" }),
+        h("code", { className: "sl-code", textContent: w.setup }), copy);
+    }).catch(() => { box.textContent = "Unknown"; });
+    return box;
   }
 
   function logLink() {
