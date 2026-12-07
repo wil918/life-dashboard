@@ -4,8 +4,9 @@
 // while the tab is hidden, and time away is settled in one step on return.
 // The local model is only asked when a weapon is named, never during play.
 import * as C from "./core.js";
+import { TEST, testOpts, mountTest } from "./testmode.js";
 
-const KEY = "dash.forge";
+const KEY = TEST ? "dash.forge.test" : "dash.forge"; // testing mode keeps its own save
 const $ = (id) => document.getElementById(id);
 const embedded = window.top !== window;
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -432,9 +433,11 @@ function frame(now) {
   if (s.phase === "fight") {
     if (pauseT > 0) { pauseT -= dt; C.tickAbility(s, null, st, dt); if (pauseT <= 0) startWave(); }
     else if (fight) {
-      const ev = C.tickAbility(s, fight, C.liveStats(s, st), dt);
+      const sdt = dt * testOpts.speed; // testing mode can run the fight faster
+      const ev = C.tickAbility(s, fight, C.liveStats(s, st), sdt);
+      if (TEST && testOpts.noCd && s.ab) s.ab.cd = 0;
       if (ev) onAbility(ev);
-      const r = C.step(fight, C.liveStats(s, st), dt);
+      const r = C.step(fight, C.liveStats(s, st), sdt);
       absorbEvents();
       if (r === "won") onWon(); else if (r === "lost") onLost();
     } else startWave();
@@ -449,6 +452,7 @@ function run() { if (!raf && !document.hidden) { last = performance.now(); raf =
 function stop() { cancelAnimationFrame(raf); raf = 0; save(); }
 
 function settleAway() {
+  if (TEST) return; // no away time in testing mode
   const res = C.offline(s, (Date.now() - s.seen) / 1000);
   if (res) {
     const msg = res.waves
@@ -888,3 +892,18 @@ restat();
 startWave();
 run();
 if (s.phase === "fight" && !s.name) nameWeapon();
+
+// ---------- testing mode ----------
+// ?test=1: a separate save and a panel above the bench for jumping to any stage of a run.
+{
+  const a = document.createElement("a"); a.className = "back testlink";
+  const u = new URL(location.href); if (TEST) u.searchParams.delete("test"); else u.searchParams.set("test", "1");
+  a.href = u.href; a.textContent = TEST ? "Leave testing" : "Testing"; a.title = TEST ? "Back to your real run" : "A separate save for trying builds and any stage of the game";
+  $("back").before(a);
+  if (TEST) {
+    const t = mountTest({ s, $, restat, save,
+      toFight: () => { s.phase = "fight"; s.reworking = false; pauseT = 0; startWave(); },
+      toBench: () => { s.phase = "build"; fight = null; pauseT = 0; held = null; } });
+    const lbl = document.createElement("span"); lbl.className = "testbadge"; lbl.textContent = "Test save"; document.querySelector(".bar h1").after(lbl);
+  }
+}

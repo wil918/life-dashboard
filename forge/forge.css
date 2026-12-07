@@ -203,3 +203,15 @@ h1, h2, h3, p { margin: 0; }
 .ability .btn::after { content: ""; position: absolute; left: 0; bottom: 0; height: 2px; width: var(--fill, 100%); background: #4d74ff; }
 .ability .btn.on { border-color: #4d74ff; color: #4d74ff; }
 .ability label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+
+/* testing mode */
+.testlink { margin-left: 14px; }
+.testbadge { font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: #4d74ff; border: 1px solid #4d74ff; padding: 2px 6px; border-radius: 2px; margin-left: 10px; }
+.panel.test { margin-bottom: 12px; border-color: #4d74ff; }
+.panel.test h3 .hint { text-transform: none; letter-spacing: 0; margin-left: 6px; }
+.panel.test .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; font-size: 11px; color: var(--muted); }
+.panel.test .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; font-size: 11px; color: var(--muted); }
+.panel.test .grid label { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.panel.test input[type=number] { width: 72px; font: inherit; padding: 3px 5px; border: 1px solid var(--line); border-radius: 2px; background: var(--panel-hi, #fff); color: var(--fg); }
+.panel.test select { font: inherit; }
+.ability[hidden] { display: none; }
