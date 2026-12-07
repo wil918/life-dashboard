@@ -62,6 +62,89 @@ export function partAt(id, L) {
   return out;
 }
 
+// ---------- module mastery (phase 3b) ----------
+// A module's Mark follows its level: Mk I, then II at Lv 10, III at 25, IV at 50, V at 100.
+// Reaching a Mark opens a milestone upgrade, bought for scrap, that multiplies the module.
+// Past Lv 100 a milestone opens every 100 levels (×1.25 each), so there is no top.
+export const MARK_AT = [10, 25, 50, 100];
+export const markOf = (lvl) => 1 + MARK_AT.filter((x) => lvl >= x).length;
+export const MARK_NAMES = ["", "Mk I", "Mk II", "Mk III", "Mk IV", "Mk V"];
+export const milestoneAt = (k) => (k < MARK_AT.length ? MARK_AT[k] : 100 * (k - MARK_AT.length + 2)); // level of the k-th milestone
+export const milestoneGain = (k) => (k === 0 ? 1.5 : k < MARK_AT.length ? 2 : 1.25);
+export const milestonesOpen = (lvl) => { let k = 0; while (lvl >= milestoneAt(k)) k++; return k; };
+export const milestoneMult = (n) => { let x = 1; for (let k = 0; k < n; k++) x *= milestoneGain(k); return x; };
+export const milestoneCost = (m, k = m.ms || 0) => Math.ceil(8 * upCost({ id: m.id, lvl: milestoneAt(k) }));
+export function canMilestone(s, i) {
+  const m = s.build[i];
+  if (!m) return "No module";
+  const k = m.ms || 0;
+  if (k >= milestonesOpen(m.lvl)) return `Next milestone at Lv ${milestoneAt(k)}`;
+  if (s.scrap < milestoneCost(m)) return "Not enough scrap";
+  return null;
+}
+export function buyMilestone(s, i) {
+  if (canMilestone(s, i)) return false;
+  const m = s.build[i];
+  s.scrap -= milestoneCost(m); m.ms = (m.ms || 0) + 1;
+  return true;
+}
+
+// ---------- overclockers (phase 3b) ----------
+// An overclock belongs to a module TYPE, like a gild: every module of that type gets
+// +50% per stack, with no cap. Each family also carries a hidden extra, revealed the
+// first time one of its overclocks drops, and shown in full from then on.
+export const OC_STEP = 0.5;
+export const OC_FAMILY = {
+  Optics: { ids: ["lens", "prism"],                       label: "Sightline",   note: "+2% crit chance per stack" },
+  Drive:  { ids: ["flywheel", "capacitor", "ratchet"],    label: "Overdrive",   note: "+3% attack rate per stack" },
+  Field:  { ids: ["coil", "magnet"],                      label: "Harvest",     note: "+4% scrap per stack" },
+  Mass:   { ids: ["ballast"],                             label: "Bore",        note: "+3% armour pierce per stack" },
+  Grip:   { ids: ["standard", "long", "damped", "servo"], label: "Purchase",    note: "+5% tap strength per stack" },
+  Head:   { ids: ["blade", "barrel", "point", "weight", "sabre", "scatter", "cleaver", "rifle"], label: "Warden-breaker", note: "+5% damage to wardens per stack" },
+};
+export const ocFamily = (id) => Object.keys(OC_FAMILY).find((f) => OC_FAMILY[f].ids.includes(id));
+export const ocOf = (s, id) => s.oc?.[id] || 0;
+export const ocMult = (s, id) => 1 + OC_STEP * ocOf(s, id);
+export const OC_EVERY = 25;                      // milestone wardens: harder, and they always drop one
+export const isMilestoneWarden = (n) => n % OC_EVERY === 0;
+export const OC_CHANCE = 0.2;                    // any other warden, the first time it falls in a run
+// Called when wave n is cleared. Returns the module type that got a stack, or null.
+export function ocDrop(s, n, rand = Math.random) {
+  if (!isBoss(n) || n <= (s.bossBest || 0)) return null;   // only the first clear of each warden, per run
+  s.bossBest = n;
+  if (!isMilestoneWarden(n) && rand() >= OC_CHANCE) return null;
+  const types = [...new Set(s.build.map((m) => m.id))];
+  if (!types.length) return null;
+  const id = types[Math.floor(rand() * types.length)];
+  s.oc ||= {}; s.oc[id] = (s.oc[id] || 0) + 1;
+  s.ocSeen ||= {}; const fam = ocFamily(id), fresh = !s.ocSeen[fam]; s.ocSeen[fam] = true;
+  return { id, fam, fresh };
+}
+// Move stacks from one module type to another at the workbench, for marks.
+export const OC_MOVE = 2;
+export function moveOc(s, from, to, n = 1) {
+  if (s.phase !== "build" || from === to || ocOf(s, from) < n || n < 1 || s.marks < OC_MOVE * n) return false;
+  if (!PARTS[to] && !HEADS[to]) return false;
+  s.marks -= OC_MOVE * n; s.oc[from] -= n; if (!s.oc[from]) delete s.oc[from];
+  s.oc[to] = (s.oc[to] || 0) + n;
+  return true;
+}
+// The family extras, summed over every stack held in each family.
+export function ocExtras(s) {
+  const out = { crit: 0, rateP: 0, scrapP: 0, pierce: 0, taps: 0, warden: 0 };
+  for (const [id, n] of Object.entries(s.oc || {})) {
+    if (!s.build.some((m) => m.id === id)) continue;     // only types fitted to this weapon count
+    const f = ocFamily(id);
+    if (f === "Optics") out.crit += 0.02 * n;
+    else if (f === "Drive") out.rateP += 0.03 * n;
+    else if (f === "Field") out.scrapP += 0.04 * n;
+    else if (f === "Mass") out.pierce += 0.03 * n;
+    else if (f === "Grip") out.taps += 0.05 * n;
+    else if (f === "Head") out.warden += 0.05 * n;
+  }
+  return out;
+}
+
 const STAT_NAMES = { dmgP: "damage", rateP: "rate", crit: "crit chance", critX: "crit ×", pierce: "pierce", targets: "extra targets", cleave: "cleave", scrapP: "scrap", taps: "strikes per tap" };
 export function describe(id, L = 0) {
   if (HEADS[id]) return HEADS[id].note;
@@ -125,17 +208,17 @@ export function newRun(s) {
   const g = s.perks.masterwork ? 3 : 0, w = startWave(s);
   Object.assign(s, {
     scrap: 0, wave: w, best: w, push: true, phase: "build",
-    build: [], points: startPoints(s), grade: g, peak: g, name: null, mod: null, fails: 0,
+    build: [], points: startPoints(s), grade: g, peak: g, name: null, mod: null, fails: 0, bossBest: 0,
   });
   return s;
 }
 export function newState() {
-  const s = { v: 3, marks: 0, marksEver: 0, perks: { slots: 0, points: 0, edge: 0 }, patents: {}, patentBank: 0, closes: 0, seals: 0, rack: [], kills: 0, seen: Date.now() };
+  const s = { v: 4, oc: {}, ocSeen: {}, marks: 0, marksEver: 0, perks: { slots: 0, points: 0, edge: 0 }, patents: {}, patentBank: 0, closes: 0, seals: 0, rack: [], kills: 0, seen: Date.now() };
   return newRun(s);
 }
 // Old saves: count the marks already earned (held plus spent) towards Patents.
 export function upgradeSave(s) {
-  s.patents ||= {}; s.patentBank ||= 0; s.closes ||= 0; s.seals ||= 0;
+  s.patents ||= {}; s.patentBank ||= 0; s.closes ||= 0; s.seals ||= 0; s.oc ||= {}; s.ocSeen ||= {}; s.bossBest ??= 0; s.v = 4;
   if (s.marksEver == null) s.marksEver = s.marks + spentOn(s);
   return s;
 }
@@ -443,10 +526,14 @@ export function stats(s) {
     if (!PARTS[m.id]) return;
     const mm = mult.get(i) || {};
     // a rule shrinks a cost (a negative stat) by scaling it down, and grows a bonus by scaling it up
-    for (const [k, x] of Object.entries(partAt(m.id, m.lvl))) sum[k] += x * fx.mods * (k === "targets" || k === "taps" ? 1 : mm["*"] || 1) * (mm[k] || 1); // whole-number stats stay whole
+    const boost = milestoneMult(m.ms || 0) * ocMult(s, m.id); // milestones and overclocks grow the bonuses, never the costs
+    for (const [k, x] of Object.entries(partAt(m.id, m.lvl))) sum[k] += x * (x > 0 && k !== "targets" ? boost : 1) * fx.mods * (k === "targets" || k === "taps" ? 1 : mm["*"] || 1) * (mm[k] || 1); // whole-number stats stay whole
   });
   sum.rateP += add.rateP; sum.critX += add.critX; sum.targets += add.targets;
-  let dmg = h.dmg * (1 + 0.35 * L) * Math.pow(1.07, L) * Math.max(0.2, 1 + sum.dmgP) * fx.dmg;
+  const ox = ocExtras(s);
+  sum.crit += ox.crit; sum.rateP += ox.rateP; sum.scrapP += ox.scrapP; sum.pierce += ox.pierce; sum.taps += ox.taps;
+  const headBoost = hm ? milestoneMult(hm.ms || 0) * ocMult(s, hm.id) : 1;
+  let dmg = h.dmg * (1 + 0.35 * L) * Math.pow(1.07, L) * headBoost * Math.max(0.2, 1 + sum.dmgP) * fx.dmg;
   let rate = h.rate * Math.max(0.2, 1 + sum.rateP) * fx.rate * (1 + add.rateM);
   const md = MODS[s.mod] || {}, twin = Math.pow(2, s.patents?.twin || 0);
   dmg *= gradeMult(s.grade) * (1 + 0.1 * (s.perks.edge || 0)) * (1 + tv("heavy")) * (1 + (md.dmg || 0)) * twin;
@@ -460,7 +547,7 @@ export function stats(s) {
   const cleave = targets ? ease((h.targets ? h.cleave : 0) + sum.cleave + tv("sweeping"), 0.8, 1) : 0;
   const scrapX = (1 + sum.scrapP) * (1 + 0.1 * (s.perks.edge || 0)) * (1 + tv("greedy")) * twin;
   return { dmg, rate, crit, critX, pierce, targets, cleave, taps: 0.5 + sum.taps, scrapX,
-    bounty: 1 + 0.5 * (s.perks.bounty || 0), sealP: 0.25 * (s.perks.seals || 0) };
+    bounty: 1 + 0.5 * (s.perks.bounty || 0), sealP: 0.25 * (s.perks.seals || 0), warden: 1 + ox.warden };
 }
 
 // ---------- monsters ----------
@@ -478,7 +565,7 @@ export const hpAt = (n) => 8 * Math.pow(1.19, n - 1);
 export const armourAt = (n) => 0.06 * hpAt(n);
 export const scrapAt = (n) => 0.6 * Math.pow(1.1, n - 1);
 export const isBoss = (n) => n % 5 === 0;
-export const timeFor = (n) => (isBoss(n) ? 30 : 24);
+export const timeFor = (n) => (isBoss(n) ? (n % 25 === 0 ? 40 : 30) : 24);
 
 // Deterministic per wave, so a wave you fall back to looks the same.
 function rng(seed) { let x = seed * 2654435761 >>> 0 || 1; return () => ((x ^= x << 13, x ^= x >>> 17, x ^= x << 5) >>> 0) / 4294967296; }
@@ -501,8 +588,8 @@ export function waveFoes(n) {
 
 export function spawn(n) {
   return waveFoes(n).map((f) => {
-    const F = FOES[f.type], hp = hpAt(n) * F.hp;
-    return { type: f.type, hp, max: hp, armour: armourAt(n) * F.armour, scrap: scrapAt(n) * F.scrap, guard: F.guard || 0 };
+    const F = FOES[f.type], hard = f.type === "warden" && isMilestoneWarden(n), hp = hpAt(n) * F.hp * (hard ? 2.2 : 1);
+    return { type: f.type, hp, max: hp, armour: armourAt(n) * F.armour * (hard ? 1.4 : 1), scrap: scrapAt(n) * F.scrap * (hard ? 2 : 1), guard: F.guard || 0, hard };
   });
 }
 
@@ -520,7 +607,7 @@ function strike(f, st, rand, power = 1) {
   const crit = rand() < st.crit, dmg = st.dmg * power * (crit ? st.critX : 1);
   const hit = (foe, d, main) => {
     if (foe.guard > 0) { foe.guard--; f.events.push({ k: "hit", foe, dealt: 0, crit: false, main, guarded: true }); return; } // the guard takes it
-    const dealt = hitOn(d, foe, st.pierce);
+    const dealt = hitOn(foe.type === "warden" ? d * (st.warden || 1) : d, foe, st.pierce);
     foe.hp -= dealt;
     f.events.push({ k: "hit", foe, dealt, crit: crit && main, main });
   };
@@ -623,7 +710,7 @@ export function closeWorkshop(s) {
   const gain = pendingPatents(s);
   if (!gain) return 0;
   s.patentBank += gain; s.patentsTaken = (s.patentsTaken || 0) + gain; s.closes = (s.closes || 0) + 1;
-  s.marks = 0; s.seals = 0;
+  s.marks = 0; s.seals = 0; s.oc = {};   // overclocks go with the workshop; what each family does stays known
   for (const id in TREE) s.perks[id] = 0;
   newRun(s);
   return gain;

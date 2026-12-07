@@ -14,7 +14,7 @@ const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && s.v === 3) return C.upgradeSave(Object.assign(C.newState(), s));
+    if (s && (s.v === 3 || s.v === 4)) return C.upgradeSave(Object.assign(C.newState(), s));
   } catch { /* start fresh */ }
   return C.newState(); // first visit, or a save from an earlier version of the game
 }
@@ -52,6 +52,14 @@ function startWave() {
   view = fight.foes.map((foe, i) => ({ foe, x: null, i, flash: 0, bob: Math.random() * 6 }));
 }
 function onWon() {
+  const d = fight ? C.ocDrop(s, fight.n) : null;
+  if (d) {
+    const F = C.OC_FAMILY[d.fam];
+    if (s.push) { s.wave++; if (s.wave > s.best) s.best = s.wave; }
+    banner(`Overclock: ${label(d.id)} ×${C.ocOf(s, d.id)}${d.fresh ? ` · ${F.label} found: ${F.note}` : ""}`);
+    restat(); save(); pauseT = 2.4; fight = null;
+    return;
+  }
   if (s.push) { s.wave++; if (s.wave > s.best) s.best = s.wave; }
   banner(s.push ? `Wave ${s.wave - 1} cleared` : `Wave ${s.wave} cleared. Holding here.`);
   pauseT = 1.1; fight = null;
@@ -267,7 +275,7 @@ function hud3d(dt) {
   cx.clearRect(0, 0, W, H);
   cx.font = `500 11px "Helvetica Neue", Helvetica, Arial, sans-serif`; cx.textBaseline = "top"; cx.fillStyle = COL.muted;
   const L = layout(s.build);
-  const o = { L, build: s.build, held, now: performance.now(), peak: s.peak, view, dt, t: t0, swing, swingDur, tracer, glow, grade: s.grade, melee: L.head !== "barrel", foes: C.FOES, hl: linkHover };
+  const o = { L, build: s.build, held, now: performance.now(), peak: s.peak, view, dt, t: t0, swing, swingDur, tracer, glow, grade: s.grade, melee: L.head !== "barrel", foes: C.FOES, hl: linkHover, oc: s.oc };
   if (s.phase === "build") {
     const free = C.slotsOf(s) - s.build.length;
     A3.frame({ ...o, phase: "build", ghost: free, view: [] });
@@ -502,6 +510,9 @@ function act(what, arg) {
       break;
     case "remove": if (C.remove(s, +arg)) restat(); break;
     case "up": if (C.upgrade(s, +arg)) { setPush(true); restat(); } break;
+    case "menu": openMod = openMod === +arg ? null : +arg; lastBench = ""; break;
+    case "milestone": if (C.buyMilestone(s, +arg)) { const m = s.build[+arg]; setPush(true); restat(); save(); banner(`${label(m.id)}: milestone ×${C.milestoneGain(m.ms - 1)}`); } break;
+    case "ocmove": { const a = arg, b = $(`ocTo-${arg}`)?.value; if (C.moveOc(s, a, b)) { restat(); save(); } break; }
     case "enhance": {
       const r = C.enhance(s); if (!r) return;
       lastRoll = r; const [text, bad] = ROLL[r.out](r);
@@ -600,6 +611,42 @@ function linksHTML() {
     <details class="addmore"><summary>Every link</summary><ul class="linkl off">${rest}</ul><p class="hint">A module takes three links at full strength; any more count at half.</p></details></section>`;
 }
 
+// ---------- module menu (phase 3b) ----------
+let openMod = null;
+function modMenu(i) {
+  const m = s.build[i], mk = C.markOf(m.lvl), k = m.ms || 0, oc = C.ocOf(s, m.id);
+  const nextMk = C.MARK_AT[mk - 1], prevMk = mk > 1 ? C.MARK_AT[mk - 2] : 0;
+  const prog = nextMk ? (m.lvl - prevMk) / (nextMk - prevMk) : 1;
+  const why = C.canMilestone(s, i), cost = C.milestoneCost(m);
+  const fam = C.ocFamily(m.id), F = C.OC_FAMILY[fam], seen = s.ocSeen?.[fam];
+  const msRow = why === null || why === "Not enough scrap"
+    ? `<button class="btn go" data-act="milestone" data-arg="${i}" ${why ? "disabled" : ""}>Milestone ×${C.milestoneGain(k)} · ${fmt(cost)}</button>`
+    : `<span class="hint">${esc(why)} (×${C.milestoneGain(k)})</span>`;
+  return `<div class="menu">
+    <div class="menu-row"><span class="mkbig">${C.MARK_NAMES[mk]}</span>
+      <div class="track"><i style="width:${Math.round(prog * 100)}%"></i></div>
+      <span class="hint">${nextMk ? `${C.MARK_NAMES[mk + 1]} at Lv ${nextMk} · ${nextMk - m.lvl} to go` : "Final Mark"}</span></div>
+    <div class="menu-row">${msRow}<span class="hint">${k ? `Milestones so far ×${+C.milestoneMult(k).toFixed(2)}` : "No milestones yet"}</span></div>
+    <div class="menu-oc">${oc
+      ? `<b>Overclocked ×${oc}</b><span>+${Math.round(C.OC_STEP * oc * 100)}% to every ${esc(label(m.id).toLowerCase())}</span>`
+      : `<span>Not overclocked. Wardens drop overclocks the first time they fall in a run; every ${C.OC_EVERY}th always does.</span>`}
+      <span class="fam">${seen ? `${esc(fam)} · <b>${esc(F.label)}</b>: ${esc(F.note)}` : `${esc(fam)} · its extra shows with its first overclock`}</span></div>
+  </div>`;
+}
+function ocBenchHTML() {
+  const have = Object.entries(s.oc || {}).filter(([, n]) => n > 0);
+  if (!have.length) return "";
+  const fitted = [...new Set(s.build.map((m) => m.id))];
+  const rows = have.map(([id, n]) => {
+    const to = fitted.filter((x) => x !== id);
+    return `<li class="item oc"><div><b>${esc(label(id))} ×${n}</b><small>${fitted.includes(id) ? "Fitted" : "Not on this weapon, so it does nothing"}</small></div>
+      ${to.length ? `<span class="moves"><select id="ocTo-${id}" aria-label="Move a ${esc(label(id).toLowerCase())} stack to">${to.map((t) => `<option value="${t}">${esc(label(t))}</option>`).join("")}</select>
+        <button class="btn" data-act="ocmove" data-arg="${id}" ${s.marks < C.OC_MOVE ? "disabled" : ""} title="Move one stack for ${C.OC_MOVE} marks">Move</button></span>` : `<span class="hint">Fit another module to move stacks to it</span>`}</li>`;
+  }).join("");
+  return `<section class="panel"><div class="panel-head"><h3>Overclocks</h3><span class="count"><b>${s.marks}</b> marks</span></div>
+    <p class="hint">Stacks belong to a module type. Move one to another fitted type for ${C.OC_MOVE} marks.</p><ul class="shop">${rows}</ul></section>`;
+}
+
 // What protects the next enhance try: the pity count, seals, annealing.
 function safety() {
   const out = [], pa = C.pityAt(s);
@@ -624,6 +671,7 @@ function benchHTML() {
       <button class="btn go wide" data-act="forge" ${C.ready(s) ? "" : "disabled"}>${C.ready(s) ? "Forge it and fight" : "Pick a head first"}</button>
     </section>
     ${frameHTML()}
+    ${ocBenchHTML()}
     ${linksHTML()}
     <section class="panel">${shopHTML(false)}</section>`;
   }
@@ -632,11 +680,12 @@ function benchHTML() {
     .map(([k, v]) => `<span class="${(k === "−1" || k === "Crack") && v ? "bad" : ""}"><small>${k}</small>${v ? pct(v) : "—"}</span>`).join("");
   const lr = lastRoll ? ROLL[lastRoll.out](lastRoll) : null;
   const rows = s.build.map((m, i) => {
-    const c = C.upCost(m);
+    const c = C.upCost(m), oc = C.ocOf(s, m.id), mk = C.markOf(m.lvl), ready = !C.canMilestone(s, i);
     const what = C.HEADS[m.id] ? `${fmt(st.dmg)} damage · ${st.rate.toFixed(2)}/s` : C.describe(m.id, m.lvl);
-    return `<li class="mod"><div class="mod-top"><span class="key">${i + 1}</span><b>${esc(label(m.id))}</b><span class="lvl">Lv ${m.lvl}</span>
+    return `<li class="mod${oc ? " oc" : ""}${openMod === i ? " open" : ""}"><div class="mod-top"><span class="key">${i + 1}</span>
+      <button class="name" data-act="menu" data-arg="${i}" title="Open this module"><b>${esc(label(m.id))}</b><span class="mk">${C.MARK_NAMES[mk]}</span>${oc ? `<span class="ocx">×${oc}</span>` : ""}${ready ? `<span class="ms-dot" title="A milestone upgrade is ready"></span>` : ""}</button><span class="lvl">Lv ${m.lvl}</span>
       <button class="btn" data-act="up" data-arg="${i}" ${s.scrap < c ? "disabled" : ""} title="Upgrade (${i + 1})">Upgrade · ${fmt(c)}</button></div>
-      <small>${esc(what)}</small></li>`;
+      <small>${esc(what)}</small>${openMod === i ? modMenu(i) : ""}</li>`;
   }).join("");
   const add = free > 0 && s.points > 0 ? shopHTML(true) : "";
   return `<section class="panel enhance">
@@ -709,7 +758,7 @@ function refresh() {
   }
   const m = metaHTML(); if (m !== lastMeta) { $("meta").innerHTML = m; lastMeta = m; }
 
-  const key = JSON.stringify([s.wave, s.build, s.grade, s.perks, s.name?.trait, s.name?.value]);
+  const key = JSON.stringify([s.wave, s.build, s.grade, s.perks, s.name?.trait, s.name?.value, s.oc]);
   if (key !== clearKey) { clearKey = key; clearSec = C.ready(s) ? C.clearTime(s, s.wave, st) : NaN; }
   const rows = [
     ["Damage", fmt(st.dmg)], ["Rate", st.rate.toFixed(2) + "/s"], ["Crit", `${pct(st.crit)} · ${st.critX.toFixed(1)}×`],

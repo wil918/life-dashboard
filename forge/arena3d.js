@@ -11,7 +11,8 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { openSockets, mainChain, HEADS, synergies, baseOf } from "./core.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { openSockets, mainChain, HEADS, synergies, baseOf, markOf } from "./core.js";
 
 const BG = 0xeff0f2;
 const BLUE = new THREE.Color(0x4d74ff);
@@ -27,7 +28,47 @@ const MAT = {
   frost: new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0, transparent: true, opacity: 0.36, depthWrite: false, clearcoat: 0.6 }),
   glass: new THREE.MeshPhysicalMaterial({ color: 0xdfe7f7, roughness: 0.04, metalness: 0.1, clearcoat: 1, transparent: true, opacity: 0.8 }),
   ghost: new THREE.LineBasicMaterial({ color: 0xa9adb4, transparent: true, opacity: 0.8 }),
+  // overclocked parts: graphite panels and clear windows (phase 3b)
+  graphite: new THREE.MeshStandardMaterial({ color: 0x1f2125, roughness: 0.32, metalness: 0.1 }),
+  graphite2: new THREE.MeshStandardMaterial({ color: 0x33363b, roughness: 0.38, metalness: 0.1 }),
+  clear: new THREE.MeshPhysicalMaterial({ color: 0xf2f6ff, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.22, depthWrite: false, clearcoat: 1 }),
 };
+
+// ---------- the real models (phase 3b/4) ----------
+// models/modules.glb holds every module at every Mark, one mesh each, named "<id>_<mk>".
+// Until it loads (or with ?blockout=1) the blockout shapes stand in.
+const MODELS = new Map();
+let modelsReady = null;
+function loadModels(onReady) {
+  if (new URLSearchParams(location.search).get("blockout") === "1") return;
+  new GLTFLoader().load(new URL("./models/modules.glb", import.meta.url).href, (gl) => {
+    gl.scene.traverse((o) => { if (/^[a-z]+_[1-5]$/.test(o.name)) MODELS.set(o.name, o); });
+    for (const o of MODELS.values()) { o.removeFromParent(); o.position.set(0, 0, 0); o.updateMatrixWorld(true); o.userData.box = new THREE.Box3().setFromObject(o); }
+    modelsReady = true; onReady();
+  }, undefined, () => { modelsReady = false; });
+}
+// A fitted copy of a module's model at its Mark, sized into the blockout's bounds so the layout holds.
+function realPart(id, mk, ext, light, oc) {
+  const src = MODELS.get(`${id}_${mk}`);
+  if (!src) return null;
+  const g = new THREE.Group(), m = src.clone(true), mb = src.userData.box, ms = mb.getSize(new THREE.Vector3()), es = ext.b.getSize(new THREE.Vector3());
+  m.traverse((o) => {
+    if (!o.isMesh) return;
+    const n = (o.material?.name || "").split(".")[0];
+    let mat = n === "light" ? light : n === "clayd" ? MAT.dark : MAT[n] || MAT.panel;
+    if (oc) mat = n === "panel" ? MAT.graphite : n === "panel2" ? MAT.graphite2 : n === "frost" ? MAT.clear : mat;
+    o.material = mat; o.castShadow = mat !== MAT.frost && mat !== MAT.clear && mat !== light; o.receiveShadow = true;
+  });
+  const s = Math.min(es.x / ms.x, 2 * Math.min(es.y / ms.y, es.z / ms.z)); // fill the length, so joints meet; let it grow a little proud of the blockout
+  m.scale.setScalar(s);
+  m.position.x = ext.b.min.x + (es.x - ms.x * s) / 2 - mb.min.x * s;
+  g.add(m);
+  if (oc) { // the overclock's blue bands, one near each end
+    const r = Math.min(ms.y, ms.z) * s * 0.36 + 0.02; // hug the body, not the outermost fins
+    for (const f of [0.18, 0.82]) g.add(ring(r, 0.018, light, ext.b.min.x + es.x * f, 0, 0, "x"));
+  }
+  return g;
+}
 
 // ---------- geometry helpers (everything is built along +x) ----------
 const along = (g) => g.rotateZ(-Math.PI / 2); // cylinders/capsules: y axis -> x axis
@@ -325,6 +366,7 @@ export function createArena(canvas) {
 
   // weapon
   const light = new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(2.6), toneMapped: false });
+  const glow = new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(1.3), toneMapped: false }); // the models' lights: far more surface than the blockout ticks, so softer
   const markMat = new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(1.4), toneMapped: false, transparent: true, opacity: 0.55, depthWrite: false });
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body); scene.add(root);
@@ -332,7 +374,8 @@ export function createArena(canvas) {
   const tracer = mesh(along(new THREE.CylinderGeometry(0.035, 0.035, 1, 8)), new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(9), toneMapped: false, transparent: true }));
   tracer.castShadow = false; scene.add(tracer);
 
-  function disposeTree(o) { o.traverse((m) => { if (m.geometry) m.geometry.dispose(); }); }
+  function disposeTree(o) { o.traverse((m) => { if (m.geometry && !m.userData.shared) m.geometry.dispose(); }); }
+  loadModels(() => { for (const o of MODELS.values()) o.traverse((m) => { m.userData.shared = true; }); wkey = ""; });
   const makePart = (id) => (HEAD[id] ? HEAD[id](light) : GRIP_LEN[id] ? grip(id, light) : CORE[id](light));
   const extCache = new Map();
   function extOf(id) { // a module's bounds in its own frame, thickness included
@@ -382,7 +425,7 @@ export function createArena(canvas) {
     });
     return out;
   }
-  function buildWeapon(build, peak, held, hl) {
+  function buildWeapon(build, peak, held, hl, oc = {}) {
     const lit = held ? new Set() : linkJoints(build, hl);
     disposeTree(body); body.clear(); markers = [];
     root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.scale.setScalar(1); body.position.set(0, 0, 0);
@@ -405,12 +448,14 @@ export function createArena(canvas) {
       let mount = holder;
       if (m.k === "field") { mount = new THREE.Group(); holder.add(mount); floats.push(mount); }
       par.holder.add(holder);
-      const p = makePart(m.id); p.g.scale.set(1, THICK, THICK); mount.add(p.g);
-      if (p.spin) spins.push(p.spin); if (p.float) floats.push(p.float);
+      const p = makePart(m.id), real = realPart(m.id, markOf(m.lvl || 0), ext, glow, oc[m.id] > 0);
+      if (real) { mount.add(real); disposeTree(p.g); }
+      else { p.g.scale.set(1, THICK, THICK); mount.add(p.g); if (p.spin) spins.push(p.spin); }
+      if (p.float) floats.push(p.float);
       if (HEADS[m.id]) {
         tip.removeFromParent(); tip.position.set(p.tip, 0, 0); holder.add(tip);
         const ticks = Math.min(15, Math.floor(peak / 2)); // a light for every two grades ever reached
-        for (let t = 0; t < ticks; t++) p.g.add(box(0.06, 0.16, 0.03, light, 0.2 + t * 0.12 + (baseOf(m.id) === "blade" ? 0.9 : 0.4), -0.12, m.id === "weight" ? 0.62 : m.id === "cleaver" ? 0.4 : 0.26, 0.01));
+        if (!real) for (let t = 0; t < ticks; t++) p.g.add(box(0.06, 0.16, 0.03, light, 0.2 + t * 0.12 + (baseOf(m.id) === "blade" ? 0.9 : 0.4), -0.12, m.id === "weight" ? 0.62 : m.id === "cleaver" ? 0.4 : 0.26, 0.01));
       }
       nodes.set(i, { holder, mount, len: ext.len, b: ext.b });
     }
@@ -502,8 +547,8 @@ export function createArena(canvas) {
   // One frame. o: { phase, L, peak, ghost, view, dt, t, swing, swingDur, tracer, glow, grade, melee }
   function frame(o) {
     const held = o.phase === "build" ? o.held : null;
-    const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k]), Math.min(15, Math.floor(o.peak / 2)), held, o.hl ?? null]);
-    if (key !== wkey) { wkey = key; buildWeapon(o.build, o.peak, held, o.hl ?? null); }
+    const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k, markOf(m.lvl || 0), (o.oc || {})[m.id] > 0]), Math.min(15, Math.floor(o.peak / 2)), held, o.hl ?? null, MODELS.size]);
+    if (key !== wkey) { wkey = key; buildWeapon(o.build, o.peak, held, o.hl ?? null, o.oc); }
     const t = o.t;
     for (const sp of parts.spins) sp.rotation.z -= o.dt * (o.phase === "fight" ? 6 : 1.5);
     parts.floats.forEach((f, i) => { f.position.y = (f.userData.y0 ??= f.position.y) + Math.sin(t * 2.1 + i) * 0.06; if (f.userData.spin !== false && f.children.length === 2) f.rotation.y += o.dt * 0.8; });
@@ -528,7 +573,8 @@ export function createArena(canvas) {
       if (o.L.head === "point") dx = Math.sin(p * Math.PI) * 1.0;
       else if (o.melee) { const raise = o.L.head === "weight" ? 0.5 : 0.32; rz = o.swing > 0 ? raise + (-0.1 - raise) * Math.sin(p * Math.PI * 0.5) : raise * 0.6 + Math.sin(t * 1.5) * 0.02; }
       else dx = -Math.sin(p * Math.PI) * 0.3;
-      root.position.set(-7.7 + dx, 1.9, 0.6);
+      const back = Math.max(0, z.x / 2 - parts.center.x) * s; // anything hanging behind the butt stays on screen
+      root.position.set(-7.7 + dx + Math.min(back, 1.6), 1.9, 0.6);
       root.rotation.set(0, -0.16, rz, "XYZ");
     }
     root.updateMatrixWorld(true);
