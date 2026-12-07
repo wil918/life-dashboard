@@ -255,7 +255,7 @@ export const FUSIONS = [
 // Each named hybrid has one: a button (key Q) and an Auto switch that uses it whenever it's ready.
 // Runtime state lives in s.ab = { cd, on, form, auto }. Offline time and clear-time estimates ignore them.
 export const ABILITIES = {
-  railspear: { label: "Transform", cd: 20, dur: 5, note: "Switch forms, and the switch itself strikes. To rail: a charged shot through the whole line at 12×. To spear: 5 s of double-speed thrusts that always crit. Auto switches back and forth whenever it is ready." },
+  railspear: { label: "Transform", cd: 20, dur: 5, note: "Switch forms, and the switch itself strikes. To rail: a charged shot through the whole line at 12×. To spear: 5 s of double-speed thrusts with double crit damage. Auto switches back and forth whenever it is ready." },
   gunblade:  { label: "Overheat", cd: 25, dur: 6, note: "For 6 s the gun fires twice as fast at full strength, and every cut fires a shot too." },
   laser:     { label: "Full beam", cd: 25, dur: 6, note: "For 6 s the blade reaches the whole line and cuts twice as hard." },
   bayonet:   { label: "Fix blades", cd: 25, dur: 6, note: "For 6 s it fires twice as fast and the blade cuts at full strength." },
@@ -271,7 +271,7 @@ export function liveStats(s, st) {
   if (a.id === "gunblade" && o.alt) { o.alt.allShot = true; o.alt.rate *= 2; o.alt.dmg /= 0.55; }
   if (a.id === "laser") { o.targets = 99; o.cleave = 1; o.dmg *= 2; }
   if (a.id === "bayonet") { o.rate *= 2; if (o.alt) o.alt.dmg /= 0.55; }
-  if (a.id === "railspear" && ab.form === "spear") { o.rate *= 2; o.crit = 1; }
+  if (a.id === "railspear" && ab.form === "spear") { o.rate *= 2; o.critX *= 2; } // crit chance is often near its ceiling late, so the flurry doubles what a crit does
   return o;
 }
 export function canUse(s, f) {

@@ -230,7 +230,7 @@ console.log("overclocks ok");
   assert.ok(rail.gun && rail.targets >= 3 && rail.rate < spear.rate, "rail form: slow shots through the line");
   assert.ok(f.events.some((e) => e.k === "hit" && !e.main) || f.foes.length < C.newFight(8).foes.length, "unfolding fires through the line");
   C.tickAbility(r, f, rail, 21); assert.equal(C.canUse(r, f), null);
-  C.useAbility(r, f, rail); assert.equal(C.stats(r).form, "spear"); assert.equal(C.liveStats(r, C.stats(r)).crit, 1, "folding back: a flurry of sure crits");
+  C.useAbility(r, f, rail); assert.equal(C.stats(r).form, "spear"); assert.equal(C.liveStats(r, C.stats(r)).critX, C.stats(r).critX * 2, "folding back: a flurry of heavy crits");
   const g = mk("blade", "barrel", "top"), gf = C.newFight(3), gst = C.stats(g);
   C.useAbility(g, gf, gst); assert.ok(C.liveStats(g, gst).alt.allShot, "overheat: every cut fires");
   C.tickAbility(g, gf, gst, 6); assert.equal(C.liveStats(g, gst), gst, "and it wears off");
