@@ -2,6 +2,7 @@
 
 Routes (hooked into server.py, prefix /api/sleep/):
   GET  status         settings, the running timer and alarm, whether this is a Mac
+  GET  monitor        whether an external monitor's speakers can be set over DDC (ddc.py)
   POST settings       {playlist, wake_playlist, minutes, alarm_time, alarm_volume, shuffle, fade}
   POST music          {minutes}  open Spotify, play the sleep playlist, start the timer
   POST music/stop     stop the timer now (pauses Spotify, ends caffeinate)
@@ -31,6 +32,8 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 
+import ddc
+
 PREFIX = "/api/sleep/"
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG = os.path.join(HERE, "sleep.json")
@@ -45,7 +48,8 @@ DEFAULTS = {
     "wake_playlist_name": "",
     "minutes": 30,
     "alarm_time": "07:30",
-    "alarm_volume": 50,      # Mac output volume while the alarm rings, 0-100
+    "alarm_volume": 100,     # Mac and monitor-speaker volume while the alarm rings, 0-100
+    "v": 2,                  # settings version (2: alarms default to full volume)
     "shuffle": True,
     "fade": True,            # lower Spotify's volume over the last minute
     "alarms": [{"time": "07:30"}],   # the alarm list offered at bedtime
@@ -93,8 +97,16 @@ def _write(path, data):
 
 
 def load_settings():
+    raw = _read(CONFIG, {})
     s = dict(DEFAULTS)
-    s.update({k: v for k, v in _read(CONFIG, {}).items() if k in DEFAULTS})
+    s.update({k: v for k, v in raw.items() if k in DEFAULTS})
+    if raw and raw.get("v", 1) < 2:
+        # 2026-12-07: the user asked for alarms at full volume; lift the old 50 default
+        s["alarm_volume"] = 100
+        for p in s.get("presets", []):
+            p["alarm_volume"] = 100
+        s["v"] = 2
+        _write(CONFIG, s)
     return s
 
 
@@ -306,6 +318,9 @@ def handle_api(method, path, body=b""):
         return 400, {"error": "bad JSON"}
     if not isinstance(data, dict):
         return 400, {"error": "bad JSON"}
+
+    if method == "GET" and route == "monitor":
+        return 200, ddc.probe() if IS_MAC else {"installed": False}
 
     if method == "GET" and route == "status":
         return 200, {"mac": IS_MAC, "settings": load_settings(), **_public_state(load_state())}

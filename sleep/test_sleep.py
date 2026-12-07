@@ -94,7 +94,7 @@ class SleepTest(unittest.TestCase):
         self.assertFalse(body["ringing"])
         runner, caff = self.spawned
         self.assertEqual(runner[2:3], ["alarm"])
-        self.assertEqual(runner[4:], ["-", "50"])
+        self.assertEqual(runner[4:], ["-", "100"])
         self.assertEqual(caff[:3], ["caffeinate", "-i", "-w"])
         st, body = sleepsvc.handle_api("GET", "/api/sleep/status")
         self.assertEqual(body["alarms"][0]["time"], "07:30")
@@ -167,19 +167,53 @@ class SleepTest(unittest.TestCase):
 
 
 
+class VolumeTest(unittest.TestCase):
+    def test_old_settings_move_to_full_volume_once(self):
+        d = tempfile.mkdtemp()
+        with mock.patch.object(sleepsvc, "CONFIG", os.path.join(d, "s.json")):
+            sleepsvc._write(sleepsvc.CONFIG, {"alarm_volume": 50, "presets": [{"id": "p1", "name": "Uni", "alarm_volume": 40}]})
+            s = sleepsvc.load_settings()
+            self.assertEqual((s["alarm_volume"], s["presets"][0]["alarm_volume"], s["v"]), (100, 100, 2))
+            # a later choice of a lower volume is kept
+            sleepsvc._write(sleepsvc.CONFIG, dict(s, alarm_volume=60))
+            self.assertEqual(sleepsvc.load_settings()["alarm_volume"], 60)
+
+    def test_ddc_sets_each_monitor_and_skips_quietly(self):
+        import ddc
+        calls = []
+
+        def run(tool, *args):
+            calls.append(args)
+            if args == ("display", "list"):
+                return 0, "[1] DELL U2720Q (ABC-123)\n[2] LG HDR 4K (DEF-456)"
+            return 0, ""
+        with mock.patch.object(ddc, "find", return_value="/opt/homebrew/bin/m1ddc"), mock.patch.object(ddc, "_run", run):
+            self.assertEqual(ddc.set_volume(100), 2)
+        self.assertIn(("display", 1, "set", "volume", 100), calls)
+        self.assertIn(("display", 2, "set", "mute", "off"), calls)
+        with mock.patch.object(ddc, "find", return_value=None):
+            self.assertEqual(ddc.set_volume(100), 0)
+            self.assertEqual(ddc.probe(), {"installed": False})
+        with mock.patch.object(ddc, "find", return_value="m1ddc"), \
+             mock.patch.object(ddc, "_run", lambda t, *a: (0, "[1] DELL U2720Q (ABC)") if a == ("display", "list") else (0, "35")):
+            self.assertEqual(ddc.probe(), {"installed": True, "displays": ["DELL U2720Q"], "volume": 35})
+
+
 class RunnerTest(unittest.TestCase):
     def test_alarm_rings_again_every_5_minutes_for_an_hour(self):
         import runner
         clock = [1000.0]
-        rings = []
+        rings, louds = [], []
         with mock.patch.object(runner.time, "time", lambda: clock[0]), \
              mock.patch.object(runner, "wait_until", lambda t: clock.__setitem__(0, max(clock[0], t))), \
-             mock.patch.object(runner, "osa", lambda *a: ""):
+             mock.patch.object(runner, "osa", lambda *a: ""), \
+             mock.patch.object(runner.ddc, "set_volume", lambda v: louds.append(v)):
             def ring():
                 rings.append(clock[0])
                 clock[0] += runner.RING_SECS
             runner.alarm(2000, "-", 50, ring=ring)
         self.assertEqual(rings[0], 2000)
+        self.assertEqual(louds, [50] * len(rings))   # volume set again before every ring
         gaps = {round(b - a) for a, b in zip(rings, rings[1:])}
         self.assertEqual(gaps, {runner.RING_SECS + runner.REPEAT_GAP})
         first_end = 2000 + runner.RING_SECS

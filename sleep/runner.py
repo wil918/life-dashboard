@@ -3,18 +3,24 @@
   runner.py timer <end-epoch> <fade 1|0>
       waits until the end time, lowers Spotify's volume over the last minute (if fade),
       pauses Spotify and puts its volume back.
-  runner.py alarm <epoch> <spotify-uri or -> <mac-volume 0-100>
-      waits until the alarm time, unmutes the Mac and sets its volume, then plays the
-      wake playlist in Spotify (rising volume) or loops a system sound for RING_SECS.
+  runner.py alarm <epoch> <spotify-uri or -> <volume 0-100>
+      waits until the alarm time, unmutes the Mac and sets its volume, sets an external
+      monitor's speakers too (DDC, see ddc.py), then plays the wake playlist in Spotify at
+      full volume or loops a system sound for RING_SECS. The volume is set again before
+      every ring, in case it was turned down in between.
       If nobody presses Stop (which ends this process), it rings again every
       REPEAT_GAP seconds, for up to REPEAT_FOR seconds after the first ring ends.
 
 Waiting uses the wall clock in short steps, so a stretch of system sleep can't push it late.
 caffeinate -i -w <this pid> keeps the Mac from idle-sleeping while this runs.
 """
+import os
 import subprocess
 import sys
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ddc  # noqa: E402  (external monitor speakers)
 
 FADE_SECS = 60
 ALARM_SOUND = "/System/Library/Sounds/Radar.aiff"
@@ -93,14 +99,20 @@ def ring_sound():
         time.sleep(0.6)
 
 
+def loud(volume):
+    osa("on run argv\nset volume without output muted\nset volume output volume (item 1 of argv as integer)\nend run", int(volume))
+    ddc.set_volume(volume)
+
+
 def alarm(at, uri, volume, ring=None):
     ring = ring or ((lambda: ring_spotify(uri)) if uri and uri != "-" else ring_sound)
     wait_until(at)
-    osa("on run argv\nset volume without output muted\nset volume output volume (item 1 of argv as integer)\nend run", int(volume))
+    loud(volume)
     ring()
     give_up = time.time() + REPEAT_FOR
     while time.time() + REPEAT_GAP <= give_up:
         wait_until(time.time() + REPEAT_GAP)
+        loud(volume)
         ring()
 
 
