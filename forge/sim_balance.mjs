@@ -59,19 +59,20 @@ export function balance(BUILDS = 40, s0 = 1) {
   };
   const clears = (n, L) => heads.some((h) => isFinite(bestAt(h, n, L)));
   const par = (n) => { let lo = 0, hi = 400; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (clears(n, m)) hi = m; else lo = m; } return hi; };
-  const wins = Object.fromEntries(heads.map((h) => [h, 0])), rows = [];
+  const wins = Object.fromEntries(heads.map((h) => [h, 0])), viable = Object.fromEntries(heads.map((h) => [h, 0])), rows = [];
   for (const n of WAVES) {
     const best = {}, lvl = Math.ceil(par(n) * 1.2) + 1;
     for (const h of heads) best[h] = bestAt(h, n, lvl);
     const top = heads.reduce((a, h) => (best[h] < best[a] ? h : a), heads[0]);
     // A head "wins" a wave when it is within 10% of the fastest: random build
     // sampling makes a strict first place too noisy to tune against.
-    if (isFinite(best[top])) for (const h of heads) if (best[h] <= best[top] * 1.1) wins[h]++;
+    if (isFinite(best[top])) for (const h of heads) { if (best[h] <= best[top] * 1.1) wins[h]++; if (best[h] <= best[top] * 1.5) viable[h]++; }
     rows.push(`wave ${String(n).padStart(3)} lv ${String(lvl).padStart(3)}  ` + heads.map((h) => `${h} ${isFinite(best[h]) ? best[h].toFixed(1).padStart(5) : "  —  "}`).join("  ") + `  → ${top}`);
   }
   balance.pool = pool; balance.invest = invest; balance.par = par;
   const share = Object.fromEntries(heads.map((h) => [h, wins[h] / WAVES.length]));
-  return { rows, share, ok: heads.every((h) => share[h] >= 0.2) };
+  const fair = Object.fromEntries(heads.map((h) => [h, viable[h] / WAVES.length]));
+  return { rows, share, fair, ok: heads.every((h) => share[h] >= 0.2) };
 }
 
 // Synergy audit: at a few waves, the ten fastest builds of any head. The gate:

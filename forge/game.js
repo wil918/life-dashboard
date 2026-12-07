@@ -545,13 +545,13 @@ const sgn = (x) => (x >= 0 ? "+" : "−") + Math.round(Math.abs(x) * 100) + "%";
 function frameHTML() {
   if (!s.build.length) return "";
   const p = C.physics(s.build), fx = p.fx, lim = C.massLimit(s);
-  const gauge = (frac, mark = false) => `<span class="gauge${mark ? " mark" : ""}"><i style="${mark ? "left" : "width"}:${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%"></i></span>`;
+  const gauge = (frac, mark = false, over = false) => `<span class="gauge${mark ? " mark" : ""}${over ? " over" : ""}"><i style="${mark ? "left" : "width"}:${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%"></i></span>`;
   const tilt = p.balance - 0.5;
   const balNote = Math.abs(tilt) < 0.04 ? "Even" : tilt > 0 ? `Tip-heavy: ${sgn(fx.dmg / Math.max(0.85, Math.min(1.3, 1 + 0.05 * (p.mass - 4))) - 1)} damage` : `Grip-heavy: ${sgn(-0.24 * tilt)} rate, ${sgn(fx.crit)} crit`;
   const massNote = `${sgn(Math.max(0.85, Math.min(1.3, 1 + 0.05 * (p.mass - 4))) - 1)} damage, ${sgn(Math.max(0.8, Math.min(1.12, 1 - 0.03 * (p.mass - 4))) - 1)} rate`;
   const powNote = p.net > -0.05 ? (p.net > 0 ? `Spare charge: ${sgn(Math.min(0.16, 0.04 * p.net))} rate` : "Balanced") : `Short of charge: modules at ${Math.round(fx.mods * 100)}%`;
   const rows = [
-    ["Mass", `${p.mass.toFixed(1)} kg`, gauge(p.mass / lim), `${massNote}. Frame limit ${lim.toFixed(1)} kg`],
+    ["Mass", `${p.mass.toFixed(1)} kg`, gauge(p.mass / lim, false, p.mass > lim + 1e-9), p.mass > lim + 1e-9 ? `${massNote}. Over the frame's ${lim.toFixed(1)} kg: −${Math.round(100 - 100 / (1 + 0.05 * (p.mass - lim)))}% rate` : `${massNote}. Past ${lim.toFixed(1)} kg it swings slower`],
     ["Length", `${Math.round(p.length)} cm`, gauge(p.length / 300), fx.pierce >= 0.005 ? `Long reach: ${sgn(fx.pierce)} pierce` : "Reach adds pierce past 100 cm"],
     ["Balance", `${Math.round(p.balance * 100)}% to tip`, gauge(p.balance, true), balNote],
     ["Power", `${p.net > -0.05 ? "+" : "−"}${Math.abs(p.net).toFixed(1)}`, gauge(0.5 + p.net / 12, true), `${powNote}. Made ${p.supply.toFixed(1)}, drawn ${p.demand.toFixed(1)}; 10% lost per joint`],
@@ -566,11 +566,11 @@ function linksHTML() {
   if (!s.build.length) return "";
   const on = C.synergies(s.build), names = (x) => x.members.map((i) => label(s.build[i].id).split(" · ")[0]);
   const ids = new Set(on.map((x) => x.rule.id));
-  const act = on.map((x, n) => [x, n]).sort((a, b) => !!a[0].rule.cost - !!b[0].rule.cost).map(([x, n]) => `<li class="link${x.rule.cost ? " cost" : ""}" data-link="${n}"><span class="k">${esc(x.rule.kind)}</span><div><b>${esc(x.rule.name)}</b><small>${esc(x.rule.text)}. ${esc(names(x).join(" + "))}</small></div></li>`).join("");
+  const act = on.map((x, n) => [x, n]).sort((a, b) => !!a[0].rule.cost - !!b[0].rule.cost).map(([x, n]) => `<li class="link${x.rule.cost ? " cost" : ""}" data-link="${n}"><span class="k">${esc(x.rule.kind)}</span><div><b>${esc(x.rule.name)}</b><small>${esc(x.rule.text)}. ${esc(names(x).join(" + "))}${x.half ? ". At half: a module past three links" : ""}</small></div></li>`).join("");
   const rest = C.RULES.filter((r) => !ids.has(r.id)).map((r) => `<li><span class="k">${esc(r.kind)}</span><div><b>${esc(r.name)}</b><small>${esc(r.text)}</small></div></li>`).join("");
   return `<section class="panel links"><div class="panel-head"><h3>Links</h3><span class="count"><b>${on.filter((x) => !x.rule.cost).length}</b> in play</span></div>
     ${act ? `<ul class="linkl">${act}</ul>` : `<p class="hint">No links yet. Modules set each other off by what they touch, where they sit on the spine, and how they're mounted.</p>`}
-    <details class="addmore"><summary>Every link</summary><ul class="linkl off">${rest}</ul><p class="hint">A module takes at most three links; the strongest win.</p></details></section>`;
+    <details class="addmore"><summary>Every link</summary><ul class="linkl off">${rest}</ul><p class="hint">A module takes three links at full strength; any more count at half.</p></details></section>`;
 }
 
 function benchHTML() {

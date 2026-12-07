@@ -14,10 +14,10 @@
 //   scrapP: % scrap · taps: extra strikes per tap
 // Heads also carry the base damage and rate, and decide what kind of weapon it is.
 export const HEADS = {
-  blade:  { label: "Blade",  kind: "Sword",  dmg: 5.25, rate: 1.13, crit: .05, critX: 2,   pierce: 0,   targets: 1, cleave: .5,  note: "Balanced. Cuts the next foe in line." },
-  barrel: { label: "Barrel", kind: "Gun",    dmg: 2.8, rate: 5.1, crit: .03, critX: 1.8, pierce: 0,   targets: 0, cleave: 0,   note: "Fast, light shots. Weak against armour." },
-  point:  { label: "Point",  kind: "Spear",  dmg: 5.2, rate: 1.4, crit: .115, critX: 2.5, pierce: .6,  targets: 0, cleave: 0,   note: "Finds the gaps. Best on shells and wardens." },
-  weight: { label: "Weight", kind: "Hammer", dmg: 15.7, rate: .42, crit: .03, critX: 2,   pierce: .3,  targets: 2, cleave: .45, note: "Slow. Each blow shakes the two behind." },
+  blade:  { label: "Blade",  kind: "Sword",  dmg: 5.51, rate: 1.14, crit: .05, critX: 2,   pierce: 0,   targets: 1, cleave: .5,  note: "Balanced. Cuts the next foe in line." },
+  barrel: { label: "Barrel", kind: "Gun",    dmg: 2.75, rate: 5.56, crit: .03, critX: 1.8, pierce: 0,   targets: 0, cleave: 0,   note: "Fast, light shots. Weak against armour." },
+  point:  { label: "Point",  kind: "Spear",  dmg: 4.83, rate: 1.4, crit: .108, critX: 2.5, pierce: .6,  targets: 0, cleave: 0,   note: "Finds the gaps. Best on shells and wardens." },
+  weight: { label: "Weight", kind: "Hammer", dmg: 12.98, rate: .38, crit: .03, critX: 2,   pierce: .3,  targets: 2, cleave: .45, note: "Slow. Each blow shakes the two behind." },
 };
 export const HEAD_COST = { blade: 3, barrel: 3, point: 4, weight: 5 };
 
@@ -154,7 +154,6 @@ export function canAdd(s, id, at) {
   if (partCost(id) > s.points) return "Not enough points";
   if (HEADS[id] && headOf(s)) return "One head per weapon";
   if (!HEADS[id] && !headOf(s) && s.build.length >= slotsOf(s) - 1) return "Leave a slot for a head";
-  if (s.build.reduce((a, m) => a + PHYS[m.id].kg, 0) + PHYS[id].kg > massLimit(s) + 1e-9) return "Too heavy for the frame";
   const open = openSockets(s.build, id);
   if (!open.length) return "No free socket";
   if (at && !open.some((o) => sameSock(o, at))) return "That socket is taken";
@@ -223,9 +222,9 @@ export function enhance(s, rand = Math.random) {
 // ---------- synergies ----------
 // Rules that nudge modules by where they sit and what they touch. Four kinds:
 // pairs (two modules joined directly), position on the spine, families joined
-// in a chain, and mounting (spine, side, under or field link). Guard rails: a
-// module is touched by at most three rules, and no rule moves a stat by more
-// than 25%. Each active rule names the modules it runs through, so the bench
+// in a chain, and mounting (spine, side, under or field link). No rule moves a
+// stat by more than 25%, and past three links on one module the rest count at
+// half. Each active rule names the modules it runs through, so the bench
 // can list it and the 3D view can light those joints.
 export const FAMILY = { lens: "Optics", prism: "Optics", flywheel: "Drive", capacitor: "Drive", ratchet: "Drive", coil: "Field", magnet: "Field", ballast: "Mass" };
 const joined = (build, a, b) => build[a].p === b || build[b].p === a;
@@ -276,12 +275,16 @@ export const RULES = [
 export function synergies(build) {
   const out = [];
   for (const r of RULES) for (const inst of r.find(build)) out.push({ rule: r, ...inst });
-  // at most three rules on any one module: keep the strongest
+  // A module takes three links at full strength; any more still count, at half (strongest first).
   const strength = (x) => Math.max(...(x.mods || []).map(([, , k]) => Math.abs(1 - k)), ...Object.values(x.add || {}).map((v) => Math.abs(v)), 0);
   const count = new Map(), kept = [];
   for (const x of out.sort((a, b) => strength(b) - strength(a))) {
     const touched = (x.mods || []).map(([i]) => i);
-    if (touched.some((i) => (count.get(i) || 0) >= 3)) continue;
+    if (touched.some((i) => (count.get(i) || 0) >= 3)) {
+      x.half = true;
+      if (x.mods) x.mods = x.mods.map(([i, k, f]) => [i, k, 1 + (f - 1) / 2]);
+      if (x.add) x.add = Object.fromEntries(Object.entries(x.add).map(([k, v]) => [k, v / 2]));
+    }
     touched.forEach((i) => count.set(i, (count.get(i) || 0) + 1));
     kept.push(x);
   }
@@ -338,6 +341,10 @@ export function physics(build) {
   return { mass, length, balance, supply, demand, net, fx };
 }
 
+const bend = (x, knee, slope) => (x <= knee ? x : knee + (x - knee) * slope); // slower past the knee
+const ease = (x, knee, top) => (x <= knee ? x : knee + (top - knee) * (1 - Math.exp(-(x - knee) / (top - knee)))); // towards a ceiling it never reaches
+// Over the frame's mass limit the weapon still works, it just swings slower: −5% rate per kg over.
+export const overweight = (s) => Math.max(0, s.build.reduce((a, m) => a + PHYS[m.id].kg, 0) - massLimit(s));
 export function stats(s) {
   const hm = headOf(s), h = HEADS[hm ? hm.id : "blade"], L = hm ? hm.lvl : 0;
   const t = s.name, tv = (id) => (t && t.trait === id ? t.value / 100 : 0);
@@ -358,13 +365,14 @@ export function stats(s) {
   let dmg = h.dmg * (1 + 0.35 * L) * Math.pow(1.07, L) * Math.max(0.2, 1 + sum.dmgP) * fx.dmg;
   let rate = h.rate * Math.max(0.2, 1 + sum.rateP) * fx.rate * (1 + add.rateM);
   dmg *= gradeMult(s.grade) * (1 + 0.1 * s.perks.edge) * (1 + tv("heavy"));
-  rate *= 1 + tv("quick");
-  const crit = Math.min(0.75, h.crit + sum.crit + tv("keen") + fx.crit);
-  // Caps keep one stat from running away at high module levels.
-  const critX = Math.min(h.critX + 3, h.critX + sum.critX);
-  const pierce = Math.min(0.9, h.pierce + sum.pierce + tv("biting") + fx.pierce);
-  const targets = Math.min(3, h.targets + Math.floor(sum.targets));
-  const cleave = targets ? Math.min(0.8, (h.targets ? h.cleave : 0) + sum.cleave + tv("sweeping")) : 0;
+  rate *= (1 + tv("quick")) / (1 + 0.05 * overweight(s));
+  // Soft caps, never walls: past a knee a stat keeps growing, just more slowly,
+  // so pushing a build idea always pays off a little more.
+  const crit = ease(h.crit + sum.crit + tv("keen") + fx.crit, 0.75, 0.95);
+  const critX = h.critX + bend(sum.critX, 3, 0.5);
+  const pierce = ease(h.pierce + sum.pierce + tv("biting") + fx.pierce, 0.9, 0.99);
+  const targets = Math.floor(bend(h.targets + Math.floor(sum.targets), 3, 0.5));
+  const cleave = targets ? ease((h.targets ? h.cleave : 0) + sum.cleave + tv("sweeping"), 0.8, 1) : 0;
   const scrapX = (1 + sum.scrapP) * (1 + 0.1 * s.perks.edge) * (1 + tv("greedy"));
   return { dmg, rate, crit, critX, pierce, targets, cleave, taps: 0.5 + sum.taps, scrapX };
 }

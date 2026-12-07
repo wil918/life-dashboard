@@ -148,3 +148,4 @@ h1, h2, h3, p { margin: 0; }
 .linkl li.link:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .linkl.off li { opacity: .7; }
 .linkl li.link.cost b::before { background: #b9b6ae; }
+.gauge.over i { background: #d4541c; }

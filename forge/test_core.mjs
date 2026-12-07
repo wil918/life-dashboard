@@ -87,10 +87,21 @@ console.log("insert ok");
   const s = C.newState(); s.build = b; const with_ = C.stats(s);
   s.build = [b[0], { ...b[1] }, b[2]]; s.build.push({ id: "prism", lvl: 0, p: 0, k: "bottom" }); // the prism moved off the lens
   assert.ok(with_.crit > C.stats(s).crit, "the links raise crit");
-  // guard rails: no rule moves a stat more than 25%, and no module takes more than three
+  // guard rails: no rule moves a stat more than 25%, and past three on a module the rest count at half
   for (const r of C.RULES) for (const x of r.find(b)) for (const [, , f] of x.mods || []) assert.ok(Math.abs(1 - f) <= 0.25 + 1e-9, r.id);
   const many = [{ id: "standard", lvl: 0, p: -1, k: "end" }, { id: "flywheel", lvl: 0, p: 0, k: "end" }, { id: "ratchet", lvl: 0, p: 1, k: "end" }, { id: "capacitor", lvl: 0, p: 2, k: "end" }, { id: "blade", lvl: 0, p: 3, k: "end" }, { id: "flywheel", lvl: 0, p: 2, k: "top" }];
-  const per = new Map(); for (const x of C.synergies(many)) for (const [i] of x.mods || []) per.set(i, (per.get(i) || 0) + 1);
+  const per = new Map(); for (const x of C.synergies(many)) if (!x.half) for (const [i] of x.mods || []) per.set(i, (per.get(i) || 0) + 1);
   assert.ok([...per.values()].every((n) => n <= 3));
 }
 console.log("links ok");
+{
+  // no walls: past the old caps stats keep growing, and an overweight frame only slows down
+  const s = C.newState(); s.points = 999; s.perks.slots = 5;
+  C.add(s, "blade"); for (let i = 0; i < 7; i++) C.add(s, "ballast");
+  assert.ok(C.overweight(s) > 0, "a frame can go over its mass limit");
+  const st = C.stats(s); assert.ok(st.rate > 0 && st.dmg > 0);
+  const t = C.newState(); t.points = 999; t.perks.slots = 20; C.add(t, "blade");
+  for (let i = 0; i < 8; i++) C.add(t, "damped"); for (const m of t.build) m.lvl = 40;
+  assert.ok(C.stats(t).critX > C.HEADS.blade.critX + 3, "crit multiplier keeps growing past +3");
+}
+console.log("soft caps ok");
