@@ -126,3 +126,14 @@ h1, h2, h3, p { margin: 0; }
 
 /* the module in hand at the 3D bench */
 .btn.held { background: var(--fg); border-color: var(--fg); color: var(--panel-hi); }
+
+/* the frame: physical numbers with gauges */
+.phys { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; }
+.phys li { display: grid; grid-template-columns: 64px 96px 1fr; align-items: center; gap: 4px 10px; }
+.phys .k { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.phys b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.phys small { grid-column: 1 / -1; color: var(--muted); font-size: 11px; }
+.gauge { position: relative; height: 4px; background: var(--groove); border-radius: 2px; }
+.gauge i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--dark); border-radius: 2px; }
+.gauge.mark i { width: 2px; left: 50%; top: -3px; bottom: -3px; margin-left: -1px; }
+.gauge.mark::before { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: #b9b6ae; }

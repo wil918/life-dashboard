@@ -365,7 +365,7 @@ export function createArena(canvas) {
         const st = seat(par, o.k, ext, o.p === -1 || main.has(o.p));
         const mat = par.holder.matrixWorld.clone().multiply(new THREE.Matrix4().compose(st.pos, new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, st.bend)), new THREE.Vector3(1, 1, 1)));
         const wb = ext.b.clone().applyMatrix4(mat);
-        if (boxes.some((b) => b.intersectsBox(wb))) continue; // it would run into another module
+        if (!o.insert && boxes.some((b) => b.intersectsBox(wb))) continue; // it would run into another module
         const g = new THREE.Group(); g.applyMatrix4(mat);
         const c = ext.b.getCenter(new THREE.Vector3()), sz = ext.b.getSize(new THREE.Vector3());
         const e = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(sz.x, sz.y, sz.z)), MAT.ghost); e.position.copy(c); e.visible = false; g.add(e);

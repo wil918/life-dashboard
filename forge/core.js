@@ -14,10 +14,10 @@
 //   scrapP: % scrap · taps: extra strikes per tap
 // Heads also carry the base damage and rate, and decide what kind of weapon it is.
 export const HEADS = {
-  blade:  { label: "Blade",  kind: "Sword",  dmg: 5,   rate: 1.5, crit: .05, critX: 2,   pierce: 0,   targets: 1, cleave: .5,  note: "Balanced. Cuts the next foe in line." },
-  barrel: { label: "Barrel", kind: "Gun",    dmg: 2,   rate: 5,   crit: .03, critX: 1.8, pierce: 0,   targets: 0, cleave: 0,   note: "Fast, light shots. Weak against armour." },
-  point:  { label: "Point",  kind: "Spear",  dmg: 6,   rate: 1.4, crit: .18, critX: 2.5, pierce: .6,  targets: 0, cleave: 0,   note: "Finds the gaps. Best on shells and wardens." },
-  weight: { label: "Weight", kind: "Hammer", dmg: 15,  rate: .5,  crit: .03, critX: 2,   pierce: .3,  targets: 2, cleave: .45, note: "Slow. Each blow shakes the two behind." },
+  blade:  { label: "Blade",  kind: "Sword",  dmg: 5.25, rate: 1.13, crit: .05, critX: 2,   pierce: 0,   targets: 1, cleave: .5,  note: "Balanced. Cuts the next foe in line." },
+  barrel: { label: "Barrel", kind: "Gun",    dmg: 2.8, rate: 5.1, crit: .03, critX: 1.8, pierce: 0,   targets: 0, cleave: 0,   note: "Fast, light shots. Weak against armour." },
+  point:  { label: "Point",  kind: "Spear",  dmg: 5.2, rate: 1.4, crit: .115, critX: 2.5, pierce: .6,  targets: 0, cleave: 0,   note: "Finds the gaps. Best on shells and wardens." },
+  weight: { label: "Weight", kind: "Hammer", dmg: 15.7, rate: .42, crit: .03, critX: 2,   pierce: .3,  targets: 2, cleave: .45, note: "Slow. Each blow shakes the two behind." },
 };
 export const HEAD_COST = { blade: 3, barrel: 3, point: 4, weight: 5 };
 
@@ -115,6 +115,9 @@ export function openSockets(build, id) {
   const taken = new Set(build.map((m) => m.p + ":" + m.k)), chain = new Set(mainChain(build)), head = id && HEADS[id];
   const out = [];
   if (!taken.has("-1:end")) out.push({ p: -1, k: "end" });
+  // A spine module can always go just behind the head: the head moves forward.
+  const hi = build.findIndex((m) => HEADS[m.id]);
+  if (!head && hi >= 0 && build[hi].k === "end") out.push({ p: build[hi].p, k: "end", insert: true });
   build.forEach((m, i) => {
     if (HEADS[m.id]) return; // nothing attaches to a head
     for (const k of SOCKETS) {
@@ -131,6 +134,7 @@ export function autoSocket(build, id) {
   const open = openSockets(build, id), chain = mainChain(build), tail = chain.length ? chain.at(-1) : -1;
   const tailEnd = open.find((o) => o.p === tail && o.k === "end");
   if (tailEnd && (HEADS[id] || !build.some((m) => HEADS[m.id]))) return tailEnd;
+  if (chain.length < 3) { const ins = open.find((o) => o.insert); if (ins) return ins; } // grow a short spine first
   for (const i of chain) for (const k of ["top", "bottom", "near", "far", "field"]) { const o = open.find((o) => o.p === i && o.k === k); if (o) return o; }
   return open[0] || null;
 }
@@ -150,6 +154,7 @@ export function canAdd(s, id, at) {
   if (partCost(id) > s.points) return "Not enough points";
   if (HEADS[id] && headOf(s)) return "One head per weapon";
   if (!HEADS[id] && !headOf(s) && s.build.length >= slotsOf(s) - 1) return "Leave a slot for a head";
+  if (s.build.reduce((a, m) => a + PHYS[m.id].kg, 0) + PHYS[id].kg > massLimit(s) + 1e-9) return "Too heavy for the frame";
   const open = openSockets(s.build, id);
   if (!open.length) return "No free socket";
   if (at && !open.some((o) => sameSock(o, at))) return "That socket is taken";
@@ -157,9 +162,10 @@ export function canAdd(s, id, at) {
 }
 export function add(s, id, at) {
   if (canAdd(s, id, at)) return false;
-  const sock = at || autoSocket(s.build, id);
+  const sock = at ? openSockets(s.build, id).find((o) => sameSock(o, at)) : autoSocket(s.build, id);
   s.points -= partCost(id);
-  s.build.push({ id, lvl: 0, p: sock.p, k: sock.k });
+  const n = s.build.push({ id, lvl: 0, p: sock.p, k: sock.k }) - 1;
+  if (sock.insert) { const h = s.build.find((m) => HEADS[m.id]); h.p = n; } // the head moves to the new end
   return true;
 }
 // Only at the workbench, before the first fight of a run: a refund in full.
@@ -213,20 +219,72 @@ export function enhance(s, rand = Math.random) {
 }
 
 // ---------- stats ----------
+
+// ---------- physical numbers ----------
+// Every module has a mass (kg), a length (cm, only counted on the main line,
+// the spine) and a power figure: + makes charge, − draws it. Where things sit
+// changes the weapon:
+//   mass      heavier hits harder and swings slower
+//   balance   the centre of mass along the spine: tip-heavy adds damage,
+//             grip-heavy adds rate and a little crit
+//   length    a long spine reaches through the line (pierce)
+//   power     charge loses 10% per joint on its way to the head. Spare charge
+//             adds rate; a shortfall weakens every module's bonus
+// Each effect is small (5 to 25%) and the bench shows all of them.
+export const PHYS = {
+  blade: { kg: 1.2, cm: 60, pw: 0 }, barrel: { kg: 1.6, cm: 55, pw: -1 }, point: { kg: 0.8, cm: 80, pw: 0 }, weight: { kg: 3.0, cm: 45, pw: 0 },
+  standard: { kg: 0.4, cm: 18, pw: 0 }, long: { kg: 0.6, cm: 30, pw: 0 }, damped: { kg: 0.7, cm: 20, pw: 0 }, servo: { kg: 0.5, cm: 18, pw: -1 },
+  flywheel: { kg: 1.4, cm: 12, pw: 2 }, ballast: { kg: 2.5, cm: 10, pw: 0 }, capacitor: { kg: 0.6, cm: 12, pw: 3 }, ratchet: { kg: 0.7, cm: 8, pw: -1 },
+  lens: { kg: 0.3, cm: 10, pw: -0.5 }, prism: { kg: 0.4, cm: 10, pw: -0.5 }, coil: { kg: 0.9, cm: 12, pw: -1.5 }, magnet: { kg: 0.6, cm: 10, pw: 0 },
+};
+export const massLimit = (s) => 6 + 1.5 * slotsOf(s); // the frame's limit, kg
+const clampN = (x, a, b) => Math.max(a, Math.min(b, x));
+export function physics(build) {
+  const chain = mainChain(build), onSpine = new Set(chain);
+  // position of each spine module's centre along the spine, from the butt
+  const at = new Map(); let x = 0;
+  for (const i of chain) { const c = PHYS[build[i].id].cm; at.set(i, x + c / 2); x += c; }
+  const length = x;
+  const spineOf = (i) => { while (i >= 0 && !onSpine.has(i)) i = build[i].p; return i; };
+  let mass = 0, moment = 0;
+  build.forEach((m, i) => { const k = PHYS[m.id].kg, j = spineOf(i); mass += k; moment += k * (j >= 0 ? at.get(j) : 0); });
+  const balance = mass && length ? clampN(moment / mass / length, 0, 1) : 0.5;
+  // power: joints between each module and the head, along the tree
+  const head = build.findIndex((m) => HEADS[m.id]);
+  const up = (i) => { const out = []; while (i >= 0) { out.push(i); i = build[i].p; } return out; };
+  const headPath = head >= 0 ? up(head) : [];
+  const joints = (i) => { const a = up(i), common = a.find((k) => headPath.includes(k)); return common === undefined ? a.length + headPath.length : a.indexOf(common) + headPath.indexOf(common); };
+  let supply = 0, demand = 0;
+  build.forEach((m, i) => { const p = PHYS[m.id].pw; if (p > 0) supply += p * Math.pow(0.9, joints(i)); else demand -= p; });
+  const net = supply - demand;
+  // effects
+  const tilt = balance - 0.5;
+  const fx = {
+    dmg: clampN(1 + 0.05 * (mass - 4), 0.85, 1.3) * (tilt > 0 ? 1 + 0.3 * tilt : 1),
+    rate: clampN(1 - 0.03 * (mass - 4), 0.8, 1.12) * (tilt < 0 ? 1 - 0.24 * tilt : 1) * (net > 0 ? 1 + Math.min(0.16, 0.04 * net) : 1),
+    crit: tilt < 0 ? -0.06 * tilt : 0,
+    pierce: clampN((length - 100) / 1000, 0, 0.15),
+    mods: net < 0 ? Math.max(0.7, 1 + 0.06 * net) : 1, // how much of each module's bonus gets through
+  };
+  return { mass, length, balance, supply, demand, net, fx };
+}
+
 export function stats(s) {
   const hm = headOf(s), h = HEADS[hm ? hm.id : "blade"], L = hm ? hm.lvl : 0;
   const t = s.name, tv = (id) => (t && t.trait === id ? t.value / 100 : 0);
   const sum = { dmgP: 0, rateP: 0, crit: 0, critX: 0, pierce: 0, targets: 0, cleave: 0, scrapP: 0, taps: 0 };
-  for (const m of s.build) if (PARTS[m.id]) for (const [k, x] of Object.entries(partAt(m.id, m.lvl))) sum[k] += x;
-  let dmg = h.dmg * (1 + 0.35 * L) * Math.pow(1.07, L) * Math.max(0.2, 1 + sum.dmgP);
-  let rate = h.rate * Math.max(0.2, 1 + sum.rateP);
+  const ph = physics(s.build), fx = ph.fx;
+  for (const m of s.build) if (PARTS[m.id]) for (const [k, x] of Object.entries(partAt(m.id, m.lvl))) sum[k] += x * fx.mods;
+  let dmg = h.dmg * (1 + 0.35 * L) * Math.pow(1.07, L) * Math.max(0.2, 1 + sum.dmgP) * fx.dmg;
+  let rate = h.rate * Math.max(0.2, 1 + sum.rateP) * fx.rate;
   dmg *= gradeMult(s.grade) * (1 + 0.1 * s.perks.edge) * (1 + tv("heavy"));
   rate *= 1 + tv("quick");
-  const crit = Math.min(0.75, h.crit + sum.crit + tv("keen"));
-  const critX = h.critX + sum.critX;
-  const pierce = Math.min(0.9, h.pierce + sum.pierce + tv("biting"));
-  const targets = h.targets + sum.targets;
-  const cleave = targets ? Math.min(1, (h.targets ? h.cleave : 0) + sum.cleave + tv("sweeping")) : 0;
+  const crit = Math.min(0.75, h.crit + sum.crit + tv("keen") + fx.crit);
+  // Caps keep one stat from running away at high module levels.
+  const critX = Math.min(h.critX + 3, h.critX + sum.critX);
+  const pierce = Math.min(0.9, h.pierce + sum.pierce + tv("biting") + fx.pierce);
+  const targets = Math.min(3, h.targets + Math.floor(sum.targets));
+  const cleave = targets ? Math.min(0.8, (h.targets ? h.cleave : 0) + sum.cleave + tv("sweeping")) : 0;
   const scrapX = (1 + sum.scrapP) * (1 + 0.1 * s.perks.edge) * (1 + tv("greedy"));
   return { dmg, rate, crit, critX, pierce, targets, cleave, taps: 0.5 + sum.taps, scrapX };
 }

@@ -71,3 +71,11 @@ console.log("core ok");
   assert.deepEqual(C.mainChain(old), [2, 1, 0], "old saves become grip, core, head in a line");
 }
 console.log("sockets ok");
+{
+  // head first, then modules slot in behind it
+  const s = C.newState(); s.points = 99;
+  assert.ok(C.add(s, "blade")); assert.ok(C.add(s, "flywheel"));
+  assert.deepEqual(C.mainChain(s.build).map((i) => s.build[i].id), ["flywheel", "blade"]);
+  assert.equal(s.build.find((m) => m.id === "blade").p, 1, "the blade moved to the flywheel's end");
+}
+console.log("insert ok");

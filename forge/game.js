@@ -537,6 +537,27 @@ function shopHTML(onlyAffordable) {
   return heads + (parts ? `<h4>Modules</h4><ul class="shop">${parts}</ul>` : "");
 }
 
+
+// The frame: the weapon's physical numbers, each with a gauge, and what they do.
+const sgn = (x) => (x >= 0 ? "+" : "−") + Math.round(Math.abs(x) * 100) + "%";
+function frameHTML() {
+  if (!s.build.length) return "";
+  const p = C.physics(s.build), fx = p.fx, lim = C.massLimit(s);
+  const gauge = (frac, mark = false) => `<span class="gauge${mark ? " mark" : ""}"><i style="${mark ? "left" : "width"}:${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%"></i></span>`;
+  const tilt = p.balance - 0.5;
+  const balNote = Math.abs(tilt) < 0.04 ? "Even" : tilt > 0 ? `Tip-heavy: ${sgn(fx.dmg / Math.max(0.85, Math.min(1.3, 1 + 0.05 * (p.mass - 4))) - 1)} damage` : `Grip-heavy: ${sgn(-0.24 * tilt)} rate, ${sgn(fx.crit)} crit`;
+  const massNote = `${sgn(Math.max(0.85, Math.min(1.3, 1 + 0.05 * (p.mass - 4))) - 1)} damage, ${sgn(Math.max(0.8, Math.min(1.12, 1 - 0.03 * (p.mass - 4))) - 1)} rate`;
+  const powNote = p.net >= 0 ? (p.net > 0 ? `Spare charge: ${sgn(Math.min(0.16, 0.04 * p.net))} rate` : "Balanced") : `Short of charge: modules at ${Math.round(fx.mods * 100)}%`;
+  const rows = [
+    ["Mass", `${p.mass.toFixed(1)} kg`, gauge(p.mass / lim), `${massNote}. Frame limit ${lim.toFixed(1)} kg`],
+    ["Length", `${Math.round(p.length)} cm`, gauge(p.length / 300), fx.pierce >= 0.005 ? `Long reach: ${sgn(fx.pierce)} pierce` : "Reach adds pierce past 100 cm"],
+    ["Balance", `${Math.round(p.balance * 100)}% to tip`, gauge(p.balance, true), balNote],
+    ["Power", `${p.net >= 0 ? "+" : "−"}${Math.abs(p.net).toFixed(1)}`, gauge(0.5 + p.net / 12, true), `${powNote}. Made ${p.supply.toFixed(1)}, drawn ${p.demand.toFixed(1)}; 10% lost per joint`],
+  ];
+  return `<section class="panel frame"><div class="panel-head"><h3>Frame</h3></div><ul class="phys">${rows.map(([k, v, g, n]) =>
+    `<li><span class="k">${k}</span><b>${v}</b>${g}<small>${esc(n)}</small></li>`).join("")}</ul></section>`;
+}
+
 function benchHTML() {
   const slots = C.slotsOf(s), free = slots - s.build.length;
   if (s.phase === "build") {
@@ -549,6 +570,7 @@ function benchHTML() {
       ${fitted ? `<ul class="fitted">${fitted}</ul>` : ""}
       <button class="btn go wide" data-act="forge" ${C.ready(s) ? "" : "disabled"}>${C.ready(s) ? "Forge it and fight" : "Pick a head first"}</button>
     </section>
+    ${frameHTML()}
     <section class="panel">${shopHTML(false)}</section>`;
   }
   const g = s.grade, o = C.odds(g), ec = C.enhanceCost(g), maxed = g >= C.GRADE_MAX;
@@ -574,7 +596,8 @@ function benchHTML() {
     <div class="panel-head"><h3>Modules</h3><span class="count"><b>${s.build.length}/${slots}</b> slots${s.points ? ` · <b>${s.points}</b> points` : ""}</span></div>
     <ul class="mods-list">${rows}</ul>
     ${add ? `<details class="addmore"><summary>Add a module to a free slot</summary>${add}</details>` : ""}
-  </section>`;
+  </section>
+  ${frameHTML()}`;
 }
 
 function metaHTML() {
