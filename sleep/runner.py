@@ -136,14 +136,19 @@ def ring_spotify(uri):
     delay 4
   end if
   tell application "Spotify"
-    set sound volume to 25
+    set sound volume to 100
     play track (item 1 of argv)
   end tell
 end run""", uri)
     end = time.time() + RING_SECS
-    for v in range(30, 81, 5):   # rise gently over about two minutes
-        time.sleep(10)
-        set_spotify_volume(v)
+    time.sleep(3)
+    set_spotify_volume(100)   # Spotify can reset its volume as playback starts
+    state = osa('tell application "Spotify" to return (player state as string) & " | " & (name of current track) & " | vol " & (sound volume as string)')
+    log("spotify: " + (state or "no answer"))
+    if not state.startswith("playing"):
+        osa('tell application "Spotify" to play')
+        set_spotify_volume(100)
+        log("spotify was not playing, pressed play again")
     wait_until(end)
     osa('if application "Spotify" is running then tell application "Spotify" to pause')
 

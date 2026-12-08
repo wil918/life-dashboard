@@ -272,6 +272,19 @@ class RunnerTest(unittest.TestCase):
             self.assertEqual(rings, [1])
             self.assertFalse(os.path.exists(lock))   # released when done
 
+    def test_spotify_alarm_goes_straight_to_full_volume(self):
+        import runner
+        scripts = []
+        with mock.patch.object(runner, "osa", lambda sc, *a: scripts.append((sc, a)) or "playing | Greed | vol 100"), \
+             mock.patch.object(runner, "wait_until", lambda t: None), mock.patch.object(runner.time, "sleep", lambda s: None), \
+             mock.patch.object(runner, "log", lambda m: None):
+            runner.ring_spotify("spotify:playlist:x")
+        first = scripts[0][0]
+        self.assertIn("set sound volume to 100", first)
+        self.assertNotIn("to 25", first)
+        vols = [a[0] for sc, a in scripts if a and sc.startswith("on run argv") and "sound volume" in sc and a != ("spotify:playlist:x",)]
+        self.assertTrue(vols and all(v == 100 for v in vols))
+
 
 if __name__ == "__main__":
     unittest.main()
