@@ -252,3 +252,72 @@ console.log("overclocks ok");
   s.scrap = 1; assert.equal(C.bulkUp(s, 1, 100).n, 0); assert.equal(C.upgradeN(s, 1, 100), 0);
   console.log("bulk ok");
 }
+
+{ // Patrons, Pacts and the close that hands them back
+  const s = C.newState(); s.patentBank = 10;
+  assert.ok(C.buyPatron(s, "kestrel")); assert.ok(C.buyPatron(s, "kestrel")); // 1 + 2
+  assert.equal(s.patentBank, 7); assert.equal(C.pl(s, "kestrel"), 2);
+  assert.ok(C.buyPatron(s, "oskar") && C.buyPatron(s, "oskar")); assert.equal(s.patentBank, 5, "Oskar is a flat 1 a level");
+  assert.ok(!C.signPact(s, "hard"), "no Pacts without Morrow");
+  assert.ok(C.buyPatron(s, "morrow")); assert.ok(C.signPact(s, "hard") && C.signPact(s, "narrow"));
+  assert.equal(C.slotsOf(s), 2, "narrow frame, never below 2");
+  s.best = s.wsBest = 100;
+  const plain = Math.floor(Math.pow(4, 1.3)); assert.ok(C.pendingPatents(s) > plain, "Pacts pay more");
+  assert.ok(!C.signPact(s, "swift"), "locked once the workshop has cleared a wave");
+  const got = C.pendingPatents(s), held = s.patentBank;
+  C.closeWorkshop(s);
+  assert.equal(s.patentBank, held + got + 6, "every Patent placed on Patrons comes back");
+  assert.deepEqual(s.patrons, {}); assert.deepEqual(s.pacts, {});
+  // Hardened foes, Rush waves
+  s.patrons = { morrow: 1, ludo: 1 }; s.pacts = { hard: true, swift: true };
+  const f = C.newFight(18, C.fightOpts(s));
+  assert.ok(f.rush && f.foes.length === 3 * C.spawn(18).length);
+  assert.ok(Math.abs(f.foes[0].hp / C.spawn(18)[0].hp - C.PACT_HP) < 1e-9);
+  assert.ok(!C.newFight(17, C.fightOpts(s)).rush);
+  f.gained = 100; assert.equal(C.rushBonus(s, f), 150);
+  console.log("patrons ok");
+}
+
+{ // Kestrel's overkill, Ottilie's echo, Bram's jackpot, Isak's echo, Oskar's idle
+  const s = C.newState(); s.points = 99; C.add(s, "blade"); s.phase = "fight";
+  const f = C.newFight(1); for (const x of f.foes) x.hp = 1;
+  const st = { ...C.stats(s), dmg: 1000, crit: 0, targets: 0, carry: 1 };
+  const n0 = f.foes.length; C.step(f, st, 0.5, () => 0.5);
+  assert.equal(f.foes.length, 0, "one huge hit carries down the whole wave");
+  assert.ok(n0 > 1);
+  assert.equal(C.ghostOf(s), null);
+  s.patrons.ottilie = 2; s.rack.unshift({ dmg: 100, rate: 3, crit: 0.1, critX: 2 });
+  assert.equal(C.stats(s).ghost.dmg, 10);
+  s.patrons.bram = 5; s.grade = 4; s.scrap = 1e9;
+  const r = C.enhance(s, () => 0); assert.equal(r.out, "jackpot"); assert.equal(s.grade, 9);
+  assert.deepEqual(C.echoes(3).map((x) => +x.toFixed(6)), [0.3]);
+  assert.equal(C.echoes(14).length, 2, "past 100% a second echo");
+  s.patrons.oskar = 4; s.idle = true;
+  const live = C.liveStats(s, C.stats(s)); assert.ok(Math.abs(live.dmg / C.stats(s).dmg - 1.2) < 1e-9);
+  assert.ok(C.offlineRate(s) > 0.6 && C.offlineRate(s) < 1);
+  s.pacts = { dark: true }; assert.ok(C.offline(s, 3600).dark);
+  console.log("patron rules ok");
+}
+
+{ // evolution, mastery, grafts
+  const s = C.newState(); s.points = 99; C.add(s, "blade"); C.add(s, "flywheel"); C.add(s, "lens"); s.phase = "fight"; s.scrap = 1e30;
+  assert.equal(C.canEvolve(s, 1), `Evolves from Mk V (Lv ${C.EVOLVE_AT})`);
+  s.build[1].lvl = 100;
+  assert.deepEqual(C.clearedWaves(s, 59), []);
+  assert.deepEqual(C.clearedWaves(s, 1), [{ k: "ready", id: "flywheel" }]);
+  const before = C.stats(s).rate;
+  assert.ok(C.evolve(s, 1)); assert.ok(C.stats(s).rate > before * 1.14, "a gyroscope spins faster");
+  const ups = C.clearedWaves(s, 100); assert.deepEqual(ups, [{ k: "mastery", id: "flywheel", level: 1 }]);
+  assert.equal(C.masteryOf(s, "flywheel"), 1); assert.equal(C.masteryLevel(C.masteryNeed(5)), 5);
+  assert.ok(C.attuneNeed(s, "flywheel") < 60);
+  s.best = 30; assert.ok(C.retire(s)); // the evolution goes, the mastery stays
+  s.points = 99; C.add(s, "blade"); C.add(s, "flywheel");
+  assert.ok(!s.build[1].evo); assert.ok(Math.abs(C.evoShares(s).flywheel - 0.2) < 1e-9, "mastery 1 = 20% of the gyroscope");
+  // grafts: the lens counts as a prism too, so a lens-prism pair needs only... a second lens
+  s.build.length = 0; s.points = 99; C.add(s, "blade"); C.add(s, "lens"); C.add(s, "lens");
+  assert.ok(!C.graft(s, 1, "prism"), "no grafts without Hedda");
+  s.patrons.hedda = 1; assert.ok(C.graft(s, 2, "prism")); assert.ok(!C.graft(s, 1, "coil"), "one graft at level 1");
+  assert.ok(C.synergies(s.build).some((x) => x.rule.id === "lens-prism"), "the grafted lens is also a prism");
+  assert.ok(C.stats(s).crit > (() => { const t = JSON.parse(JSON.stringify(s)); delete t.build[2].g; return C.stats(t).crit; })());
+  console.log("evolution ok");
+}

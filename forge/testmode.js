@@ -13,8 +13,11 @@ const STAGES = {
   mid:     { wave: 60,  lvl: 60,  grade: 12, oc: 1, scrap: 1e9 },
   // Late and Endgame come after closing the workshop: the Patents a sim player has by then
   // in forge/sim_close.mjs: one close for Late, four for Endgame.
-  late:    { wave: 180, lvl: 150, grade: 25, oc: 3, scrap: 1e20, ws: { closes: 1, patentsEver: 8, bestEver: 135, patents: { start: 1, joint: 1, twin: 1 } } },
-  endgame: { wave: 350, lvl: 300, grade: 40, oc: 8, scrap: 1e40, ws: { closes: 4, patentsEver: 58, bestEver: 275, patents: { start: 3, joint: 3, twin: 4, rework: 1 } } },
+  // Patrons and mastery are a guess at how a player would have placed them by then.
+  late:    { wave: 200, lvl: 150, grade: 25, oc: 3, scrap: 1e20, ws: { closes: 1, patentsEver: 8, bestEver: 135, patentBank: 3, patents: { start: 1, joint: 1, twin: 1 },
+    patrons: { kestrel: 2, oskar: 2 }, patronSpent: 5, mastery: { flywheel: 210 } } },
+  endgame: { wave: 390, lvl: 300, grade: 30, oc: 8, scrap: 1e40, ws: { closes: 4, patentsEver: 79, bestEver: 390, patentBank: 6, patents: { start: 3, joint: 3, twin: 4, rework: 1 },
+    patrons: { ottilie: 3, kestrel: 4, bram: 2, isak: 3, ludo: 2, hedda: 2, oskar: 5 }, patronSpent: 41, mastery: { flywheel: 820, lens: 820, capacitor: 480, coil: 210 } } },
 };
 const STARTER = ["standard", "blade", "flywheel", "capacitor", "coil", "lens", "ratchet"];
 
@@ -35,6 +38,7 @@ export function mountTest(api) {
       <label>Overclocks each <input type="number" id="tOc" min="0" step="1"></label>
     </div>
     <div class="row"><button class="btn" id="tApply">Apply</button><button class="btn" id="tUnlock" title="Every prestige node at its top rank, hybrids included">Unlock everything</button><button class="btn" id="tRich" title="Scrap and build points to spare">Free scrap and points</button></div>
+    <div class="row"><button class="btn" id="tPat">+20 Patents</button><button class="btn" id="tAttune" title="Every module at Mk V and attuned, ready to evolve">Ready to evolve</button><button class="btn" id="tMastery" title="Every type at mastery 5">Mastery 5 for all</button></div>
     <h4>Play</h4>
     <div class="row">
       <label>Speed <select id="tSpeed">${[1, 2, 4, 10].map((x) => `<option value="${x}">${x}×</option>`).join("")}</select></label>
@@ -59,11 +63,15 @@ export function mountTest(api) {
       const S = STAGES[b.dataset.stage];
       if (b.dataset.stage === "fresh") { Object.assign(s, C.newState()); toBench(); done(); return; }
       unlock(); rich();
-      Object.assign(s, { closes: 0, patentsEver: 0, patents: {}, patentBank: 0 }, S.ws ? JSON.parse(JSON.stringify(S.ws)) : {});
+      Object.assign(s, { closes: 0, patentsEver: 0, patents: {}, patentBank: 0, patrons: {}, patronSpent: 0, pacts: {}, mastery: {} }, S.ws ? JSON.parse(JSON.stringify(S.ws)) : {});
       if (!s.build.length) { s.points = 999; for (const id of STARTER) C.add(s, id); }
       setLevels(S.lvl); setOc(S.oc); s.grade = s.peak = S.grade; s.scrap = Math.max(s.scrap, S.scrap); setWave(S.wave); s.wave = S.wave;
+      if (S.ws?.patrons?.ottilie && !s.rack[0]?.dmg) { const st = C.stats(s); s.rack.unshift({ name: "Test echo", kind: "Sword", parts: [], grade: s.grade, best: s.wave, at: Date.now(), dmg: st.dmg * 0.6, rate: st.rate, crit: st.crit, critX: st.critX }); }
       toFight(); done(); return;
     }
+    if (b.id === "tPat") { s.patentBank += 20; done(); }
+    if (b.id === "tAttune") { for (const m of s.build) if (C.EVOLVE[m.id]) { m.lvl = Math.max(m.lvl, C.EVOLVE_AT); m.ms = Math.max(m.ms || 0, C.milestonesOpen(m.lvl)); m.att = Math.max(m.att || 0, C.attuneNeed(s, m.id)); } done(); }
+    if (b.id === "tMastery") { for (const id in C.EVOLVE) s.mastery[id] = Math.max(s.mastery[id] || 0, C.masteryNeed(5)); done(); }
     if (b.id === "tApply") { setWave(+$("tWave").value); s.grade = Math.max(0, +$("tGrade").value | 0); s.peak = Math.max(s.peak, s.grade); setLevels(Math.max(0, +$("tLvl").value | 0)); setOc(Math.max(0, +$("tOc").value | 0)); if (s.phase === "fight") toFight(); done(); }
     if (b.id === "tUnlock") { unlock(); done(); }
     if (b.id === "tRich") { rich(); done(); }
