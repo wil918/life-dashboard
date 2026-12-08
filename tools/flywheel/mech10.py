@@ -78,7 +78,7 @@ def torso():
         o.scale = (r * 1.12, r * 0.8, 1); smooth(link(o, D), 0.03)
     for s in (-1, 1): rod(V(s * 0.38, 0.25, 9.75), V(s * 0.42, 0.25, 10.2), 0.035, "metal")   # side pistons
     # neck
-    ball(NECK, 0.13, J); rod(NECK, HEAD + V(0, 0.04, -0.6), 0.085, J)
+    ball(NECK, 0.2, J); rod(NECK, HEAD + V(0, 0.04, -0.6), 0.16, J)
     # dark centre panel, now with angled edges
     # belly window: a cavity behind dark frosted glass, a lit core inside
     if "smoke" not in fly.M: fly.mat("smoke", (0.35, 0.4, 0.48), 0.3, trans=1.0)
@@ -366,7 +366,7 @@ def head(c, k=0.86):
     narrow face with a pointed chin, large eyes at the middle. White shell split by a faceplate seam,
     dark glass eye lenses with lit irises, sensor discs for ears, a frosted window over the back of the skull."""
     c = Vector(c)
-    R = [(-1.02, 0.05, 0.05, -0.24), (-0.95, 0.2, 0.18, -0.2), (-0.75, 0.4, 0.34, -0.13), (-0.5, 0.54, 0.56, 0.0),
+    R = [(-1.05, 0.06, 0.06, -0.16), (-1.0, 0.24, 0.2, -0.16), (-0.85, 0.44, 0.4, -0.08), (-0.62, 0.56, 0.56, -0.01), (-0.4, 0.6, 0.62, 0.04),
          (-0.2, 0.68, 0.74, 0.1), (0.15, 0.78, 0.88, 0.17), (0.5, 0.82, 0.9, 0.16), (0.85, 0.78, 0.84, 0.1), (1.12, 0.62, 0.66, 0.05), (1.3, 0.34, 0.36, 0.02), (1.38, 0.06, 0.06, 0.0)]
     rows = [(c.z + z * k, rx * k, ry * k, c.y + dy * k, c.x) for z, rx, ry, dy in R]
     Z = lambda z: c.z + z * k
@@ -374,11 +374,13 @@ def head(c, k=0.86):
          (0, 0, Z(-0.32), 0.09, 6, 0.09 * k),        # nose
          (0, 0, Z(-0.47), -0.03, 8, 0.03 * k),       # under the nose
          (45, 1, Z(-0.32), 0.03, 16, 0.15 * k),      # cheekbones
-         (0, 0, Z(0.2), 0.03, 30, 0.15 * k)]         # brow
+         (0, 0, Z(0.2), 0.03, 30, 0.15 * k),         # brow
+         (68, 1, Z(-0.72), 0.09, 16, 0.14 * k),      # jaw angles
+         (0, 0, Z(-0.98), 0.06, 14, 0.07 * k)]       # chin
     sculpt(rows, B, "whiteS")
     # faceplate seam: temple, down in front of the ear, along the jaw to the chin; a crown seam over the top
     for s in (-1, 1):
-        groove(rows, B, [(s * 62, Z(0.55)), (s * 78, Z(0.2)), (s * 80, Z(-0.3)), (s * 62, Z(-0.68)), (s * 25, Z(-0.92)), (0, Z(-1.0))], w=0.02)
+        groove(rows, B, [(s * 62, Z(0.55)), (s * 78, Z(0.2)), (s * 80, Z(-0.3)), (s * 66, Z(-0.74)), (s * 30, Z(-0.97)), (0, Z(-1.04))], w=0.02)
         groove(rows, B, [(s * 62, Z(0.55)), (s * 30, Z(0.72)), (0, Z(0.75))], w=0.02)
     groove(rows, B, [(0, Z(0.75)), (0, Z(1.25))], w=0.02)
     groove(rows, B, [(180, Z(1.2)), (180, Z(-0.2))], w=0.02)
@@ -389,7 +391,7 @@ def head(c, k=0.86):
         tilt = __import__("mathutils").Quaternion(n, 0.0)
         bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, location=p - n * 0.07 * k); e = bpy.context.object
         e.rotation_mode = 'QUATERNION'; e.rotation_quaternion = tilt @ q; e.scale = (0.19 * k * sq[0], 0.19 * k * sq[1], 0.12 * k); smooth(link(e, "smoke"))
-        for r_, th_, off_, mm in ((0.19, 0.012, 0.005, "chrome"), (0.085, 0.012, 0.02, "light")):
+        for r_, th_, off_, mm in ((0.085, 0.012, 0.02, "light"),):
             o = ring(p + n * off_, r_ * k, th_, n, m=mm); o.rotation_quaternion = tilt @ q
             if mm == "chrome": o.scale = (sq[0], sq[1], 1)
 
@@ -406,7 +408,15 @@ def head(c, k=0.86):
     band(rows, B, lambda z: 125, lambda z: 235, Z(0.05), Z(0.9), "frostS", off=0.01, th=0.03)
     for i in range(4): ring(V(c.x, c.y + 0.45 * k, Z(0.2 + 0.18 * i)), 0.3 * k, 0.02, (0, 1, 0.3), m="chrome")
     # neck: a long slender chrome column with rings and two cables
-    for i in range(4): ring(V(0, 0.0, Z(-1.5) + 0.16 * i), 0.1, 0.018, (0, 0, 1), m="chrome")
+    for i in range(4): ring(V(0, 0.02, Z(-1.5) + 0.16 * i), 0.18, 0.022, (0, 0, 1), m="chrome")
+    # frosted sheath over the chrome core, slightly flared at the base like a throat
+    M.limb(NECK + V(0, 0, -0.05), HEAD + V(0, 0.04, -0.7), [(0, 0.3, 0.3, 0), (0.25, 0.26, 0.27, -0.01), (0.7, 0.24, 0.25, -0.01), (1, 0.23, 0.23, 0)], m="frostS", side=(1, 0, 0))
+    # the neck's long muscles as thick cables: from behind each ear down and forward to the top of the sternum
+    for s in (-1, 1):
+        top = c + V(s * 0.5 * k, 0.2 * k, -0.5 * k); bot = V(s * 0.14, -0.4, 12.62)
+        fly.cable([top, (top + bot) / 2 + V(s * 0.08, -0.06, 0), bot], 0.055, "cablek")
+        for p_, d_ in ((top, bot - top), (bot, top - bot)):
+            rod(p_, p_ + d_.normalized() * 0.12, 0.075, "chrome")
 
 def finish():
     remap = {"panel2": "chrome", "shellA": "chrome"}
