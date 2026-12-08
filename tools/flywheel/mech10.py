@@ -331,6 +331,12 @@ def bust():
     for s in (-1, 1):
         if s > 0: band(C, CB, inner, lambda z: 112, z0, z1, "whiteS")
         else: band(C, CB, lambda z: -112, lambda z: -inner(z), z0, z1, "whiteS")
+    # frosted glass: a band across the collarbones narrowing down the sternum to a point under the bust
+    def w(z):
+        if z >= 12.0: return 100.0
+        t = (z - 10.5) / (12.0 - 10.5)
+        return 1.5 + 26 * t ** 1.3 + 72 * max(0.0, (z - 11.75) / 0.25) ** 2
+    band(C, CB, lambda z: -w(z), w, 10.5, 12.62, "frostS", off=0.022, th=0.03)
 
 def dark_studio(sc, target):
     """A dark backdrop: near-black floor and world, a cool rim light behind so edges and chrome read."""
