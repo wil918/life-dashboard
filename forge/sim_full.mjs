@@ -11,7 +11,7 @@ const H = () => (t / 3600).toFixed(1);
 const build = () => {
   C.add(s, "blade");
   for (const id of PARTS) if (C.slotsOf(s) > s.build.length) C.add(s, id);
-  const lv = C.startLevel(s); for (const m of s.build) m.lvl = Math.max(m.lvl, lv);
+  for (const m of s.build) m.lvl = Math.max(m.lvl, C.startLevel(s, m.id));
   if (C.pl(s, "hedda")) s.build.forEach((m, i) => { if (m.id === "lens") C.graft(s, i, "prism"); }); // a lens that is also a prism
   s.phase = "fight"; s.wave = s.best = C.startWave(s); sinceBest = 0; lastBest = s.best; C.noteWave(s);
 };
@@ -29,11 +29,13 @@ const patents = () => {
   }
   if (C.pactsOpen(s)) C.signPact(s, "hard"); // one Pact: harder foes, more Patents
 };
-const spend = () => { for (let k = 0; k < 800; k++) {
+const spend = () => { let tries = 0; for (let k = 0; k < 800; k++) {
   const e = s.build.findIndex((_, i) => !C.canEvolve(s, i)); if (e >= 0) { C.evolve(s, e); continue; }
   const i = s.build.findIndex((_, i) => !C.canMilestone(s, i)); if (i >= 0) { C.buyMilestone(s, i); continue; }
-  if (s.grade < C.GRADE_MAX && C.enhanceCost(s.grade).lt(C.scrapOf(s).mul(0.2))) { C.enhance(s); continue; }
-  const j = s.build.map((m, i) => [C.upCost(m), i]).sort((a, b) => a[0] - b[0])[0][1]; if (!C.upgrade(s, j)) break; } };
+  if (tries < 40 && s.grade < C.GRADE_MAX && C.enhanceCost(s.grade).lt(C.scrapOf(s).mul(0.2))) { tries++; C.enhance(s); continue; }
+  const j = s.build.map((m, i) => [C.upCost(m), i]).sort((a, b) => a[0].cmp(b[0]))[0][1];
+  const r = C.bulkUp(s, j, Infinity).n; if (!r) break; // big piles of scrap: buy in chunks, spread across modules
+  if (!C.upgradeN(s, j, Math.max(1, Math.ceil(r / (2 * s.build.length))))) break; } };
 const fight = (n, st) => {
   const f = C.newFight(n, C.fightOpts(s, st)); let el = 0, r;
   if (!isFinite(f.foes[0]?.hp)) { broke ||= `foe health overflows at wave ${n} (${H()} h)`; return ["lost", 30, 0, f]; }
@@ -56,13 +58,21 @@ const watchRun = () => { watchOc();
 };
 const endRun = (how) => {
   if (!run) return; const el = t - run.t0, best = s.best, at90 = run.marks.find(([, b]) => b - run.start >= 0.9 * (best - run.start));
-  runs.push({ how, day: Math.floor(run.t0 / 86400) + 1, closes: s.closes, start: run.start, best, len: el, mk5: run.mk5, oc80: run.oc80, oc100: run.oc100, at90: at90 ? at90[0] : el });
+  // passive reach: the same weapon with only what the run started with (start levels, no grade, Marks or evolutions)
+  const pw = (st) => C.dmgLog(st) + Math.log10(st.rate);
+  const full = pw(C.stats(s)), keep = s.build.map((m) => [m.lvl, m.ms, m.evo]), g0 = s.grade;
+  s.build.forEach((m) => { m.lvl = C.startLevel(s, m.id); m.ms = 0; m.evo = false; }); s.grade = 0;
+  const bare = pw(C.stats(s));
+  s.build.forEach((m, i) => { [m.lvl, m.ms, m.evo] = keep[i]; }); s.grade = g0;
+  const passive = Math.max(run.start, Math.round(best - (full - bare) / Math.log10(1.19)));
+  runs.push({ passive, how, day: Math.floor(run.t0 / 86400) + 1, closes: s.closes, start: run.start, best, len: el, mk5: run.mk5, oc80: run.oc80, oc100: run.oc100, at90: at90 ? at90[0] : el });
 };
 const retire = () => { endRun("retire"); runBests.push(s.best); C.retire(s); retires++; perks(); build(); startRun(); };
 const close = () => {
   endRun("close");
+  const info = `lvls ${s.build.map((m) => m.lvl).join("/")} scrapLog ${C.scrapOf(s).log10().toFixed(0)} dmgLog ${C.dmgLog(C.stats(s)).toFixed(0)} rate ${C.stats(s).rate.toFixed(0)} hpLog ${(C.hpLog(s.best) + Math.log10(C.fightOpts(s, C.stats(s)).hp || 1)).toFixed(0)} sen ${C.seniorityLog(s).scrap.toFixed(0)}`;
   const g = C.closeWorkshop(s);
-  closeLog.push(`  close #${s.closes} at ${H()} h (day ${Math.floor(t / 86400) + 1}): workshop best ${Math.max(...runBests, 0)}, +${g} Patents (ever ${s.patentsEver}), ${retires} runs`);
+  closeLog.push(`  close #${s.closes} at ${H()} h (day ${Math.floor(t / 86400) + 1}): workshop best ${Math.max(...runBests, 0)}, +${g} Patents (ever ${s.patentsEver}), ${retires} runs | ${info}`);
   runBests = []; patents(); perks(); build(); startRun();
 };
 // When each capped upgrade first reaches its top (the tree, the Patent upgrades, the grade).
@@ -101,6 +111,6 @@ console.log(closeLog.join("\n")); console.log(log.join("\n"));
 if (broke) console.log("stopped: " + broke);
 const hm = (x) => (x == null ? "never" : x < 3600 ? `${Math.round(x / 60)} min` : `${(x / 3600).toFixed(1)} h`);
 console.log("\nruns (time is time since the run started, active and away):");
-for (const r of runs) console.log(`  day ${r.day}, ${r.closes} closes: wave ${r.start} → ${r.best} over ${hm(r.len)} | 90% of its climb by ${hm(r.at90)} | all Mk V ${hm(r.mk5)} | 80% of types overclocked ${hm(r.oc80)}, all ${hm(r.oc100)} | ended by ${r.how}`);
+for (const r of runs) console.log(`  day ${r.day}, ${r.closes} closes: wave ${r.start} → ${r.best} over ${hm(r.len)} | 90% of its climb by ${hm(r.at90)} | all Mk V ${hm(r.mk5)} | 80% of types overclocked ${hm(r.oc80)}, all ${hm(r.oc100)} | without buying ~${r.passive} | ended by ${r.how}`);
 console.log("\noverclocks when first reaching:"); for (const [w, v] of ocAt) console.log(`  wave ${w}: ${v}`);
 console.log("\nfirst maxed:"); for (const [k, v] of maxed) console.log(`  ${k}: ${v}`);

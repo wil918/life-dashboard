@@ -143,8 +143,8 @@ console.log("enhance safety ok");
   assert.equal(s.patentsEver, 6); assert.equal(s.bestEver, 100);
   s.patentBank += 7; assert.ok(C.buyPatent(s, "twin")); assert.ok(C.buyPatent(s, "start")); // 3 + 10
   assert.equal(s.wave, 25, "running start: a quarter of the furthest wave");
-  C.add(s, "blade"); s.phase = "fight"; assert.equal(s.build[0].lvl, 17, "modules bought levelled to match");
-  s.build[0].lvl = 0; assert.ok(Math.abs(D(C.stats(s)) / d0 - 2 * Math.pow(C.SENIOR.dmg, 6)) < 1e-6, "twin dies double damage, on top of seniority");
+  C.add(s, "blade"); s.phase = "fight"; assert.equal(s.build[0].lvl, C.startLevel(s, "blade")); assert.ok(s.build[0].lvl > 20, "modules bought levelled to match");
+  s.build[0].lvl = 0; assert.ok(Math.abs(D(C.stats(s)) / d0 - 2 * C.seniority(s).dmg) < 1e-6, "twin dies double damage, on top of seniority");
 }
 console.log("patents ok");
 {
@@ -328,15 +328,15 @@ console.log("overclocks ok");
 
 { // past 1e308: waves, damage and scrap keep working
   const s = C.newState(); s.points = 99; C.add(s, "blade"); C.add(s, "magnet"); s.phase = "fight";
-  s.patentsEver = 1800; s.wave = s.best = 5000; // ~10^367 damage against ~10^378 health
+  s.wave = s.best = 5000; s.build[0].lvl = 12300; // ~10^367 damage against ~10^378 health
   const st = C.stats(s); assert.ok(st.dmgExp > 300 && st.dmg >= 1 && st.dmg < 10);
   assert.ok(C.hpLog(5000) > 308);
-  s.patentsEver = 1900; const st2 = C.stats(s), ct = C.clearTime(s, 5000, st2);
+  s.build[0].lvl = 13000; const st2 = C.stats(s), ct = C.clearTime(s, 5000, st2);
   assert.ok(isFinite(ct), "a strong enough weapon clears wave 5000");
   const f = C.newFight(5000); let r; do { r = C.step(f, st2, 0.1); f.events.length = 0; } while (!r);
   assert.equal(r, "won"); assert.ok(f.gained.log10() > 308, "scrap past 1e308");
   s.scrap = f.gained; const back = C.upgradeSave(JSON.parse(JSON.stringify(s)));
   assert.ok(back.scrap instanceof C.Big && Math.abs(back.scrap.log10() - f.gained.log10()) < 1e-9, "saved and loaded as a string");
-  assert.ok(C.upgrade(back, 0), "and spent");
+  assert.ok(C.upgrade(back, 1), "and spent");
   console.log("big numbers ok");
 }

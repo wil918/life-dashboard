@@ -395,7 +395,7 @@ export function add(s, id, at) {
   if (canAdd(s, id, at)) return false;
   const sock = at ? openSockets(s.build, id).find((o) => sameSock(o, at)) : autoSocket(s.build, id);
   s.points -= partCost(id);
-  const n = s.build.push({ id, lvl: Math.max(2 * (s.perks.start || 0), startLevel(s)), p: sock.p, k: sock.k }) - 1; // Head start, Running start
+  const n = s.build.push({ id, lvl: Math.max(2 * (s.perks.start || 0), startLevel(s, id)), p: sock.p, k: sock.k }) - 1; // Head start, Running start
   if (sock.insert) { const h = s.build.find((m) => HEADS[m.id]); h.p = n; } // the head moves to the new end
   return true;
 }
@@ -763,7 +763,13 @@ export const hpAt = (n) => 8 * Math.pow(1.19, n - 1);
 // In a fight, foes' health, armour and scrap are counted in units of the wave's own scale
 // (10^hpLog, 10^scrapLog), so a wave past 4,000 never needs a number above 1e308.
 export const hpLog = (n) => Math.log10(8) + (n - 1) * Math.log10(1.19);
-export const scrapLog = (n) => Math.log10(0.6) + (n - 1) * Math.log10(1.1);
+// Past wave 100 scrap per foe climbs faster (fully by 500), so the scrap a deep wave pays, spent on
+// levels, keeps most of the pace with foe health. The climb is then mostly bought, and what a close
+// gives (Seniority) sets where the buying runs out, rather than carrying the weapon by itself.
+export const SCRAP_DEEP = { from: 100, full: 500, extra: 0.04 }; // extra log10 per wave once full
+const deepScrap = (n) => { const { from, full, extra } = SCRAP_DEEP, k = full - from;
+  return n <= from ? 0 : n <= full ? extra * (n - from) ** 2 / (2 * k) : extra * (k / 2 + n - full); };
+export const scrapLog = (n) => Math.log10(0.6) + (n - 1) * Math.log10(1.1) + deepScrap(n);
 export const armourAt = (n) => 0.06 * hpAt(n);
 export const scrapAt = (n) => 0.6 * Math.pow(1.1, n - 1);
 export const isBoss = (n) => n % 5 === 0;
@@ -940,9 +946,13 @@ export const patentsFor = (wave) => (wave < RETIRE_WAVE ? 0 : Math.floor(Math.po
 export const CHARTER = { first: 1, each: 0.35 };
 export const charterMult = (s) => { const c = s.closes || 0; return c ? 1 + CHARTER.first + CHARTER.each * (c - 1) : 1; };
 export const pendingPatents = (s) => { const w = Math.max(s.wsBest || 0, s.best || 0); return w < RETIRE_WAVE ? 0 : Math.floor(Math.pow(w / RETIRE_WAVE, 1.3) * pactMult(s) * charterMult(s)); };
-export const SENIOR = { dmg: 1.6, scrap: 1.3 }; // per Patent ever earned
-export const seniorityLog = (s) => ({ dmg: (s.patentsEver || 0) * Math.log10(SENIOR.dmg), scrap: (s.patentsEver || 0) * Math.log10(SENIOR.scrap) }); // no plateau: the user chose uncapped
-export const seniority = (s) => ({ dmg: Math.pow(SENIOR.dmg, s.patentsEver || 0), scrap: Math.pow(SENIOR.scrap, s.patentsEver || 0) }); // for display; Infinity past 1e308
+// Seniority mostly multiplies SCRAP, which only turns into power when it is spent on levels, Marks
+// and grades; its straight damage grows slowly (a power of the Patent count, not exponential).
+// So a close lifts every later run a long way, but past the start of a run the weapon only gets
+// further by being upgraded: idle strength alone never carries it past the record.
+export const SENIOR = { dmgPow: 2, scrap: 2, scrapE: 0.85 }; // damage ×(1+P)^2; scrap ×2^(P^0.85)
+export const seniorityLog = (s) => { const P = s.patentsEver || 0; return { dmg: SENIOR.dmgPow * Math.log10(1 + P), scrap: Math.pow(P, SENIOR.scrapE) * Math.log10(SENIOR.scrap) }; };
+export const seniority = (s) => { const L = seniorityLog(s); return { dmg: Math.pow(10, L.dmg), scrap: Math.pow(10, L.scrap) }; }; // for display; Infinity past 1e308
 // The real damage as a Big, for display and for comparing two weapons.
 export const dmgBig = (w) => Big.fromLog(Math.log10(w.dmg) + (w.dmgExp || 0));
 export const dmgLog = (w) => Math.log10(w.dmg) + (w.dmgExp || 0);
@@ -960,7 +970,12 @@ export const PATENTS = {
 // Running start: a share of the furthest wave ever reached, and modules bought at a level that can fight there.
 const START_SHARE = [0, 0.25, 0.4, 0.55];
 export const startWave = (s) => Math.max(1, Math.floor((s.bestEver || 0) * START_SHARE[Math.min(3, s.patents?.start || 0)]));
-export const startLevel = (s) => (s.patents?.start ? Math.floor(startWave(s) * 0.7) : 0);
+// Modules start at the level the scrap from a few hundred foes at the start wave would buy.
+export const startLevel = (s, id = "standard") => {
+  if (!s.patents?.start) return 0;
+  const [a, g] = upCurve(id), w = startWave(s);
+  return Math.max(0, Math.floor((scrapLog(w) + seniorityLog(s).scrap + 2.5 - Math.log10(a)) / Math.log10(g)));
+};
 export function closeWorkshop(s) {
   const gain = pendingPatents(s);
   if (!gain) return 0;
@@ -976,7 +991,7 @@ export function buyPatent(s, id) {
   const P = PATENTS[id], n = s.patents[id] || 0;
   if (!P || n >= P.max || s.patentBank < P.cost(n)) return false;
   s.patentBank -= P.cost(n); s.patents[id] = n + 1;
-  if (id === "start" && s.phase === "build") { s.wave = s.best = Math.max(s.best, startWave(s)); for (const m of s.build) m.lvl = Math.max(m.lvl, startLevel(s)); }
+  if (id === "start" && s.phase === "build") { s.wave = s.best = Math.max(s.best, startWave(s)); for (const m of s.build) m.lvl = Math.max(m.lvl, startLevel(s, m.id)); }
   return true;
 }
 // Rework (a Patent): a forged weapon goes back to the bench. Levels stay with the
