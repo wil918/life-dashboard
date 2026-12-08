@@ -46,6 +46,14 @@ const close = () => {
   closeLog.push(`  close #${s.closes} at ${H()} h (day ${Math.floor(t / 86400) + 1}): workshop best ${Math.max(...runBests, 0)}, +${g} Patents (ever ${s.patentsEver}), ${retires} runs`);
   runBests = []; patents(); perks(); build();
 };
+// When each capped upgrade first reaches its top (the tree, the Patent upgrades, the grade).
+const maxed = new Map(), when = () => `${H()} h, day ${Math.floor(t / 86400) + 1}`;
+const capped = () => {
+  for (const [id, N] of Object.entries(C.TREE)) if (N.max < 99 && (s.perks[id] || 0) >= N.max && !maxed.has("tree " + N.label)) maxed.set("tree " + N.label, when());
+  for (const [id, P] of Object.entries(C.PATENTS)) if (P.max < 99 && (s.patents[id] || 0) >= P.max && !maxed.has("patent " + P.label)) maxed.set("patent " + P.label, when());
+  if (s.peak >= C.GRADE_MAX && !maxed.has("grade +30")) maxed.set("grade +30", when());
+  if (!maxed.has("whole tree") && Object.entries(C.TREE).every(([id, N]) => N.max >= 99 || (s.perks[id] || 0) >= N.max)) maxed.set("whole tree", when());
+};
 build();
 for (let day = 0; day < DAYS && !broke; day++) {
   for (const away of AWAY) {
@@ -57,7 +65,7 @@ for (let day = 0; day < DAYS && !broke; day++) {
       if (r === "won") { C.clearedWaves(s, 1, f.n >= s.best ? 1 : 0); C.ocDrop(s, f.n); s.wave++; C.noteWave(s); }
       else { s.wave = Math.max(1, s.wave - 1); const [, e2, g2] = fight(s.wave, st); t += e2 * 5; s.scrap += g2 * 5; C.clearedWaves(s, 5); sinceBest += e2 * 5; }
       sinceBest += el; if (s.best > lastBest) { lastBest = s.best; sinceBest = 0; }
-      spend();
+      spend(); capped();
       if (end - t > 1200 && sinceBest > 15 * 60 && s.best >= C.RETIRE_WAVE) {
         // close when this run did not beat the workshop's earlier runs by 5%, else retire
         const prev = Math.max(0, ...runBests);
@@ -72,3 +80,4 @@ for (let day = 0; day < DAYS && !broke; day++) {
 }
 console.log(closeLog.join("\n")); console.log(log.join("\n"));
 if (broke) console.log("stopped: " + broke);
+console.log("\nfirst maxed:"); for (const [k, v] of maxed) console.log(`  ${k}: ${v}`);
