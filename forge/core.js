@@ -112,12 +112,12 @@ export const ocOf = (s, id) => s.oc?.[id] || 0;
 export const ocMult = (s, id) => 1 + OC_STEP * ocOf(s, id);
 export const OC_EVERY = 25;                      // milestone wardens: harder, and they always drop one
 export const isMilestoneWarden = (n) => n % OC_EVERY === 0;
-export const OC_CHANCE = 0.2;                    // any other warden, the first time it falls in a run
+export const OC_CHANCE = 0;                      // other wardens drop none (was 0.2)
 // Called when wave n is cleared. Returns the module type that got a stack, or null.
 export function ocDrop(s, n, rand = Math.random) {
   if (!isBoss(n) || n <= (s.bossBest || 0)) return null;   // only the first clear of each warden, per run
   s.bossBest = n;
-  if (!isMilestoneWarden(n) && rand() >= OC_CHANCE) return null;
+  if (!isMilestoneWarden(n)) return null; // only milestone wardens (every 25th wave) drop them
   const types = [...new Set(s.build.map((m) => m.id))];
   if (!types.length) return null;
   const id = types[Math.floor(rand() * types.length)];

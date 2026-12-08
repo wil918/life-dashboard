@@ -35,7 +35,13 @@ const MAT = {
   graphite: new THREE.MeshStandardMaterial({ color: 0x1f2125, roughness: 0.32, metalness: 0.1 }),
   graphite2: new THREE.MeshStandardMaterial({ color: 0x33363b, roughness: 0.38, metalness: 0.1 }),
   clear: new THREE.MeshPhysicalMaterial({ color: 0xf2f6ff, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.22, depthWrite: false, clearcoat: 1 }),
+  // ×100: the clear windows fill with light
+  core: new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(2.2), toneMapped: false, transparent: true, opacity: 0.55, depthWrite: false }),
 };
+// Overclock looks by stack count: ×1 graphite skin and two bands, ×5 paired bands, ×10 light seams
+// along the module, ×25 a floating halo, ×100 a glowing core and crossed halos with motes.
+export const OC_TIERS = [1, 5, 10, 25, 100];
+const ocTier = (n) => OC_TIERS.filter((x) => (n || 0) >= x).length;
 
 // ---------- the real models (phase 4) ----------
 // models/modules.glb holds every module at every Mark ("<id>_<mk>"), each with named socket
@@ -78,23 +84,41 @@ const skin = (o, light, oc) => o.traverse((m) => {
   if (!m.isMesh) return;
   const n = (m.material?.name || "").split(".")[0];
   let mat = n === "light" ? light : n === "clayd" ? MAT.dark : MAT[n] || MAT.panel;
-  if (oc) mat = n === "panel" ? MAT.graphite : n === "panel2" ? MAT.graphite2 : n === "frost" ? MAT.clear : mat;
+  if (oc) mat = n === "panel" ? MAT.graphite : n === "panel2" ? MAT.graphite2 : n === "frost" ? (oc >= 5 ? MAT.core : MAT.clear) : mat;
   m.material = mat; m.castShadow = mat !== MAT.frost && mat !== MAT.clear && mat !== light; m.receiveShadow = true;
 });
 // The overclock bands, where the Blender skin puts them on each core (radius, x from the centre); others get two at 20/80%.
 const BANDS = { flywheel: [1.0, [-0.36, 0.36]], coil: [0.7, [-0.62, 0.62]], ratchet: [0.62, [-0.5, 0.5]], ballast: [0.68, [-0.55, 0.55]],
   capacitor: [0.4, [-0.5, 0.5]], lens: [0.4, [-0.3, 0.1]], prism: [0.5, [-0.45, 0.45]], magnet: [0.42, [-0.3, 0.3]] };
-function realPart(id, mk, ext, light, oc) {
+function realPart(id, mk, ext, light, ocN) {
   const src = MODELS.get(`${id}_${mk}`);
   if (!src || !ext.model) return null;
-  const g = new THREE.Group(), m = src.clone(true);
-  skin(m, light, oc);
+  const tier = ocTier(ocN), g = new THREE.Group(), m = src.clone(true);
+  skin(m, light, tier);
   m.scale.setScalar(K); m.position.x = ext.x0;
   g.add(m);
-  if (oc) {
-    const B = BANDS[id];
-    if (B) for (const x of B[1]) g.add(ring(B[0] * K, 0.034, light, ext.x0 + x * K, 0, 0, "x"));
-    else { const r = Math.min(ext.b.max.y, -ext.b.min.y, ext.b.max.z, -ext.b.min.z) * 0.9 + 0.02; for (const f of [0.2, 0.8]) g.add(ring(r, 0.03, light, ext.len * f, 0, 0, "x")); }
+  if (!tier) return g;
+  const B = BANDS[id], rOut = Math.min(ext.b.max.y, -ext.b.min.y, ext.b.max.z, -ext.b.min.z) * 0.9 + 0.02;
+  const r = B ? B[0] * K : rOut, xs = B ? B[1].map((x) => ext.x0 + x * K) : [0.2, 0.8].map((f) => ext.len * f);
+  for (const x of xs) {
+    g.add(ring(r, 0.034, light, x, 0, 0, "x"));
+    if (tier >= 2) for (const d of [-0.11, 0.11]) g.add(ring(r * 0.98, 0.016, light, x + d, 0, 0, "x")); // ×5: each band gets a pair of thin ones
+  }
+  const cx = ext.b.getCenter(new THREE.Vector3()).x, sx = ext.b.max.x - ext.b.min.x, R = Math.max(r, rOut);
+  if (tier >= 3) for (let k = 0; k < 4; k++) { // ×10: light seams running the length of the module
+    const a = Math.PI / 4 + k * Math.PI / 2, seam = box(sx * 0.62, 0.028, 0.028, light, cx, Math.cos(a) * R * 1.01, Math.sin(a) * R * 1.01, 0.01);
+    seam.castShadow = false; g.add(seam);
+  }
+  if (tier >= 4) { // ×25: a halo floating round it, turning
+    const h = new THREE.Group(); h.position.x = cx; h.userData.halo = 0.9;
+    const hr = ring(R * 1.5, 0.022, light, 0, 0, 0, "x"); hr.castShadow = false; h.add(hr); h.rotation.z = 0.35; g.add(h);
+  }
+  if (tier >= 5) { // ×100: a second, crossed halo and motes of light circling
+    const h = new THREE.Group(); h.position.x = cx; h.userData.halo = -1.3;
+    const hr = ring(R * 1.7, 0.018, light, 0, 0, 0, "y"); hr.castShadow = false; h.add(hr); g.add(h);
+    const motes = new THREE.Group(); motes.position.x = cx; motes.userData.halo = 2.2;
+    for (let k = 0; k < 5; k++) { const a = k * Math.PI * 2 / 5, d = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), light); d.position.set(0, Math.cos(a) * R * 1.85, Math.sin(a) * R * 1.85); motes.add(d); }
+    g.add(motes);
   }
   return g;
 }
@@ -638,7 +662,7 @@ export function createArena(canvas) {
       let mount = holder;
       if (m.k === "field") { mount = new THREE.Group(); holder.add(mount); floats.push(mount); }
       par.holder.add(holder);
-      const p = makePart(m.id), real = realPart(vid, markOf(m.lvl || 0), ext, glow, oc[m.id] > 0);
+      const p = makePart(m.id), real = realPart(vid, markOf(m.lvl || 0), ext, glow, oc[m.id] || 0);
       if (real) {
         mount.add(real); disposeTree(p.g);
         real.traverse((c) => {
@@ -693,7 +717,8 @@ export function createArena(canvas) {
         all.union(wb);
       }
     }
-    parts = { spins, rotors, floats, tip, tip2, size: all.getSize(new THREE.Vector3()), center: all.getCenter(new THREE.Vector3()) };
+    const halos = []; body.traverse((c) => { if (c.userData.halo) halos.push(c); });
+    parts = { spins, rotors, floats, halos, tip, tip2, size: all.getSize(new THREE.Vector3()), center: all.getCenter(new THREE.Vector3()) };
   }
 
   // turning the weapon at the bench, and picking sockets
@@ -786,7 +811,7 @@ export function createArena(canvas) {
   // One frame. o: { phase, L, peak, ghost, view, dt, t, swing, swingDur, tracer, glow, grade, melee }
   function frame(o) {
     const held = o.phase === "build" ? o.held : null;
-    const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k, markOf(m.lvl || 0), (o.oc || {})[m.id] > 0, m.r || 0]), Math.min(15, Math.floor(o.peak / 2)), held, o.hl ?? null, MODELS.size]);
+    const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k, markOf(m.lvl || 0), ocTier((o.oc || {})[m.id]), m.r || 0]), Math.min(15, Math.floor(o.peak / 2)), held, o.hl ?? null, MODELS.size]);
     if (key !== wkey) { wkey = key; if (echo) { root.remove(echo); echo = null; } buildWeapon(o.build, o.peak, held, o.hl ?? null, o.oc); probeDirty = true; }
     const wantEcho = o.phase === "fight" && !!o.echo;
     if (wantEcho && !echo) {
@@ -796,6 +821,7 @@ export function createArena(canvas) {
     } else if (!wantEcho && echo) { root.remove(echo); echo = null; }
     const t = o.t;
     for (const sp of parts.spins) sp.rotation.z -= o.dt * (o.phase === "fight" ? 6 : 1.5);
+    for (const h of parts.halos || []) h.rotation.x += o.dt * h.userData.halo; // overclock halos and motes
     // the moving parts: the flywheel runs with the weapon's rate, the ratchet clicks round a tooth a
     // strike, the barrels spool up while firing and run down after
     const fight = o.phase === "fight", rate = Math.max(0.2, o.rate || 1);

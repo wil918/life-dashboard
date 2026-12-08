@@ -693,7 +693,7 @@ function modMenu(i) {
     <div class="menu-row">${msRow}<span class="hint">${k ? `Milestones so far ×${+C.milestoneMult(k).toFixed(2)}` : "No milestones yet"}</span></div>
     <div class="menu-oc">${oc
       ? `<b>Overclocked ×${oc}</b><span>+${Math.round(C.OC_STEP * oc * 100)}% to every ${esc(label(m.id).toLowerCase())}</span>`
-      : `<span>Not overclocked. Wardens drop overclocks the first time they fall in a run; every ${C.OC_EVERY}th always does.</span>`}
+      : `<span>Not overclocked. Every ${C.OC_EVERY}th wave's warden drops one the first time it falls in a run.</span>`}
       <span class="fam">${seen ? `${esc(fam)} · <b>${esc(F.label)}</b>: ${esc(F.note)}` : `${esc(fam)} · its extra shows with its first overclock`}</span></div>
     ${evoMenu(i)}
   </div>`;

@@ -44,7 +44,9 @@ const fight = (n, st) => {
 // and how the run's best wave climbs (to see where it levels off).
 let run = null; const runs = [];
 const startRun = () => { run = { t0: t, start: s.wave, mk5: null, oc80: null, oc100: null, marks: [] }; };
-const watchRun = () => {
+const ocAt = new Map(); // overclock stacks held when the all-time best first reaches each wave
+const watchOc = () => { for (const w of [250, 500, 1000, 2000]) if (!ocAt.has(w) && s.best >= w) { const v = Object.values(s.oc || {}), types = [...new Set(s.build.map((m) => m.id))]; ocAt.set(w, `${v.reduce((a, b) => a + b, 0)} stacks, ${types.filter((id) => C.ocOf(s, id) > 0).length}/${types.length} fitted types, most on one type ${Math.max(0, ...v)} (${H()} h, ${s.closes} closes)`); } };
+const watchRun = () => { watchOc();
   if (!run) return; const el = t - run.t0;
   if (run.mk5 == null && s.build.every((m) => m.lvl >= 100)) run.mk5 = el;
   const types = [...new Set(s.build.map((m) => m.id))], share = types.filter((id) => C.ocOf(s, id) > 0).length / types.length;
@@ -100,4 +102,5 @@ if (broke) console.log("stopped: " + broke);
 const hm = (x) => (x == null ? "never" : x < 3600 ? `${Math.round(x / 60)} min` : `${(x / 3600).toFixed(1)} h`);
 console.log("\nruns (time is time since the run started, active and away):");
 for (const r of runs) console.log(`  day ${r.day}, ${r.closes} closes: wave ${r.start} → ${r.best} over ${hm(r.len)} | 90% of its climb by ${hm(r.at90)} | all Mk V ${hm(r.mk5)} | 80% of types overclocked ${hm(r.oc80)}, all ${hm(r.oc100)} | ended by ${r.how}`);
+console.log("\noverclocks when first reaching:"); for (const [w, v] of ocAt) console.log(`  wave ${w}: ${v}`);
 console.log("\nfirst maxed:"); for (const [k, v] of maxed) console.log(`  ${k}: ${v}`);
