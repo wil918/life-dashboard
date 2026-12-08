@@ -41,6 +41,16 @@ const MAT = {
 // Overclock looks by stack count: ×1 graphite skin and two bands, ×5 paired bands, ×10 light seams
 // along the module, ×25 a floating halo, ×100 a glowing core and crossed halos with motes.
 export const OC_TIERS = [1, 5, 10, 25, 100];
+// Overclock skin styles, to compare: graphite (default), white, frost (?ocstyle= or localStorage dash.forge.ocstyle)
+const OC_STYLE = new URLSearchParams(location.search).get("ocstyle") || localStorage.getItem("dash.forge.ocstyle") || "graphite";
+const OC_SKINS = {
+  graphite: { panel: MAT.graphite, panel2: MAT.graphite2, frost: MAT.clear },
+  white: { panel: new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.18, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08 }),
+    panel2: new THREE.MeshPhysicalMaterial({ color: 0xeef1f6, roughness: 0.22, metalness: 0, clearcoat: 0.8 }), frost: MAT.clear },
+  frost: { panel: new THREE.MeshPhysicalMaterial({ color: 0xf4f7fb, roughness: 0.42, metalness: 0, transmission: 0.85, thickness: 0.35, ior: 1.4, transparent: true }),
+    panel2: new THREE.MeshPhysicalMaterial({ color: 0xe6ecf5, roughness: 0.5, metalness: 0, transmission: 0.7, thickness: 0.3, ior: 1.4, transparent: true }), frost: MAT.clear },
+};
+const OC_SKIN = OC_SKINS[OC_STYLE] || OC_SKINS.graphite;
 const ocTier = (n) => OC_TIERS.filter((x) => (n || 0) >= x).length;
 
 // ---------- the real models (phase 4) ----------
@@ -84,7 +94,7 @@ const skin = (o, light, oc) => o.traverse((m) => {
   if (!m.isMesh) return;
   const n = (m.material?.name || "").split(".")[0];
   let mat = n === "light" ? light : n === "clayd" ? MAT.dark : MAT[n] || MAT.panel;
-  if (oc) mat = n === "panel" ? MAT.graphite : n === "panel2" ? MAT.graphite2 : n === "frost" ? (oc >= 5 ? MAT.core : MAT.clear) : mat;
+  if (oc) mat = n === "panel" ? OC_SKIN.panel : n === "panel2" ? OC_SKIN.panel2 : n === "frost" ? (oc >= 5 ? MAT.core : OC_SKIN.frost) : mat;
   m.material = mat; m.castShadow = mat !== MAT.frost && mat !== MAT.clear && mat !== light; m.receiveShadow = true;
 });
 // The overclock bands, where the Blender skin puts them on each core (radius, x from the centre); others get two at 20/80%.
@@ -535,6 +545,10 @@ export function createArena(canvas) {
   // weapon
   const light = new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(2.6), toneMapped: false });
   const glow = new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(8), toneMapped: false }); // the models' lights: bright enough to bloom, pulsing with each hit
+  // One light per overclock tier: ×100 burns as bright as the lights always have; each tier below
+  // it is dimmer (less bloom), so the glow builds up stack by stack. Index 0: not overclocked.
+  const GLOW_T = [0.32, 0.42, 0.55, 0.7, 0.85, 1];
+  const glows = GLOW_T.map((k, i) => (i === GLOW_T.length - 1 ? glow : new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(8 * k), toneMapped: false })));
   const markMat = new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(1.4), toneMapped: false, transparent: true, opacity: 0.55, depthWrite: false });
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body); scene.add(root);
@@ -647,7 +661,7 @@ export function createArena(canvas) {
       const vid = hyb && i === hi ? hyb : m.id, ext = extOf(vid, markOf(m.lvl || 0)); // two fused heads draw as one hybrid head
       let jl = 0.46;
       if (m.k === "end" && m.p >= 0) {
-        const rj = ext.model && par.model ? realJoint(pickJoint(build[m.p].id, m.id, i), Math.min(radiusOf(par.b), radiusOf(ext.b)) * 0.8, glow) : null;
+        const rj = ext.model && par.model ? realJoint(pickJoint(build[m.p].id, m.id, i), Math.min(radiusOf(par.b), radiusOf(ext.b)) * 0.8, glows[0]) : null;
         if (rj) { rj.g.position.x = par.len; par.holder.add(rj.g); jl = rj.len; }
         else { const b = bellows(); b.g.position.x = par.len; b.g.scale.set(1, THICK, THICK); par.holder.add(b.g); }
         if (lit.has(i)) par.holder.add(ring(Math.max(0.3, Math.min(radiusOf(par.b), radiusOf(ext.b))), 0.03, light, par.len + jl / 2)); // a lit band: a link runs through this joint
@@ -662,7 +676,7 @@ export function createArena(canvas) {
       let mount = holder;
       if (m.k === "field") { mount = new THREE.Group(); holder.add(mount); floats.push(mount); }
       par.holder.add(holder);
-      const p = makePart(m.id), real = realPart(vid, markOf(m.lvl || 0), ext, glow, oc[m.id] || 0);
+      const p = makePart(m.id), real = realPart(vid, markOf(m.lvl || 0), ext, glows[ocTier(oc[m.id])], oc[m.id] || 0);
       if (real) {
         mount.add(real); disposeTree(p.g);
         real.traverse((c) => {
@@ -845,6 +859,7 @@ export function createArena(canvas) {
     if (!fight) ratchetGo = 0;
     const abOn = o.phase === "fight" && o.ab?.on > 0;
     glow.color.copy(BLUE).multiplyScalar(6.5 + o.glow * 4 + Math.min(2, o.grade * 0.07) + (abOn ? 5 + 2 * Math.sin(t * 20) : 0)); // an ability running: the weapon's lights burn hotter
+    glows.forEach((g, i) => { if (g !== glow) g.color.copy(glow.color).multiplyScalar(GLOW_T[i]); });
     if (rails) { // the railspear: rails slide out and forward, the tip moves up between them, the field lights
       const want = o.ab?.form === "rail" ? 1 : 0; rails.k += (want - rails.k) * Math.min(1, o.dt * 6);
       const k = rails.k;

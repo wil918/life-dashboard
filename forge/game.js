@@ -64,7 +64,7 @@ function wonExtras() {
 function onWon() {
   const extra = wonExtras();
   const d = fight ? C.ocDrop(s, fight.n) : null;
-  if (d) { const F = C.OC_FAMILY[d.fam]; extra.unshift(`Overclock: ${label(d.id)} ×${C.ocOf(s, d.id)}${d.fresh ? ` · ${F.label} found: ${F.note}` : ""}`); }
+  if (d) { const F = C.OC_FAMILY[d.fam]; extra.unshift(`Overclock${d.k > 1 ? ` +${d.k}` : ""}: ${label(d.id)} ×${C.ocOf(s, d.id)}${d.fresh ? ` · ${F.label} found: ${F.note}` : ""}`); }
   if (extra.length) {
     if (s.push) { s.wave++; C.noteWave(s); }
     banner(extra.join(" · "));
@@ -693,7 +693,7 @@ function modMenu(i) {
     <div class="menu-row">${msRow}<span class="hint">${k ? `Milestones so far ×${+C.milestoneMult(k).toFixed(2)}` : "No milestones yet"}</span></div>
     <div class="menu-oc">${oc
       ? `<b>Overclocked ×${oc}</b><span>+${Math.round(C.OC_STEP * oc * 100)}% to every ${esc(label(m.id).toLowerCase())}</span>`
-      : `<span>Not overclocked. Every ${C.OC_EVERY}th wave's warden drops one the first time it falls in a run.</span>`}
+      : `<span>Not overclocked. Every ${C.OC_EVERY}th wave's warden drops one the first time it falls in a run, and one more for every 250 waves.</span>`}
       <span class="fam">${seen ? `${esc(fam)} · <b>${esc(F.label)}</b>: ${esc(F.note)}` : `${esc(fam)} · its extra shows with its first overclock`}</span></div>
     ${evoMenu(i)}
   </div>`;

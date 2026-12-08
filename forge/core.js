@@ -121,10 +121,12 @@ export function ocDrop(s, n, rand = Math.random) {
   const types = [...new Set(s.build.map((m) => m.id))];
   if (!types.length) return null;
   const id = types[Math.floor(rand() * types.length)];
-  s.oc ||= {}; s.oc[id] = (s.oc[id] || 0) + 1;
+  const k = ocStacksAt(n); // deeper milestone wardens drop more
+  s.oc ||= {}; s.oc[id] = (s.oc[id] || 0) + k;
   s.ocSeen ||= {}; const fam = ocFamily(id), fresh = !s.ocSeen[fam]; s.ocSeen[fam] = true;
-  return { id, fam, fresh };
+  return { id, fam, fresh, k };
 }
+export const ocStacksAt = (n) => 1 + Math.floor(n / 250);
 // Move stacks from one module type to another at the workbench, for marks.
 export const OC_MOVE = 2;
 export function moveOc(s, from, to, n = 1) {
