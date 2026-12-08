@@ -40,11 +40,28 @@ const fight = (n, st) => {
   do { r = C.step(f, st, 0.1); el += 0.1; f.events.length = 0; } while (!r);
   return [r, el + 1.5, f.gained.add(C.rushBonus(s, f)), f];
 };
-const retire = () => { runBests.push(s.best); C.retire(s); retires++; perks(); build(); };
+// Per run: when every module reaches Mk V, when most / all fitted types carry an overclock,
+// and how the run's best wave climbs (to see where it levels off).
+let run = null; const runs = [];
+const startRun = () => { run = { t0: t, start: s.wave, mk5: null, oc80: null, oc100: null, marks: [] }; };
+const watchRun = () => {
+  if (!run) return; const el = t - run.t0;
+  if (run.mk5 == null && s.build.every((m) => m.lvl >= 100)) run.mk5 = el;
+  const types = [...new Set(s.build.map((m) => m.id))], share = types.filter((id) => C.ocOf(s, id) > 0).length / types.length;
+  if (run.oc80 == null && share >= 0.8) run.oc80 = el;
+  if (run.oc100 == null && share >= 1) run.oc100 = el;
+  if (!run.marks.length || s.best > run.marks[run.marks.length - 1][1]) run.marks.push([el, s.best]);
+};
+const endRun = (how) => {
+  if (!run) return; const el = t - run.t0, best = s.best, at90 = run.marks.find(([, b]) => b - run.start >= 0.9 * (best - run.start));
+  runs.push({ how, day: Math.floor(run.t0 / 86400) + 1, closes: s.closes, start: run.start, best, len: el, mk5: run.mk5, oc80: run.oc80, oc100: run.oc100, at90: at90 ? at90[0] : el });
+};
+const retire = () => { endRun("retire"); runBests.push(s.best); C.retire(s); retires++; perks(); build(); startRun(); };
 const close = () => {
+  endRun("close");
   const g = C.closeWorkshop(s);
   closeLog.push(`  close #${s.closes} at ${H()} h (day ${Math.floor(t / 86400) + 1}): workshop best ${Math.max(...runBests, 0)}, +${g} Patents (ever ${s.patentsEver}), ${retires} runs`);
-  runBests = []; patents(); perks(); build();
+  runBests = []; patents(); perks(); build(); startRun();
 };
 // When each capped upgrade first reaches its top (the tree, the Patent upgrades, the grade).
 const maxed = new Map(), when = () => `${H()} h, day ${Math.floor(t / 86400) + 1}`;
@@ -54,7 +71,7 @@ const capped = () => {
   if (s.peak >= C.GRADE_MAX && !maxed.has("grade +30")) maxed.set("grade +30", when());
   if (!maxed.has("whole tree") && Object.entries(C.TREE).every(([id, N]) => N.max >= 99 || (s.perks[id] || 0) >= N.max)) maxed.set("whole tree", when());
 };
-build();
+build(); startRun();
 for (let day = 0; day < DAYS && !broke; day++) {
   for (const away of AWAY) {
     const end = t + SESSION;
@@ -65,7 +82,7 @@ for (let day = 0; day < DAYS && !broke; day++) {
       if (r === "won") { C.clearedWaves(s, 1, f.n >= s.best ? 1 : 0); C.ocDrop(s, f.n); s.wave++; C.noteWave(s); }
       else { s.wave = Math.max(1, s.wave - 1); const [, e2, g2] = fight(s.wave, st); t += e2 * 5; s.scrap = C.scrapOf(s).add(C.Big.of(g2).mul(5)); C.clearedWaves(s, 5); sinceBest += e2 * 5; }
       sinceBest += el; if (s.best > lastBest) { lastBest = s.best; sinceBest = 0; }
-      spend(); capped();
+      spend(); capped(); watchRun();
       if (end - t > 1200 && sinceBest > 15 * 60 && s.best >= C.RETIRE_WAVE) {
         // close when this run did not beat the workshop's earlier runs by 5%, else retire
         const prev = Math.max(0, ...runBests);
@@ -80,4 +97,7 @@ for (let day = 0; day < DAYS && !broke; day++) {
 }
 console.log(closeLog.join("\n")); console.log(log.join("\n"));
 if (broke) console.log("stopped: " + broke);
+const hm = (x) => (x == null ? "never" : x < 3600 ? `${Math.round(x / 60)} min` : `${(x / 3600).toFixed(1)} h`);
+console.log("\nruns (time is time since the run started, active and away):");
+for (const r of runs) console.log(`  day ${r.day}, ${r.closes} closes: wave ${r.start} → ${r.best} over ${hm(r.len)} | 90% of its climb by ${hm(r.at90)} | all Mk V ${hm(r.mk5)} | 80% of types overclocked ${hm(r.oc80)}, all ${hm(r.oc100)} | ended by ${r.how}`);
 console.log("\nfirst maxed:"); for (const [k, v] of maxed) console.log(`  ${k}: ${v}`);
