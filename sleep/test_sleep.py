@@ -132,6 +132,34 @@ class SleepTest(unittest.TestCase):
         self.post("alarm/stop", {"id": body["alarms"][0]["id"]})
         self.assertEqual(self.cancelled, [body["alarms"][0]["at"] - 60])
 
+    def test_ringing_alarm_needs_the_sum(self):
+        st, body = self.post("alarm", {"alarms": [{"time": "07:30"}, {"time": "07:40"}]})
+        ring_id, later_id = body["alarms"][0]["id"], body["alarms"][1]["id"]
+        state = sleepsvc.load_state()
+        state["alarms"][0]["at"] = time.time() - 5     # the first one is ringing now
+        sleepsvc._write(sleepsvc.STATE, state)
+        # neither Stop by id, nor re-setting alarms, silences it
+        self.post("alarm/stop", {"id": ring_id})
+        self.post("alarm/stop", {})
+        self.assertEqual([a["id"] for a in sleepsvc.load_state()["alarms"]], [ring_id])
+        later = self.post("alarm", {"alarms": [{"time": "08:00"}]})[1]
+        self.assertTrue(any(a["id"] == ring_id and a["ringing"] for a in later["alarms"]))
+        # a wrong answer gets a new sum
+        st, c = self.post("alarm/challenge", {})
+        a, rest = c["question"].split(" × ")
+        b, c2 = rest.split(" + ")
+        right = int(a) * int(b) + int(c2)
+        st, body = self.post("alarm/silence", {"challenge": c["id"], "answer": right + 1})
+        self.assertEqual(st, 403)
+        self.assertIn("question", body["challenge"])
+        # the old sum can't be retried
+        self.assertEqual(self.post("alarm/silence", {"challenge": c["id"], "answer": right})[0], 403)
+        nc = body["challenge"]
+        a, rest = nc["question"].split(" × "); b, c2 = rest.split(" + ")
+        st, body = self.post("alarm/silence", {"challenge": nc["id"], "answer": f" {int(a) * int(b) + int(c2)} "})
+        self.assertEqual(st, 200)
+        self.assertEqual([x["time"] for x in body["alarms"]], ["08:00"])   # later alarms stay
+
     def test_test_alarm_rings_once_shortly(self):
         st, body = self.post("alarm/test", {})
         self.assertEqual(st, 200)
@@ -275,7 +303,8 @@ class RunnerTest(unittest.TestCase):
     def test_spotify_alarm_goes_straight_to_full_volume(self):
         import runner
         scripts = []
-        with mock.patch.object(runner, "osa", lambda sc, *a: scripts.append((sc, a)) or "playing | Greed | vol 100"), \
+        with mock.patch.object(runner, "osa", lambda sc, *a: scripts.append((sc, a)) or ("playing" if "&" not in sc else "playing | Greed | vol 100")), \
+             mock.patch.object(runner, "RING_SECS", 0), \
              mock.patch.object(runner, "wait_until", lambda t: None), mock.patch.object(runner.time, "sleep", lambda s: None), \
              mock.patch.object(runner, "log", lambda m: None):
             runner.ring_spotify("spotify:playlist:x")
@@ -284,6 +313,24 @@ class RunnerTest(unittest.TestCase):
         self.assertNotIn("to 25", first)
         vols = [a[0] for sc, a in scripts if a and sc.startswith("on run argv") and "sound volume" in sc and a != ("spotify:playlist:x",)]
         self.assertTrue(vols and all(v == 100 for v in vols))
+
+    def test_pausing_spotify_plays_the_alarm_sound(self):
+        import runner
+        clock = [0.0]
+        states = iter(["playing", "paused", "paused", "", "playing"] + ["playing"] * 1000)
+        sounds = []
+        def osa(sc, *a):
+            if "return player state as string" in sc and "&" not in sc:
+                return next(states)
+            return "playing | Greed | vol 100"
+        with mock.patch.object(runner, "osa", osa), mock.patch.object(runner, "log", lambda m: None), \
+             mock.patch.object(runner.time, "time", lambda: clock[0]), \
+             mock.patch.object(runner.time, "sleep", lambda x: clock.__setitem__(0, clock[0] + x)), \
+             mock.patch.object(runner, "wait_until", lambda t: None), \
+             mock.patch.object(runner, "play_alarm_sound_once", lambda: (sounds.append(clock[0]), clock.__setitem__(0, clock[0] + 3))), \
+             mock.patch.object(runner, "RING_SECS", 60):
+            runner.ring_spotify("spotify:playlist:x")
+        self.assertEqual(len(sounds), 3)   # paused, paused, closed; then back to playing
 
 
 if __name__ == "__main__":

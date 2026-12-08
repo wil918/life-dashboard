@@ -342,18 +342,43 @@
     return parts.length ? h("p", { className: "sl-status" }, ...parts) : null;
   }
 
+  // ---------- a ringing alarm: solve the sum to stop it ----------
+  let ringEl = null, ringInput = null, challenge = null;
+  function ringView() {
+    if (ringEl) return ringEl;
+    const q = h("p", { className: "sl-sum", textContent: "…" });
+    const msg = h("p", { className: "sl-note" });
+    const input = h("input", { type: "text", inputMode: "numeric", autocomplete: "off", className: "sl-time sl-answer", placeholder: "?" });
+    input.setAttribute("aria-label", "Answer");
+    const form = h("form", { className: "sl-field sl-sum-form" }, input, button("Stop alarm", () => form.requestSubmit(), true));
+    const ask = (c) => { challenge = c; q.textContent = c.question + " ="; input.value = ""; input.focus({ preventScroll: true }); };
+    api("alarm/challenge", {}).then(ask).catch((e) => { msg.textContent = e.message; });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!challenge || !input.value.trim()) return;
+      try {
+        const res = await fetch(API + "alarm/silence", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ challenge: challenge.id, answer: input.value }) });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) { ringEl = null; await refresh(); return; }
+        msg.textContent = data.error || "Try again";
+        if (data.challenge) ask(data.challenge); else api("alarm/challenge", {}).then(ask);
+      } catch { msg.textContent = "Can't reach the dashboard server"; }
+    });
+    ringEl = h("div", { className: "sl-step" }, h("p", { className: "sl-q", textContent: "Good morning. Solve this to stop the alarm" }), q, form, msg);
+    ringInput = input;
+    return ringEl;
+  }
+
   function render() {
     if (!box) return;
-    box.replaceChildren();
+    if (!status.ringing) box.replaceChildren();
     if (status.ringing) {
       box.hidden = false;
-      const ringing = status.alarms.filter((a) => a.ringing);
-      box.append(h("p", { className: "sl-q", textContent: "Good morning" }),
-        choiceButtons(button("Stop alarm", () => act(async () => { for (const a of ringing) await api("alarm/stop", { id: a.id }); }), true)));
-      const rest = statusLine();
-      if (rest) box.append(rest);
+      box.replaceChildren(ringView());   // kept between polls, so a half-typed answer stays
+      ringInput?.focus({ preventScroll: true });
       return;
     }
+    ringEl = null;
     box.hidden = !isOn() && !status.timer && !status.alarms?.length;
     if (box.hidden) return;
     if (isOn()) {

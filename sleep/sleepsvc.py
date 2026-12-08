@@ -11,7 +11,9 @@ Routes (hooked into server.py, prefix /api/sleep/):
   POST alarm/test     a test alarm in one minute, 45 seconds long, no repeats
   GET  wake           whether alarms can wake the Mac from sleep (wake.py) and the one-time setup
   GET  log            the last lines of alarm.log (what each alarm did)
-  POST alarm/stop     {id?}  cancel one alarm, or with no id every alarm (silences a ringing one)
+  POST alarm/challenge  a sum to solve: {id, question}
+  POST alarm/silence  {challenge, answer}  stops the ringing alarm(s) if the answer is right
+  POST alarm/stop     {id?}  (alarms that haven't rung yet only)  cancel one alarm, or with no id every alarm (silences a ringing one)
   POST presets        {preset: {id?, name, playlist, wake_playlist, minutes, alarm_volume, alarms}}
   POST presets/delete {id}
   POST presets/apply  {id}  copy a preset into the current settings
@@ -214,11 +216,15 @@ def _stop_job(st, key):
     return job
 
 
-def _stop_alarms(st, ident=None):
-    """Stop one alarm (by id) or all of them; returns the stopped ones."""
+def _stop_alarms(st, ident=None, ringing=False):
+    """Stop one alarm (by id) or all of them; returns the stopped ones.
+    By default only alarms that haven't rung yet; ringing=True stops only ringing ones,
+    which the page does after a solved sum (alarm/silence)."""
     keep, gone = [], []
+    now = time.time()
     for a in st.get("alarms", []):
-        (gone if ident in (None, a.get("id")) else keep).append(a)
+        hit = ident in (None, a.get("id")) and ((now >= a["at"]) == ringing)
+        (gone if hit else keep).append(a)
     for a in gone:
         _kill(a.get("pid"))
         _kill(a.get("caff"))
@@ -237,6 +243,32 @@ def next_alarm(hhmm, now=None):
     if at <= now:
         at += timedelta(days=1)
     return at
+
+
+# ---------- the sum that stops a ringing alarm ----------
+CHALLENGES = {}   # id -> (answer, expires)
+
+
+def new_challenge():
+    """Something like 23 × 7 + 48: easy awake, annoying half asleep."""
+    rnd = secrets.SystemRandom()
+    a, b, c = rnd.randint(12, 29), rnd.randint(3, 9), rnd.randint(11, 89)
+    now = time.time()
+    for k in [k for k, (_, exp) in CHALLENGES.items() if exp < now]:
+        CHALLENGES.pop(k)
+    cid = secrets.token_hex(6)
+    CHALLENGES[cid] = (a * b + c, now + 15 * 60)
+    return {"id": cid, "question": f"{a} × {b} + {c}"}
+
+
+def check_challenge(cid, answer):
+    entry = CHALLENGES.pop(str(cid or ""), None)   # one try per sum
+    if not entry or entry[1] < time.time():
+        return False
+    try:
+        return int(str(answer).strip()) == entry[0]
+    except ValueError:
+        return False
 
 
 def clean_alarm(a):
@@ -406,6 +438,9 @@ def handle_api(method, path, body=b""):
         _write(CONFIG, s)
         return 200, {"settings": s}
 
+    if route == "alarm/challenge":
+        return 200, new_challenge()
+
     if not IS_MAC:
         return 501, {"error": "This part of sleep mode only works on the Mac."}
 
@@ -477,9 +512,18 @@ def handle_api(method, path, body=b""):
         return 200, _public_state(st)
 
     if route == "alarm/stop":
+        # cancels alarms that haven't rung yet; a ringing one needs alarm/silence
         st = load_state()
-        gone = _stop_alarms(st, data.get("id"))
-        if any(time.time() >= a["at"] for a in gone) and load_settings()["wake_playlist"]:
+        _stop_alarms(st, data.get("id"))
+        _write(STATE, st)
+        return 200, _public_state(st)
+
+    if route == "alarm/silence":
+        if not check_challenge(data.get("challenge"), data.get("answer")):
+            return 403, {"error": "Not quite. Here's another one.", "challenge": new_challenge()}
+        st = load_state()
+        gone = _stop_alarms(st, ringing=True)
+        if gone and load_settings()["wake_playlist"]:
             osascript('if application "Spotify" is running then tell application "Spotify" to pause')
         _write(STATE, st)
         return 200, _public_state(st)

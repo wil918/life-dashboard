@@ -65,7 +65,8 @@ def _pid_alive(pid):
 def take_ring_lock():
     """True if this alarm may ring; False if another alarm is already ringing."""
     try:
-        other = int(open(RING_LOCK).read().strip() or 0)
+        with open(RING_LOCK) as f:
+            other = int(f.read().strip() or 0)
     except (OSError, ValueError):
         other = 0
     if other and other != os.getpid() and _pid_alive(other):
@@ -149,18 +150,39 @@ end run""", uri)
         osa('tell application "Spotify" to play')
         set_spotify_volume(100)
         log("spotify was not playing, pressed play again")
-    wait_until(end)
+    # Pausing or quitting Spotify doesn't silence the alarm: the alarm sound plays instead
+    # until Spotify is playing again (or the sum is solved, which ends this process).
+    warned = False
+    while time.time() < end:
+        if spotify_state() == "playing":
+            warned = False
+            time.sleep(3)
+            continue
+        if not warned:
+            log("spotify paused or closed while ringing: playing the alarm sound")
+            warned = True
+        play_alarm_sound_once()
     osa('if application "Spotify" is running then tell application "Spotify" to pause')
+
+
+def spotify_state():
+    return osa('if application "Spotify" is running then tell application "Spotify" to return player state as string')
+
+
+def play_alarm_sound_once():
+    try:
+        if subprocess.run(["afplay", ALARM_SOUND]).returncode != 0:
+            subprocess.run(["afplay", ALARM_SOUND_FALLBACK])
+    except OSError:
+        time.sleep(2)
+    time.sleep(0.3)
 
 
 def ring_sound():
     log("ringing with " + ALARM_SOUND)
     end = time.time() + RING_SECS
     while time.time() < end:
-        r = subprocess.run(["afplay", ALARM_SOUND]).returncode
-        if r != 0:
-            subprocess.run(["afplay", ALARM_SOUND_FALLBACK])
-        time.sleep(0.6)
+        play_alarm_sound_once()
 
 
 def loud(volume):
@@ -192,7 +214,9 @@ def alarm(at, uri, volume, ring=None, repeat=True):
         log("done ringing")
     finally:
         try:
-            if open(RING_LOCK).read().strip() == str(os.getpid()):
+            with open(RING_LOCK) as f:
+                mine = f.read().strip() == str(os.getpid())
+            if mine:
                 os.remove(RING_LOCK)
         except OSError:
             pass
