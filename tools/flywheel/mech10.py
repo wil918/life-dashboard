@@ -146,7 +146,11 @@ def leg(s):
 
 def arm(s):
     sh, el, wr = SHOULDER(s), ELBOW(s), WRIST(s)
-    ball(sh, 0.32, J)
+    # shoulder: a frosted cap shaped like a deltoid, full at the top, tapering down the arm, with a chrome pivot inside
+    top = sh + V(s * -0.06, 0.02, 0.3); bot = sh + V(s * 0.1, 0.04, -0.5)
+    M.limb(top, bot, [(0, 0.12, 0.12, 0), (0.18, 0.3, 0.28, 0), (0.45, 0.34, 0.3, 0.02), (0.8, 0.24, 0.22, 0.02), (1.0, 0.1, 0.1, 0)], m="frostS", side=(1, 0, 0))
+    ball(sh, 0.17, "chrome"); rod(sh - V(s * 0.25, 0, 0), sh + V(s * 0.12, 0, 0), 0.07, "chrome")
+    ring(sh + V(s * 0.02, 0.02, -0.08), 0.33, 0.016, (s * 0.25, 0, 1), m="chrome")
     def vrows(a, b, radii):
         out = []
         for t, rx, ry in reversed(radii):
@@ -166,7 +170,8 @@ def arm(s):
     groove(FA, [], [(-s * 30, FA[0][0] + 0.15), (s * 60, FA[0][0] + 0.4), (s * 150, FA[0][0] + 0.2)])
     groove(FA, [], [(s * 60, FA[0][0] + 0.4), (s * 70, FA[-1][0] - 0.2)])
     # shoulder: an angled cap over the joint
-    plate(sh + V(s * 0.08, 0, 0.42), sh + V(s * 0.28, 0, -0.6), 0.66, 0.5, V(s, 0, 0.25), V(0, 1, 0), th=0.06, off=0.24, m=L, tip=0.3, cham=0.45)
+    # (shoulder plate removed so the frosted cap shows)
+    #    plate(sh + V(s * 0.08, 0, 0.42), sh + V(s * 0.28, 0, -0.6), 0.66, 0.5, V(s, 0, 0.25), V(0, 1, 0), th=0.06, off=0.24, m=L, tip=0.3, cham=0.45)
     ball(wr, 0.11, J)
     bpy.ops.mesh.primitive_cube_add(size=1, location=wr + V(0, 0, -0.32)); hd = bpy.context.object; hd.scale = (0.14, 0.24, 0.42); smooth(link(hd, D), 0.05)
 
@@ -300,7 +305,7 @@ def details(s):
     cuff(wr + V(0, 0, 0.12), (0, 0, 1), 0.15, points=0)
     cuff(k + V(0, 0, -0.36), (0, 0, 1), 0.3, points=4, rot=0.8)
     cuff(a + V(0, 0, 0.5), (0, 0, 1), 0.19, points=4, rot=0.3)
-    cuff(sh + V(s * 0.1, 0, -0.2), (s * 0.3, 0, 1), 0.3, flare=1.5, points=0)
+    cuff(sh + V(s * 0.12, 0.03, -0.42), (s * 0.15, 0, 1), 0.24, flare=1.3, h=0.1, points=0)
 
 def band(rows, bumps, lo, hi, z0, z1, m, off=0.045, th=0.05):
     """A plate between two edges that vary with height: lo(z), hi(z) in degrees."""
@@ -363,11 +368,80 @@ def finish():
 def build(back=True):
     mats()
     M.CHEST_BUMPS[0] = (32, 1, 11.2, 0.32, 22, 0.3)    # fuller bust
+    if len(M.CHEST_BUMPS) < 12:   # collarbones: a raised ridge from the notch out to each shoulder, hollows under it
+        M.CHEST_BUMPS += [(10 + 72 * t, 1, 12.42 - 0.12 * t + 0.06 * math.sin(math.pi * t), 0.09, 6, 0.05) for t in [i / 16 for i in range(17)]]
+        M.CHEST_BUMPS += [(40, 1, 12.15, -0.05, 22, 0.1), (0, 0, 12.55, -0.12, 9, 0.1)]
     torso(); violin(); frame()
     for s in (-1, 1): leg(s); arm(s); details(s)
     bust()
     helm(HEAD, 1.2)
     finish()
+
+# ---------- posing: rigid segments rotated about their joints, root to tip ----------
+SEGS = {}   # name: (parent, pivot, line a, line b)
+def _segs():
+    T = lambda s: "R" if s < 0 else "L"
+    SEGS.clear()
+    SEGS["pelvis"] = (None, V(0, 0, 8.5), V(0, 0, 7.5), V(0, 0, 10.25))
+    SEGS["chest"] = ("pelvis", WAIST, V(0, 0, 10.35), V(0, 0, 12.75))
+    SEGS["head"] = ("chest", NECK, NECK, HEAD + V(0, 0, 0.8))
+    for s in (-1, 1):
+        t = T(s)
+        SEGS["uarm" + t] = ("chest", SHOULDER(s), SHOULDER(s), ELBOW(s))
+        SEGS["farm" + t] = ("uarm" + t, ELBOW(s), ELBOW(s), WRIST(s) + V(0, 0, -0.75))
+        SEGS["thigh" + t] = ("pelvis", HIP(s), HIP(s) + V(0, 0, -0.3), KNEE(s))
+        SEGS["shin" + t] = ("thigh" + t, KNEE(s), KNEE(s), ANKLE(s))
+        SEGS["foot" + t] = ("shin" + t, ANKLE(s), ANKLE(s) + V(0, 0, -0.1), ANKLE(s) + V(0, -0.32, -1.35))
+
+def _dist(p, a, b):
+    ab = b - a; t = max(0.0, min(1.0, (p - a).dot(ab) / ab.length_squared)); return (a + ab * t - p).length
+
+def _centre(ob):
+    from mathutils import Vector as Vv
+    pts = [ob.matrix_world @ Vv(c) for c in ob.bound_box]; return sum(pts, Vv()) / 8
+
+def pose(P):
+    """P: {segment: (rx, ry, rz) degrees about world axes at the joint}; hips and lower limbs follow parents."""
+    from mathutils import Matrix, Euler
+    _segs(); bpy.context.view_layer.update()
+    cutters = {}
+    for ob in bpy.data.objects:
+        for m in getattr(ob, "modifiers", []):
+            if m.type == 'BOOLEAN' and m.object: cutters[m.object.name] = ob
+    rest = {ob.name: ob.matrix_world.copy() for ob in bpy.data.objects if ob.type in ('MESH', 'CURVE')}
+    owner = {}
+    for ob in bpy.data.objects:
+        if ob.type not in ('MESH', 'CURVE') or ob.name in cutters: continue
+        c = _centre(ob); owner[ob.name] = min(SEGS, key=lambda k: _dist(c, SEGS[k][2], SEGS[k][3]))
+    for n, o in cutters.items(): owner[n] = owner.get(o.name, "pelvis")
+    W = {}
+    def world(k):
+        if k in W: return W[k]
+        par, piv, _, _ = SEGS[k]
+        r = Euler([math.radians(a) for a in P.get(k, (0, 0, 0))], 'XYZ').to_matrix().to_4x4()
+        loc = Matrix.Translation(piv) @ r @ Matrix.Translation(-piv)
+        W[k] = (world(par) if par else Matrix.Identity(4)) @ loc; return W[k]
+    for n, k in owner.items():
+        bpy.data.objects[n].matrix_world = world(k) @ rest[n]
+    bpy.context.view_layer.update()
+    lo = min((bpy.data.objects[n].matrix_world @ Vector(c)).z for n in owner if n not in cutters for c in bpy.data.objects[n].bound_box)
+    for n in owner: bpy.data.objects[n].matrix_world = Matrix.Translation((0, 0, -lo)) @ bpy.data.objects[n].matrix_world
+
+POSES = {
+    # weight on the left leg, right knee eased forward, hip dropped, one hand on the hip
+    "stand": {"pelvis": (0, -5, 8), "chest": (-3, 7, -10), "head": (4, -4, 14),
+              "thighL": (-2, 4, 0), "shinL": (2, 0, 0), "thighR": (-16, 7, -6), "shinR": (24, 0, 0), "footR": (-6, 0, 0),
+              "uarmR": (-8, 32, 0), "farmR": (-20, -100, 0), "uarmL": (4, -8, 0), "farmL": (-12, 0, 0)},
+    # a long stride, arms swinging, torso turned
+    "stride": {"pelvis": (6, 0, -14), "chest": (-8, 0, 22), "head": (2, 0, -10),
+               "thighR": (-42, 0, 0), "shinR": (30, 0, 0), "footR": (-10, 0, 0), "thighL": (22, 0, 0), "shinL": (40, 0, 0), "footL": (10, 0, 0),
+               "uarmR": (35, 10, 0), "farmR": (-30, 0, 0), "uarmL": (-60, -15, 0), "farmL": (-45, 0, 0)},
+    # down on one knee, a forearm resting on the raised knee
+    "kneel": {"pelvis": (0, 0, 10), "chest": (-14, 0, -8), "head": (-10, 0, 8),
+              "thighR": (-86, -4, 0), "shinR": (84, 0, 0), "footR": (-62, 0, 0),
+              "thighL": (4, 6, 0), "shinL": (86, 0, 0), "footL": (-4, 0, 0),
+              "uarmR": (-50, 0, 0), "farmR": (-45, 0, 0), "uarmL": (-8, -10, 0), "farmL": (-20, 0, 0)},
+}
 
 if __name__ == "__main__":
     out = sys.argv[1]
@@ -376,6 +450,8 @@ if __name__ == "__main__":
     close = sys.argv[4] if len(sys.argv) > 4 else ""
     sc = fly.reset(); fly.materials(); fly.COL = sc.collection
     build()
+    import os
+    if os.environ.get("POSE"): pose(POSES[os.environ["POSE"]])
     box = {"": (V(-2, -1, 0), V(2, 1, 15.3), 16), "close": (V(-1.5, -1, 7.0), V(1.5, 1, 12.0), 6), "legs": (V(-1.5, -1, 0.5), V(1.5, 1, 7.5), 7.5)}[close]
     lo, hi, d = box
     fly.studio(sc, target=(lo + hi) / 2, dist=d * 3.6, lens=90, yaw=yaw, pitch=5, floor_z=0.0)
