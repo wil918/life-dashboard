@@ -302,12 +302,35 @@ def details(s):
     cuff(a + V(0, 0, 0.5), (0, 0, 1), 0.19, points=4, rot=0.3)
     cuff(sh + V(s * 0.1, 0, -0.2), (s * 0.3, 0, 1), 0.3, flare=1.5, points=0)
 
+def band(rows, bumps, lo, hi, z0, z1, m, off=0.045, th=0.05):
+    """A plate between two edges that vary with height: lo(z), hi(z) in degrees."""
+    import bmesh
+    me = bpy.data.meshes.new("band"); bm = bmesh.new(); g = []
+    nz = int((z1 - z0) / 0.03); na = 24
+    for i in range(nz + 1):
+        z = z0 + (z1 - z0) * i / nz; a0, a1 = lo(z), hi(z)
+        g.append([bm.verts.new(surf(rows, bumps, z, a0 + (a1 - a0) * j / na, off)) for j in range(na + 1)])
+    for A, B in zip(g, g[1:]):
+        for j in range(na): bm.faces.new((A[j], A[j + 1], B[j + 1], B[j]))
+    bm.to_mesh(me); bm.free()
+    ob = bpy.data.objects.new("band", me); fly.COL.objects.link(ob); link(ob, m)
+    for q in ob.data.polygons: q.use_smooth = True
+    so = ob.modifiers.new("t", 'SOLIDIFY'); so.thickness = th; so.offset = 0
+    sub = ob.modifiers.new("s", 'SUBSURF'); sub.levels = sub.render_levels = 2
+    return ob
+
 def bust():
-    """The breast area as one solid white shell over the glass chest."""
+    """White plates wrapping the outer sides of the glass bust, open at the centre and the top,
+    the inner edge a crescent that curves in most at the fullest point."""
     if "whiteS" not in fly.M: fly.mat("whiteS", (0.82, 0.83, 0.84), 0.28, coat=0.6)
     C, CB = M.CHEST, M.CHEST_BUMPS
-    patch(C, CB, -80, 80, 10.6, 11.9, m="whiteS", off=0.045, th=0.05, bot=0.3, top=0.5)
-    groove(C, CB, [(0, 11.95), (0, 10.95)], w=0.022)
+    z0, z1 = 10.55, 11.95
+    def inner(z):   # wraps under the bust toward the centre, curves out past the fullest point, open at the top
+        t = (z - z0) / (z1 - z0)
+        return 12 + 22 * t + 60 * t ** 3
+    for s in (-1, 1):
+        if s > 0: band(C, CB, inner, lambda z: 112, z0, z1, "whiteS")
+        else: band(C, CB, lambda z: -112, lambda z: -inner(z), z0, z1, "whiteS")
 
 def dark_studio(sc, target):
     """A dark backdrop: near-black floor and world, a cool rim light behind so edges and chrome read."""
