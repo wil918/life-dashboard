@@ -413,7 +413,9 @@ def head(c, k=0.86):
     narrow face with a pointed chin, large eyes at the middle. White shell split by a faceplate seam,
     dark glass eye lenses with lit irises, sensor discs for ears, a frosted window over the back of the skull."""
     c = Vector(c)
-    R = [(-1.04, 0.05, 0.07, -0.3), (-0.96, 0.2, 0.23, -0.27), (-0.78, 0.4, 0.4, -0.17), (-0.52, 0.54, 0.58, -0.03),
+    # lower face, side profile: a chin that juts forward of the mouth with a dip between them,
+    # and a jaw underside running back almost level toward the neck
+    R = [(-1.03, 0.04, 0.1, -0.44), (-0.99, 0.14, 0.3, -0.3), (-0.9, 0.3, 0.44, -0.18), (-0.75, 0.44, 0.5, -0.06), (-0.52, 0.54, 0.6, 0.0),
          (-0.2, 0.68, 0.74, 0.1), (0.15, 0.78, 0.88, 0.17), (0.5, 0.82, 0.9, 0.16), (0.85, 0.78, 0.84, 0.1), (1.12, 0.62, 0.66, 0.05), (1.3, 0.34, 0.36, 0.02), (1.38, 0.06, 0.06, 0.0)]
     rows = [(c.z + z * k, rx * k, ry * k, c.y + dy * k, c.x) for z, rx, ry, dy in R]
     Z = lambda z: c.z + z * k
@@ -422,7 +424,7 @@ def head(c, k=0.86):
          (0, 0, Z(-0.47), -0.03, 8, 0.03 * k),       # under the nose
          (45, 1, Z(-0.32), 0.03, 16, 0.15 * k),      # cheekbones
          (0, 0, Z(0.2), 0.03, 30, 0.15 * k),         # brow
-         (0, 0, Z(-0.93), 0.08, 20, 0.09 * k)]       # chin, pushed forward
+         (0, 0, Z(-0.9), 0.06, 18, 0.07 * k)]        # chin
     sculpt(rows, B, "whiteS")
     # faceplate seam: temple, down in front of the ear, along the jaw to the chin; a crown seam over the top
     for s in (-1, 1):
