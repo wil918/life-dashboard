@@ -100,9 +100,6 @@ def torso():
     grooves(Pv, PB, [(95, 9.25), (125, 9.05), (150, 9.3), (180, 9.15)])
     grooves(Pv, PB, [(110, 8.2), (140, 8.75)])
     # hip armour: dark angled blades over the thigh tops
-    for s in (-1, 1):
-        plate(V(s * 1.08, 0.1, 8.85), V(s * 1.28, 0.22, 7.75), 0.82, 0.46, V(s, 0.1, 0), V(0, 1, 0), th=0.07, m=D, tip=0.22, cham=0.5)
-        plate(V(s * 1.18, -0.08, 8.55), V(s * 1.3, 0.0, 8.0), 0.1, 0.08, V(s, 0.1, 0), V(0, 1, 0), th=0.03, off=0.05, m="light", cham=0, bevel=0)
 
 def leg(s):
     h, k, a = HIP(s), KNEE(s), ANKLE(s)
@@ -293,11 +290,6 @@ def details(s):
     el, wr, sh = ELBOW(s), WRIST(s), SHOULDER(s)
     # outer thigh: two slim units side by side on brackets
     X = lambda z: h.x + (k.x - h.x) * (h.z - z) / (h.z - k.z)
-    for j, (dy, z0, z1) in enumerate(((-0.12, 5.4, 7.1), (0.14, 5.7, 6.8))):
-        x = X(6.3) + s * (0.74 + 0.04 * j)
-        pill(V(x, dy, z0), V(x, dy, z1), 0.07 - 0.015 * j)
-        for z in (z0 + 0.3, z1 - 0.3): bracket(V(X(z) + s * 0.55, dy, z), V(x - s * 0.06, dy, z))
-    fly.cable([V(X(5.4) + s * 0.74, -0.12, 5.3), V(X(5.2) + s * 0.75, 0.0, 4.95), V(X(5.4) + s * 0.6, 0.2, 5.25)], 0.014, "cablek")
     # calf: one unit down the back
     pill(k + V(s * 0.05, 0.5, -0.9), a + V(s * 0.03, 0.36, 1.3), 0.06)
     for t in (0.25, 0.75):
@@ -311,6 +303,61 @@ def details(s):
     cuff(k + V(0, 0, -0.36), (0, 0, 1), 0.3, points=4, rot=0.8)
     cuff(a + V(0, 0, 0.5), (0, 0, 1), 0.19, points=4, rot=0.3)
     cuff(sh + V(s * 0.12, 0.03, -0.42), (s * 0.15, 0, 1), 0.24, flare=1.3, h=0.1, points=0)
+
+def thigh_rows(s):
+    h, k = HIP(s), KNEE(s)
+    X = lambda z: h.x + (k.x - h.x) * (h.z - z) / (h.z - k.z)
+    TR = [(z, rx, ry, dy, X(z)) for z, rx, ry, dy in [(4.6, 0.3, 0.33, -0.01), (5.4, 0.42, 0.46, 0.02), (6.3, 0.55, 0.6, 0.07),
+          (7.2, 0.64, 0.68, 0.1), (7.85, 0.64, 0.66, 0.09), (8.2, 0.52, 0.54, 0.05), (8.38, 0.22, 0.24, 0.02)]]
+    TB = [(-s * 90, 0, 7.9, 0.06, 38, 0.32), (s * 90, 0, 6.9, 0.05, 40, 0.6), (180, 0, 7.0, 0.04, 50, 0.5)]
+    return TR, TB, X
+
+def muscles(s):
+    """Leg muscles read as mechanism (anatomy ref): glute max as a white shell over the buttock, glute medius as a
+    fan joint over the hip pivot, the iliotibial tract as a white strap down the outer thigh, tensor fasciae latae as
+    a frosted actuator from the hip bone to the strap, sartorius as a cable standing off the front of the thigh."""
+    if "whiteS" not in fly.M: fly.mat("whiteS", (0.82, 0.83, 0.84), 0.28, coat=0.6)
+    Pv, PB = M.PELVIS, M.PELVIS_BUMPS
+    TR, TB, X = thigh_rows(s)
+    k = KNEE(s)
+    lerp = lambda z, z0, z1, a, b: a + (b - a) * min(1, max(0, (z - z0) / (z1 - z0)))
+    # gluteus maximus: a diagonal shell, from beside the spine down and out toward the strap
+    band(Pv, PB, lambda z: s * lerp(z, 7.85, 9.0, 112, 150), lambda z: s * lerp(z, 7.85, 9.0, 168, 177), 7.85, 9.0, "whiteS", off=0.07, th=0.05)
+    band(TR, TB, lambda z: s * lerp(z, 7.2, 8.0, 100, 118), lambda z: s * lerp(z, 7.2, 8.0, 135, 172), 7.2, 8.0, "whiteS", off=0.07, th=0.05)
+    for t in (0.3, 0.62):      # fibre lines: thin chrome inlays running the same diagonal
+        z0, z1 = 7.5 + 0.2 * t, 8.75 + 0.15 * t
+        pts = [surf(Pv, PB, z1 - (z1 - z0) * u, s * (172 - 50 * u - 10 * t), 0.08) for u in [i / 8 for i in range(9)]]
+        fly.cable(pts, 0.012, "chrome")
+    # gluteus medius: a hub over the hip pivot with a frosted fan up to the hip crest and chrome ribs
+    hub = V(X(7.6) + s * 0.72, 0.1, 7.6)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=40, radius=0.27, depth=0.1, location=hub); o = bpy.context.object
+    o.rotation_euler = (0, math.pi / 2, 0); smooth(link(o, "chrome"), 0.02)
+    ball(hub + V(s * 0.05, 0, 0), 0.2, "frostS", (0.45, 1, 1))
+    ring(hub + V(s * 0.08, 0, 0), 0.12, 0.014, (1, 0, 0), m="light")
+    band(Pv, PB, lambda z: s * lerp(z, 8.15, 9.15, 96, 70), lambda z: s * lerp(z, 8.15, 9.15, 112, 150), 8.15, 9.15, "frostS", off=0.05, th=0.03)
+    for a in (72, 92, 112, 132, 148):
+        q = surf(Pv, PB, 9.1, s * a, 0.07)
+        rod(hub + (q - hub).normalized() * 0.26, q, 0.016, "chrome"); ball(q, 0.035, "chrome")
+    # iliotibial tract: a white strap from under the hub to the outer knee, anchored on the knee disc
+    band(TR, TB, lambda z: s * (90 - lerp(z, 4.75, 7.35, 7, 15)), lambda z: s * (96 + lerp(z, 4.75, 7.35, 7, 13)), 4.75, 7.35, "chrome", off=0.035, th=0.035)
+    p, _ = at(TR, TB, s * 93, 4.8, 0.04); rod(p, k + V(s * 0.33, 0.02, 0), 0.045, "chrome")
+    # tensor fasciae latae: a short frosted actuator from the front of the hip bone round to the top of the strap
+    a_, _ = at(Pv, PB, s * 52, 8.9, 0.07); b_, _ = at(TR, TB, s * 80, 7.15, 0.07)
+    M.limb(a_, b_, [(0, 0.05, 0.05, 0), (0.15, 0.1, 0.08, 0), (0.55, 0.13, 0.1, 0), (0.9, 0.08, 0.07, 0), (1, 0.04, 0.04, 0)], m="frostS", side=(0, -1, 0))
+    rod(a_ + (b_ - a_) * 0.35, a_ + (b_ - a_) * 0.75, 0.03, "chrome")
+    for e in (a_, b_): ball(e, 0.06, "chrome")
+    # sartorius: from the hip bone, standing up and out, across the front of the thigh to the inside of the knee
+    top, _ = at(Pv, PB, s * 50, 9.05, 0.12)
+    pts = [top]
+    for a, z, off in ((s * 48, 8.25, 0.22), (s * 18, 7.1, 0.2), (-s * 25, 5.95, 0.16), (-s * 70, 5.0, 0.1)):
+        pts.append(at(TR, TB, a, z, off)[0])
+    pts.append(k + V(-s * 0.33, 0.02, -0.05))
+    fly.cable(pts, 0.05, "cablek")
+    for p_, d_ in ((pts[0], pts[1] - pts[0]), (pts[-1], pts[-2] - pts[-1])):
+        rod(p_, p_ + d_.normalized() * 0.14, 0.072, "chrome")
+    for i, (a, z) in enumerate(((s * 18, 7.1), (-s * 25, 5.95))):    # standoffs holding it off the thigh
+        p, n = at(TR, TB, a, z, 0.0); q = pts[2 + i]
+        rod(p, q, 0.018, "chrome"); ring(q, 0.07, 0.016, q - pts[1 + i], m="chrome")
 
 def band(rows, bumps, lo, hi, z0, z1, m, off=0.045, th=0.05):
     """A plate between two edges that vary with height: lo(z), hi(z) in degrees."""
@@ -366,7 +413,7 @@ def head(c, k=0.86):
     narrow face with a pointed chin, large eyes at the middle. White shell split by a faceplate seam,
     dark glass eye lenses with lit irises, sensor discs for ears, a frosted window over the back of the skull."""
     c = Vector(c)
-    R = [(-1.05, 0.06, 0.06, -0.16), (-1.0, 0.24, 0.2, -0.16), (-0.85, 0.44, 0.4, -0.08), (-0.62, 0.56, 0.56, -0.01), (-0.4, 0.6, 0.62, 0.04),
+    R = [(-1.04, 0.05, 0.07, -0.3), (-0.96, 0.2, 0.23, -0.27), (-0.78, 0.4, 0.4, -0.17), (-0.52, 0.54, 0.58, -0.03),
          (-0.2, 0.68, 0.74, 0.1), (0.15, 0.78, 0.88, 0.17), (0.5, 0.82, 0.9, 0.16), (0.85, 0.78, 0.84, 0.1), (1.12, 0.62, 0.66, 0.05), (1.3, 0.34, 0.36, 0.02), (1.38, 0.06, 0.06, 0.0)]
     rows = [(c.z + z * k, rx * k, ry * k, c.y + dy * k, c.x) for z, rx, ry, dy in R]
     Z = lambda z: c.z + z * k
@@ -375,12 +422,11 @@ def head(c, k=0.86):
          (0, 0, Z(-0.47), -0.03, 8, 0.03 * k),       # under the nose
          (45, 1, Z(-0.32), 0.03, 16, 0.15 * k),      # cheekbones
          (0, 0, Z(0.2), 0.03, 30, 0.15 * k),         # brow
-         (68, 1, Z(-0.72), 0.09, 16, 0.14 * k),      # jaw angles
-         (0, 0, Z(-0.98), 0.06, 14, 0.07 * k)]       # chin
+         (0, 0, Z(-0.93), 0.08, 20, 0.09 * k)]       # chin, pushed forward
     sculpt(rows, B, "whiteS")
     # faceplate seam: temple, down in front of the ear, along the jaw to the chin; a crown seam over the top
     for s in (-1, 1):
-        groove(rows, B, [(s * 62, Z(0.55)), (s * 78, Z(0.2)), (s * 80, Z(-0.3)), (s * 66, Z(-0.74)), (s * 30, Z(-0.97)), (0, Z(-1.04))], w=0.02)
+        groove(rows, B, [(s * 62, Z(0.55)), (s * 78, Z(0.2)), (s * 80, Z(-0.3)), (s * 62, Z(-0.68)), (s * 25, Z(-0.92)), (0, Z(-1.0))], w=0.02)
         groove(rows, B, [(s * 62, Z(0.55)), (s * 30, Z(0.72)), (0, Z(0.75))], w=0.02)
     groove(rows, B, [(0, Z(0.75)), (0, Z(1.25))], w=0.02)
     groove(rows, B, [(180, Z(1.2)), (180, Z(-0.2))], w=0.02)
@@ -413,10 +459,10 @@ def head(c, k=0.86):
     M.limb(NECK + V(0, 0, -0.05), HEAD + V(0, 0.04, -0.7), [(0, 0.3, 0.3, 0), (0.25, 0.26, 0.27, -0.01), (0.7, 0.24, 0.25, -0.01), (1, 0.23, 0.23, 0)], m="frostS", side=(1, 0, 0))
     # the neck's long muscles as thick cables: from behind each ear down and forward to the top of the sternum
     for s in (-1, 1):
-        top = c + V(s * 0.5 * k, 0.2 * k, -0.5 * k); bot = V(s * 0.14, -0.4, 12.62)
-        fly.cable([top, (top + bot) / 2 + V(s * 0.08, -0.06, 0), bot], 0.055, "cablek")
-        for p_, d_ in ((top, bot - top), (bot, top - bot)):
-            rod(p_, p_ + d_.normalized() * 0.12, 0.075, "chrome")
+        # starts inside the skull behind the jaw and runs into the chest shell at the sternum, hugging the neck
+        top = c + V(s * 0.3 * k, 0.16 * k, -0.45 * k); bot = V(s * 0.08, -0.22, 12.35)
+        mid = top + (bot - top) * 0.5 + V(s * 0.02, -0.1, 0)
+        fly.cable([top, top + (bot - top) * 0.18 + V(s * 0.02, -0.02, 0), mid, bot], 0.05, "cablek")
 
 def finish():
     remap = {"panel2": "chrome", "shellA": "chrome"}
@@ -434,7 +480,7 @@ def build(back=True):
         M.CHEST_BUMPS += [(10 + 72 * t, 1, 12.42 - 0.12 * t + 0.06 * math.sin(math.pi * t), 0.09, 6, 0.05) for t in [i / 16 for i in range(17)]]
         M.CHEST_BUMPS += [(40, 1, 12.15, -0.05, 22, 0.1), (0, 0, 12.55, -0.12, 9, 0.1)]
     torso(); violin(); frame()
-    for s in (-1, 1): leg(s); arm(s); details(s)
+    for s in (-1, 1): leg(s); arm(s); details(s); muscles(s)
     bust()
     head(HEAD)
     finish()
@@ -515,7 +561,7 @@ if __name__ == "__main__":
     build()
     import os
     pose(POSES[os.environ["POSE"]] if os.environ.get("POSE") else {})
-    box = {"": (V(-2, -1, 0), V(2, 1, 15.3), 16), "close": (V(-1.5, -1, 7.0), V(1.5, 1, 12.0), 6), "legs": (V(-1.5, -1, 0.5), V(1.5, 1, 7.5), 7.5), "head": (V(-1.1, -1, 12.4), V(1.1, 1, 15.2), 3.4)}[close]
+    box = {"": (V(-2, -1, 0), V(2, 1, 15.3), 16), "close": (V(-1.5, -1, 7.0), V(1.5, 1, 12.0), 6), "legs": (V(-1.5, -1, 0.5), V(1.5, 1, 7.5), 7.5), "hips": (V(-1.6, -1, 4.4), V(1.6, 1, 10.0), 6.2), "head": (V(-1.1, -1, 12.4), V(1.1, 1, 15.2), 3.4)}[close]
     lo, hi, d = box
     fly.studio(sc, target=(lo + hi) / 2, dist=d * 3.6, lens=90, yaw=yaw, pitch=5, floor_z=0.0)
     dark_studio(sc, (lo + hi) / 2)
