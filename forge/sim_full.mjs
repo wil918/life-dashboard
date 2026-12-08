@@ -45,7 +45,7 @@ const fight = (n, st) => {
 let run = null; const runs = [];
 const startRun = () => { run = { t0: t, start: s.wave, mk5: null, oc80: null, oc100: null, marks: [] }; };
 const ocAt = new Map(); // overclock stacks held when the all-time best first reaches each wave
-const watchOc = () => { for (const w of [250, 500, 1000, 2000]) if (!ocAt.has(w) && s.best >= w) { const v = Object.values(s.oc || {}), types = [...new Set(s.build.map((m) => m.id))]; ocAt.set(w, `${v.reduce((a, b) => a + b, 0)} stacks, ${types.filter((id) => C.ocOf(s, id) > 0).length}/${types.length} fitted types, most on one type ${Math.max(0, ...v)} (${H()} h, ${s.closes} closes)`); } };
+const watchOc = () => { for (const w of [100, 250, 500, 1000, 2000, 5000, 10000]) if (!ocAt.has(w) && s.best >= w) { const v = Object.values(s.oc || {}), types = [...new Set(s.build.map((m) => m.id))]; ocAt.set(w, `${v.reduce((a, b) => a + b, 0)} stacks, ${types.filter((id) => C.ocOf(s, id) > 0).length}/${types.length} fitted types, most on one type ${Math.max(0, ...v)} (${H()} h, ${s.closes} closes), mastery ${Object.entries(s.mastery || {}).map(([k, v]) => k + " " + C.masteryLevel(v)).join(", ") || "none"}`); } };
 const watchRun = () => { watchOc();
   if (!run) return; const el = t - run.t0;
   if (run.mk5 == null && s.build.every((m) => m.lvl >= 100)) run.mk5 = el;
