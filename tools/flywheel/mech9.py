@@ -70,8 +70,15 @@ def torso():
     ball(NECK, 0.2, J); rod(NECK, HEAD + V(0, 0.04, -0.6), 0.15, J); ball(HEAD + V(0, 0.04, -0.62), 0.2, J)
     # dark centre panel, now with angled edges
     patch(C, CB, -14, 14, 10.7, 11.95, m=D, off=0.015, th=0.025, bot=0.6, top=-0.8)
-    patch(Pv, PB, -24, 24, 7.55, 9.9, m=D, off=0.015, th=0.025, bot=0.8, top=0.1)
-    ring(V(0, -0.62, 9.45), 0.06, 0.012, (0, -1, 0), m="light")
+    # belly window: a cavity behind dark frosted glass, a lit core inside
+    if "smoke" not in fly.M: fly.mat("smoke", (0.05, 0.06, 0.075), 0.22, trans=1.0)
+    cut(pel, V(0, -0.2, 8.75), 0.4, (0.95, 1.2, 2.7))
+    ball(V(0, 0.02, 8.75), 0.4, D, (0.95, 0.6, 2.6))                     # dark back wall of the cavity
+    patch(Pv, PB, -24, 24, 7.55, 9.9, m="smoke", off=0.0, th=0.03, bot=0.8, top=0.1)
+    rod(V(0, -0.24, 8.0), V(0, -0.24, 9.55), 0.07, "light")             # the core: a lit rod
+    for z in (8.2, 8.55, 8.95, 9.3): ring(V(0, -0.24, z), 0.13, 0.025, (0, 0, 1), m=D)
+    ball(V(0, -0.26, 8.75), 0.13, "light")
+    for z in (7.95, 9.6): rod(V(0, -0.24, z - 0.06), V(0, -0.24, z + 0.06), 0.12, "metal")
     # chest lines: collar diagonals, a chevron under the bust, side cuts
     grooves(C, CB, [(10, 12.45), (40, 12.05), (70, 11.95), (100, 12.15)])
     grooves(C, CB, [(16, 11.2), (40, 10.85), (70, 10.8), (92, 11.05)])
