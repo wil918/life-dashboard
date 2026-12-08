@@ -24,6 +24,9 @@ Each alarm writes what it did to alarm.log (GET /api/sleep/log).
 """
 import os
 import subprocess
+import tempfile
+import threading
+import wave
 import sys
 import time
 
@@ -37,6 +40,9 @@ RING_SECS = 10 * 60
 REPEAT_GAP = 5 * 60
 REPEAT_FOR = 60 * 60
 MONITOR_WAKE_SECS = 6   # a monitor coming out of standby needs a moment before it plays audio
+PREWAKE_SECS = 45       # wake the display and start the keep-alive this long before the alarm
+KEEPALIVE_EVERY = 20    # seconds between "user is active" nudges while ringing
+DDC_EVERY = 60          # resend the monitor's unmute + volume this often
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOG = os.path.join(HERE, "alarm.log")
 RING_LOCK = os.path.join(HERE, "ringing.pid")
@@ -60,6 +66,15 @@ def _pid_alive(pid):
         return False
     except PermissionError:
         return True
+
+
+def ringer_alive():
+    try:
+        with open(RING_LOCK) as f:
+            other = int(f.read().strip() or 0)
+    except (OSError, ValueError):
+        return False
+    return bool(other) and other != os.getpid() and _pid_alive(other)
 
 
 def take_ring_lock():
@@ -87,6 +102,42 @@ def wake_display():
     except (OSError, subprocess.SubprocessError) as err:
         log(f"could not wake the display: {err}")
     time.sleep(MONITOR_WAKE_SECS)
+
+
+# ---------- keeping the monitor and its speakers awake ----------
+# 2026-12-08: an alarm played to the monitor's speakers "for a second, then stopped" while
+# Spotify kept reporting playing. The guess is the monitor dropping its audio around standby.
+# So from shortly before the alarm until it is stopped: keep nudging the display awake,
+# keep a silent audio stream going so the monitor's audio link stays up, and resend the
+# monitor's unmute + volume over DDC every minute.
+def _silence_file():
+    path = os.path.join(tempfile.gettempdir(), "dashboard-silence.wav")
+    if not os.path.exists(path):
+        with wave.open(path, "wb") as w:
+            w.setnchannels(2); w.setsampwidth(2); w.setframerate(44100)
+            w.writeframes(b"\x00" * 4 * 44100 * 10)   # 10 s of digital silence
+    return path
+
+
+def keep_monitor_awake(volume, stop):
+    """Runs in a thread until stop is set (or the process ends)."""
+    quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        silence = _silence_file()
+        player = None
+        last_ddc = 0
+        while not stop.is_set():
+            subprocess.run(["caffeinate", "-u", "-t", "2"], timeout=10, **quiet)
+            if player is None or player.poll() is not None:
+                player = subprocess.Popen(["afplay", silence], **quiet)
+            if time.time() - last_ddc >= DDC_EVERY:
+                ddc.set_volume(volume)
+                last_ddc = time.time()
+            stop.wait(KEEPALIVE_EVERY)
+        if player and player.poll() is None:
+            player.terminate()
+    except (OSError, subprocess.SubprocessError) as err:
+        log(f"keep-alive stopped: {err}")
 
 
 def osa(script, *args):
@@ -194,12 +245,24 @@ def loud(volume):
 def alarm(at, uri, volume, ring=None, repeat=True):
     ring = ring or ((lambda: ring_spotify(uri)) if uri and uri != "-" else ring_sound)
     log(f"alarm set for {time.strftime('%Y-%m-%d %H:%M', time.localtime(at))}")
+    stop = threading.Event()
+    keepalive = None
+    if at - time.time() > PREWAKE_SECS:
+        wait_until(at - PREWAKE_SECS)
+        if not ringer_alive():
+            log("waking the display early and keeping the monitor's audio awake")
+            wake_display()
+            keepalive = threading.Thread(target=keep_monitor_awake, args=(volume, stop), daemon=True)
+            keepalive.start()
     wait_until(at)
     late = time.time() - at
     log("alarm time" + (f", {late / 60:.0f} min late (the Mac was probably asleep)" if late > 90 else ""))
     if not take_ring_lock():
+        stop.set()
         log("another alarm is already ringing; leaving it to that one")
         return
+    if keepalive is None:
+        threading.Thread(target=keep_monitor_awake, args=(volume, stop), daemon=True).start()
     try:
         wake_display()
         loud(volume)
@@ -213,6 +276,7 @@ def alarm(at, uri, volume, ring=None, repeat=True):
             ring()
         log("done ringing")
     finally:
+        stop.set()
         try:
             with open(RING_LOCK) as f:
                 mine = f.read().strip() == str(os.getpid())

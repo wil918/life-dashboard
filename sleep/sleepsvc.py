@@ -271,6 +271,20 @@ def check_challenge(cid, answer):
         return False
 
 
+def last_ddc_result():
+    """From alarm.log: how many monitors took the volume command at the last alarm, or None."""
+    try:
+        with open(os.path.join(HERE, "alarm.log")) as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        m = re.search(r"(\d+) monitor\(s\) accepted DDC", line)
+        if m:
+            return int(m.group(1))
+    return None
+
+
 def clean_alarm(a):
     """One alarm from the page: {"time": "07:30"} or {"in_hours": 8}. None if invalid."""
     if not isinstance(a, dict):
@@ -370,7 +384,11 @@ def handle_api(method, path, body=b""):
         return 200, {"ready": IS_MAC and wake.ready(), "setup": wake.SETUP}
 
     if method == "GET" and route == "monitor":
-        return 200, ddc.probe() if IS_MAC else {"installed": False}
+        out = ddc.probe() if IS_MAC else {"installed": False}
+        # Some monitors take volume commands but can't report their volume back, so the
+        # probe alone can't tell. The last alarm's log line says whether the command took.
+        out["last_alarm_accepted"] = last_ddc_result()
+        return 200, out
 
     if method == "GET" and route == "status":
         return 200, {"mac": IS_MAC, "settings": load_settings(), **_public_state(load_state())}

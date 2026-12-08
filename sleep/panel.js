@@ -270,8 +270,13 @@
   function monitorText(m) {
     if (!m.installed) return "Install m1ddc to set them: brew install m1ddc";
     if (!m.displays?.length) return "No external monitor found";
-    const name = m.displays[0];
-    return m.volume == null ? `${name} isn't answering volume commands` : `${name}: set with the alarm (now ${m.volume})`;
+    const raw = (m.displays[0] || "").trim();
+    const name = !raw || /unknown|null/i.test(raw) ? "Your monitor" : raw;
+    if (m.volume != null) return `${name}: set with the alarm (now ${m.volume})`;
+    // many monitors take the volume command but can't report it back
+    if (m.last_alarm_accepted > 0) return `${name}: set to the alarm volume when it rings (it can't report its volume back)`;
+    if (m.last_alarm_accepted === 0) return `${name} didn't take the volume command at the last alarm`;
+    return `${name} can't report its volume. The alarm log will show whether the alarm sets it.`;
   }
 
   const spotifyLink = (uri) => { const m = /^spotify:(\w+):(\w+)$/.exec(uri || ""); return m ? `https://open.spotify.com/${m[1]}/${m[2]}` : ""; };
