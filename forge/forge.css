@@ -163,6 +163,7 @@ h1, h2, h3, p { margin: 0; }
 .node { background: var(--panel-hi); padding: 7px 9px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .node b { font-weight: 500; font-size: 12px; }
 .node small { display: block; font-size: 10.5px; color: var(--muted); margin-top: 1px; line-height: 1.35; }
+.node small.per { color: var(--fg); margin-top: 3px; }
 .node.has { box-shadow: inset 2px 0 0 #4d74ff; }
 .node.shut b, .node.shut small { color: #aaa79f; }
 .node .btn { min-width: 52px; flex: none; font-variant-numeric: tabular-nums; padding-left: 6px; padding-right: 6px; }
@@ -215,3 +216,10 @@ h1, h2, h3, p { margin: 0; }
 .panel.test input[type=number] { width: 72px; font: inherit; padding: 3px 5px; border: 1px solid var(--line); border-radius: 2px; background: var(--panel-hi, #fff); color: var(--fg); }
 .panel.test select { font: inherit; }
 .ability[hidden] { display: none; }
+
+/* how many levels an Upgrade buys */
+.buy-row { display: flex; align-items: center; justify-content: space-between; margin: 6px 0 8px; }
+.buyn { display: inline-flex; border: 1px solid var(--line); border-radius: 2px; overflow: hidden; }
+.buyn button { font: inherit; font-size: 11px; padding: 3px 9px; background: none; border: 0; border-left: 1px solid var(--line); color: var(--muted); cursor: pointer; }
+.buyn button:first-child { border-left: 0; }
+.buyn button.on { background: var(--fg); color: var(--panel-hi, #fff); }

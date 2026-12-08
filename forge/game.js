@@ -49,19 +49,28 @@ const label = (id) => (C.HEADS[id] ? `${C.HEADS[id].label} · ${C.HEADS[id].kind
 let fight = null, pauseT = 0, view = [];
 function startWave() {
   if (s.phase !== "fight") { fight = null; return; }
-  fight = C.newFight(s.wave);
+  fight = C.newFight(s.wave, C.fightOpts(s, st));
+  if (fight.rush) banner(`Rush wave: three waves at once. Clear it for ×${C.rushPay(C.pl(s, "ludo"))} scrap.`);
   view = fight.foes.map((foe, i) => ({ foe, x: null, i, flash: 0, bob: Math.random() * 6 }));
 }
+// After a cleared wave: a Rush pays out, Mk V modules attune, evolved ones grow mastery.
+function wonExtras() {
+  const out = [], rb = C.rushBonus(s, fight);
+  if (rb) { s.scrap += rb; out.push(`Rush cleared: +${fmt(rb)} scrap`); }
+  for (const u of C.clearedWaves(s, 1, s.push && fight && fight.n >= s.best ? 1 : 0)) out.push(u.k === "ready" ? `${C.PARTS[u.id].label} is ready to evolve` : `${C.PARTS[u.id].label} mastery ${u.level}: ${Math.round(C.masteryShare(u.level) * 100)}% of the ${C.EVOLVE[u.id].label} for every ${C.PARTS[u.id].label.toLowerCase()}`);
+  return out;
+}
 function onWon() {
+  const extra = wonExtras();
   const d = fight ? C.ocDrop(s, fight.n) : null;
-  if (d) {
-    const F = C.OC_FAMILY[d.fam];
-    if (s.push) { s.wave++; if (s.wave > s.best) s.best = s.wave; }
-    banner(`Overclock: ${label(d.id)} ×${C.ocOf(s, d.id)}${d.fresh ? ` · ${F.label} found: ${F.note}` : ""}`);
+  if (d) { const F = C.OC_FAMILY[d.fam]; extra.unshift(`Overclock: ${label(d.id)} ×${C.ocOf(s, d.id)}${d.fresh ? ` · ${F.label} found: ${F.note}` : ""}`); }
+  if (extra.length) {
+    if (s.push) { s.wave++; C.noteWave(s); }
+    banner(extra.join(" · "));
     restat(); save(); pauseT = 2.4; fight = null;
     return;
   }
-  if (s.push) { s.wave++; if (s.wave > s.best) s.best = s.wave; }
+  if (s.push) { s.wave++; C.noteWave(s); }
   banner(s.push ? `Wave ${s.wave - 1} cleared` : `Wave ${s.wave} cleared. Holding here.`);
   pauseT = 1.1; fight = null;
 }
@@ -105,7 +114,7 @@ const GRIP_LEN = { standard: 2.4, long: 3.4, servo: 2.4, damped: 2.6 };
 const CORE_W = 2.0, STUB = 1.6;
 const GROUND = 0.68;
 
-let swing = 0, swingDur = 0.15, floaters = [], puffs = [], tracer = 0, t0 = 0, glow = 0, rate = 1, shots = 0, altTracer = 0, altShots = 0;
+let echoHit = 0, swing = 0, swingDur = 0.15, floaters = [], puffs = [], tracer = 0, t0 = 0, glow = 0, rate = 1, shots = 0, altTracer = 0, altShots = 0;
 
 function rr(x, y, w, h, r) { cx.beginPath(); cx.roundRect(x, y, w, h, r); }
 function dots(x, y, w, h, gap, r, col) {
@@ -279,7 +288,7 @@ function hud3d(dt) {
   cx.clearRect(0, 0, W, H);
   cx.font = `500 11px "Helvetica Neue", Helvetica, Arial, sans-serif`; cx.textBaseline = "top"; cx.fillStyle = COL.muted;
   const L = layout(s.build);
-  const o = { L, build: s.build, held, now: performance.now(), peak: s.peak, view, dt, t: t0, swing, swingDur, tracer, glow, rate, shots, alt: st?.alt ? { head: st.alt.head, rate: st.alt.rate, tracer: altTracer, shots: altShots } : null, grade: s.grade, melee: L.head !== "barrel" && !st?.gun, ab: s.ab && C.abilityOf(s) ? { id: C.abilityOf(s).id, on: s.ab.on, form: s.ab.form, burst: abBurst } : null, foes: C.FOES, hl: linkHover, oc: s.oc };
+  const o = { L, build: s.build, held, now: performance.now(), peak: s.peak, view, dt, t: t0, swing, swingDur, tracer, glow, rate, shots, alt: st?.alt ? { head: st.alt.head, rate: st.alt.rate, tracer: altTracer, shots: altShots } : null, grade: s.grade, melee: L.head !== "barrel" && !st?.gun, ab: s.ab && C.abilityOf(s) ? { id: C.abilityOf(s).id, on: s.ab.on, form: s.ab.form, burst: abBurst } : null, foes: C.FOES, hl: linkHover, oc: s.oc, echo: !!st?.ghost, echoHit, calm: st?.calm || 0 };
   if (s.phase === "build") {
     const free = C.slotsOf(s) - s.build.length;
     A3.frame({ ...o, phase: "build", ghost: free, view: [] });
@@ -392,7 +401,7 @@ function draw(dt) {
 }
 
 function fx(dt) {
-  swing = Math.max(0, swing - dt); tracer = Math.max(0, tracer - dt); abBurst = Math.max(0, abBurst - dt); altTracer = Math.max(0, altTracer - dt); glow = Math.max(0, glow - dt * 1.5);
+  echoHit = Math.max(0, echoHit - dt * 5); swing = Math.max(0, swing - dt); tracer = Math.max(0, tracer - dt); abBurst = Math.max(0, abBurst - dt); altTracer = Math.max(0, altTracer - dt); glow = Math.max(0, glow - dt * 1.5);
   for (const f of floaters) { f.life -= dt; f.y -= 28 * dt; }
   floaters = floaters.filter((f) => f.life > 0);
   for (const q of puffs) { q.life -= dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 300 * dt; }
@@ -405,7 +414,7 @@ function absorbEvents() {
   for (const e of fight.events) {
     const v = view.find((v) => v.foe === e.foe);
     if (e.k === "hit") {
-      if (e.main) { if (e.alt) altStruck = true; else struck = true; }
+      if (e.main) { if (e.ghost) echoHit = 1; else if (e.alt) altStruck = true; else struck = true; }
       if (v) v.flash = 0.12;
       if (v && e.main && floaters.length < 8) floaters.push({ text: e.guarded ? "Guarded" : fmt(e.dealt), crit: e.crit, x: v.x - 30 + Math.random() * 50, y: (A3 && v.sy != null ? v.sy - 14 : H * GROUND - 90 * Math.min(2, H / 300)) - (floaters.length % 4) * 18, life: 0.8 });
     } else if (e.k === "seal") {
@@ -427,9 +436,12 @@ function absorbEvents() {
 
 // ---------- loop ----------
 let raf = 0, last = 0, drawAcc = 0, uiAcc = 0, saveAcc = 0;
+let lastInput = performance.now();
+for (const ev of ["pointerdown", "keydown", "wheel"]) addEventListener(ev, () => { lastInput = performance.now(); }, { capture: true, passive: true });
 function frame(now) {
   raf = requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - last) / 1000 || 0); last = now; t0 += dt;
+  s.idle = (now - lastInput) / 1000 >= C.IDLE_AFTER; // Oskar: hands off for a minute
   if (s.phase === "fight") {
     if (pauseT > 0) { pauseT -= dt; C.tickAbility(s, null, st, dt); if (pauseT <= 0) startWave(); }
     else if (fight) {
@@ -455,8 +467,10 @@ function settleAway() {
   if (TEST) return; // no away time in testing mode
   const res = C.offline(s, (Date.now() - s.seen) / 1000);
   if (res) {
-    const msg = res.waves
-      ? `Away ${dur(res.secs)}: wave ${s.wave} cleared ${fmt(res.waves)} times, +${fmt(res.scrap)} scrap.`
+    const ups = (res.ups || []).filter((u) => u.k === "mastery").map((u) => `${C.PARTS[u.id].label} mastery ${u.level}`);
+    const msg = res.dark ? `Away ${dur(res.secs)}: the Lights out pact means nothing happened.`
+      : res.waves
+      ? `Away ${dur(res.secs)}: wave ${s.wave} cleared ${fmt(res.waves)} times, +${fmt(res.scrap)} scrap.${ups.length ? " " + ups.join(", ") + "." : ""}`
       : `Away ${dur(res.secs)}: the weapon could not clear wave ${s.wave}, so nothing was gained.`;
     const el = $("away"); el.textContent = msg; el.hidden = false;
     clearTimeout(settleAway.t); settleAway.t = setTimeout(() => (el.hidden = true), 6000);
@@ -522,6 +536,14 @@ $("push").addEventListener("change", (e) => setPush(e.target.checked));
 function setPush(on) { s.push = on; $("push").checked = on; if (on) $("banner").hidden = true; }
 
 // ---------- workbench ----------
+// How many levels an Upgrade buys: 1, 10, 100 or as many as the scrap allows. Kept between visits.
+let buyN = (() => { const v = localStorage.getItem("dash.forge.buy"); return v === "max" ? Infinity : +v || 1; })();
+function upButton(i, c) {
+  if (buyN === 1) return `<button class="btn" data-act="up" data-arg="${i}" ${s.scrap < c ? "disabled" : ""} title="Upgrade (${i + 1})">Upgrade · ${fmt(c)}</button>`;
+  const b = C.bulkUp(s, i, buyN), lbl = buyN === Infinity ? (b.n ? `+${b.n}` : "Max") : `×${buyN}`;
+  return `<button class="btn" data-act="up" data-arg="${i}" ${b.n ? "" : "disabled"} title="Upgrade (${i + 1})">${lbl} · ${fmt(buyN === Infinity && !b.n ? c : b.cost)}</button>`;
+}
+const buyRow = () => `<span class="buyn">${[["1", "×1"], ["10", "×10"], ["100", "×100"], ["max", "Max"]].map(([v, t]) => `<button class="${(v === "max" ? Infinity : +v) === buyN ? "on" : ""}" data-act="buyn" data-arg="${v}">${t}</button>`).join("")}</span>`;
 // The bench is rebuilt from a string and only written when that string changes,
 // so hover and focus survive the 4-per-second refresh.
 let armed = null, lastRoll = null, held = null;
@@ -529,6 +551,7 @@ const ROLL = {
   fine: (r) => [`Enhanced to +${r.to}`, false],
   great: (r) => [`Exceptional: +${r.from} to +${r.to}`, false],
   hold: (r) => [`No change. Still +${r.to}`, false],
+  jackpot: (r) => [`Jackpot: +${r.from} straight to +${r.to}`, false],
   slip: (r) => [`Slipped back to +${r.to}`, true],
   crack: (r) => [`Cracked: +${r.from} down to +${r.to}`, true],
 };
@@ -543,7 +566,8 @@ function act(what, arg) {
       break;
     case "remove": if (C.remove(s, +arg)) restat(); break;
     case "spin": if (C.spin(s, +arg)) save(); break;
-    case "up": if (C.upgrade(s, +arg)) { setPush(true); restat(); } break;
+    case "up": if (C.upgradeN(s, +arg, buyN)) { setPush(true); restat(); } break;
+    case "buyn": buyN = arg === "max" ? Infinity : +arg; try { localStorage.setItem("dash.forge.buy", arg); } catch {} refresh(); break;
     case "menu": openMod = openMod === +arg ? null : +arg; lastBench = ""; break;
     case "milestone": if (C.buyMilestone(s, +arg)) { const m = s.build[+arg]; setPush(true); restat(); save(); banner(`${label(m.id)}: milestone ×${C.milestoneGain(m.ms - 1)}`); } break;
     case "ocmove": { const a = arg, b = $(`ocTo-${arg}`)?.value; if (C.moveOc(s, a, b)) { restat(); save(); } break; }
@@ -565,11 +589,15 @@ function act(what, arg) {
     case "perk": if (C.buyPerk(s, arg)) { restat(); save(); } break;
     case "respec": if (C.respec(s)) { restat(); save(); banner("Tree cleared. Every mark is back."); } break;
     case "patent": if (C.buyPatent(s, arg)) { restat(); save(); } break;
+    case "patron": if (C.buyPatron(s, arg)) { restat(); save(); } break;
+    case "pact": if (C.signPact(s, arg)) { restat(); save(); } break;
+    case "evolve": if (C.evolve(s, +arg)) { const m = s.build[+arg]; restat(); save(); banner(`${C.PARTS[m.id].label} evolved: ${C.EVOLVE[m.id].label}. ${C.EVOLVE[m.id].note}.`); } break;
+    case "graft": { const v = $(`graft-${arg}`)?.value; if (C.graft(s, +arg, v || null)) { restat(); save(); } break; }
     case "close": {
       const gain = C.pendingPatents(s); if (!gain) return;
       if (armed !== "close") { armed = "close"; refresh(); setTimeout(() => { armed = null; refresh(); }, 3000); return; }
       armed = null; C.closeWorkshop(s); fight = null; lastRoll = null; held = null;
-      restat(); save(); banner(`Workshop closed: +${gain} Patent${gain > 1 ? "s" : ""}.`);
+      restat(); save(); banner(`Workshop closed: +${gain} Patent${gain > 1 ? "s" : ""}.${s.patentBank > gain ? " Your Patrons stepped back: place them again." : ""}`);
       break;
     }
     case "reforge": {
@@ -666,7 +694,25 @@ function modMenu(i) {
       ? `<b>Overclocked ×${oc}</b><span>+${Math.round(C.OC_STEP * oc * 100)}% to every ${esc(label(m.id).toLowerCase())}</span>`
       : `<span>Not overclocked. Wardens drop overclocks the first time they fall in a run; every ${C.OC_EVERY}th always does.</span>`}
       <span class="fam">${seen ? `${esc(fam)} · <b>${esc(F.label)}</b>: ${esc(F.note)}` : `${esc(fam)} · its extra shows with its first overclock`}</span></div>
+    ${evoMenu(i)}
   </div>`;
+}
+// Evolution, mastery and Hedda's graft, in the module menu.
+function evoMenu(i) {
+  const m = s.build[i], E = C.EVOLVE[m.id];
+  if (!E) return "";
+  const L = C.masteryOf(s, m.id), pts = s.mastery?.[m.id] || 0, lo = C.masteryNeed(L), hi = C.masteryNeed(L + 1);
+  const why = C.canEvolve(s, i), need = C.attuneNeed(s, m.id);
+  let evo;
+  if (m.evo) evo = `<b>Evolved: ${esc(E.label)}</b><span>${esc(E.note)}. Lasts this run; while it fights, ${esc(C.PARTS[m.id].label.toLowerCase())} mastery grows.</span>`;
+  else if (m.lvl < C.EVOLVE_AT) evo = `<span>Evolves into the <b>${esc(E.label)}</b> (${esc(E.note)}) once it reaches Mk V and fights ${need} waves there.</span>`;
+  else evo = `<div class="menu-row"><span class="hint">${esc(E.label)}</span><div class="track"><i style="width:${Math.min(100, Math.round(100 * (m.att || 0) / need))}%"></i></div>
+      ${why === null || why === "Not enough scrap" ? `<button class="btn go" data-act="evolve" data-arg="${i}" ${why ? "disabled" : ""}>Evolve · ${fmt(C.evolveCost(s, m))}</button>` : `<span class="hint">${esc(why)}</span>`}</div><span>${esc(E.note)}. For this run only.</span>`;
+  const mast = `<span class="fam">Mastery <b>${L}</b> · ${L ? `every ${esc(C.PARTS[m.id].label.toLowerCase())} has ${Math.round(C.masteryShare(L) * 100)}% of the ${esc(E.label)}` : "none yet"} · next level ${Math.round(100 * (pts - lo) / (hi - lo))}%</span>`;
+  const gmax = C.graftsOf(C.pl(s, "hedda"));
+  const graftRow = gmax ? `<div class="menu-row"><span class="hint">Graft</span><select id="graft-${i}" aria-label="Graft a second type">${["", ...Object.keys(C.PARTS).filter((id) => id !== m.id)].map((id) => `<option value="${id}" ${m.g === id ? "selected" : ""}>${id ? esc(C.PARTS[id].label) : "None"}</option>`).join("")}</select>
+      <button class="btn" data-act="graft" data-arg="${i}" ${!m.g && C.graftCount(s) >= gmax ? `disabled title="All ${gmax} grafts in use"` : ""}>Set</button><span class="hint">${C.graftCount(s)}/${gmax} used</span></div>` : "";
+  return `<div class="menu-oc evo">${evo}${mast}</div>${graftRow}`;
 }
 function ocBenchHTML() {
   const have = Object.entries(s.oc || {}).filter(([, n]) => n > 0);
@@ -720,8 +766,8 @@ function benchHTML() {
     const sec = C.HEADS[m.id] && C.HEADS[s.build[m.p]?.id], fu = sec && C.fusionOf(s.build), w = sec ? st.alt : st;
     const what = !C.HEADS[m.id] ? C.describe(m.id, m.lvl) : w ? `${fmt(w.dmg)} damage · ${w.rate.toFixed(2)}/s${fu ? " · " + fu.label : ""}` : `${fu.label}: ${fu.note}`;
     return `<li class="mod${oc ? " oc" : ""}${openMod === i ? " open" : ""}"><div class="mod-top"><span class="key">${i + 1}</span>
-      <button class="name" data-act="menu" data-arg="${i}" title="Open this module"><b>${esc(label(m.id))}</b><span class="mk">${C.MARK_NAMES[mk]}</span>${oc ? `<span class="ocx">×${oc}</span>` : ""}${ready ? `<span class="ms-dot" title="A milestone upgrade is ready"></span>` : ""}</button><span class="lvl">Lv ${m.lvl}</span>
-      <button class="btn" data-act="up" data-arg="${i}" ${s.scrap < c ? "disabled" : ""} title="Upgrade (${i + 1})">Upgrade · ${fmt(c)}</button></div>
+      <button class="name" data-act="menu" data-arg="${i}" title="Open this module"><b>${esc(m.evo ? C.EVOLVE[m.id].label : label(m.id))}</b><span class="mk">${m.evo ? "Evolved" : C.MARK_NAMES[mk]}</span>${m.g ? `<span class="mk" title="Grafted">+ ${esc(C.PARTS[m.g].label)}</span>` : ""}${oc ? `<span class="ocx">×${oc}</span>` : ""}${ready ? `<span class="ms-dot" title="A milestone upgrade is ready"></span>` : ""}</button><span class="lvl">Lv ${m.lvl}</span>
+      ${upButton(i, c)}</div>
       <small>${esc(what)}</small>${openMod === i ? modMenu(i) : ""}</li>`;
   }).join("");
   const add = free > 0 && s.points > 0 ? shopHTML(true) : "";
@@ -734,6 +780,7 @@ function benchHTML() {
   </section>
   <section class="panel">
     <div class="panel-head"><h3>Modules</h3><span class="count"><b>${s.build.length}/${slots}</b> slots${s.points ? ` · <b>${s.points}</b> points` : ""}</span></div>
+    <div class="buy-row"><span class="hint">Buy</span>${buyRow()}</div>
     <ul class="mods-list">${rows}</ul>
     ${add ? `<details class="addmore"><summary>Add a module to a free slot</summary>${add}</details>` : ""}
   </section>
@@ -772,13 +819,28 @@ function metaHTML() {
     <div class="branches">${branches}</div>
     <ul class="tree caps">${caps}</ul>
     ${showPat ? `<div class="panel-head sub"><h4>Patents</h4><span class="count"><b>${s.patentBank}</b> held</span></div>
-    <div class="row"><p class="hint">Close the workshop: all ${s.marksEver || 0} marks ever earned become Patents (+${pend} now). Marks, the tree and seals are wiped; the rack stays.</p>
+    <div class="row"><p class="hint">Close the workshop: your furthest wave here (${Math.max(s.wsBest || 0, s.best)}) pays <b>+${pend}</b> Patent${pend === 1 ? "" : "s"}. Every Patent ever earned (${s.patentsEver || 0} so far) gives ×${C.SENIOR.dmg} damage and ×${C.SENIOR.scrap} scrap for good, spent or not. Marks, the tree, seals and overclocks are wiped; the rack stays.</p>
       <button class="btn${armed === "close" ? " go" : ""}" data-act="close" ${pend ? "" : "disabled"}>${armed === "close" ? `Close for +${pend}?` : "Close"}</button></div>
-    <ul class="tree">${pat}</ul>` : ""}
+    <ul class="tree">${pat}</ul>
+    ${patronsHTML()}` : ""}
     ${rack ? `<h4>Retired</h4><ol class="rack">${rack}</ol>` : ""}
   </section>`;
 }
 
+function patronsHTML() {
+  const rows = Object.entries(C.PATRONS).map(([id, P]) => {
+    const n = C.pl(s, id), c = C.patronCost(id, n);
+    return `<li class="node${n ? " has" : ""}"><div><b>${P.name}</b> <span class="lvl">${n}</span><small>${esc(P.trade)}. ${esc(P.rule)}</small><small class="per">${n ? "Now" : "At level 1"}: ${esc(P.per(Math.max(1, n)))}</small></div>
+      <button class="btn" data-act="patron" data-arg="${id}" ${s.patentBank < c ? "disabled" : ""} title="Next level: ${esc(P.per(n + 1))}">${c} pat</button></li>`;
+  }).join("");
+  const pacts = C.pl(s, "morrow") ? `<div class="panel-head sub"><h4>Pacts</h4><span class="count">×${C.pactMult(s).toFixed(2)} Patents</span></div>
+    <p class="hint">${C.pactsOpen(s) ? "Sign before this workshop clears its first wave. They last until the next close." : "Signed for this workshop. They end when you close it."}</p>
+    <ul class="tree">${Object.entries(C.PACTS).map(([id, P]) => `<li class="node${s.pacts?.[id] ? " has" : ""}"><div><b>${P.label}</b><small>${esc(P.note)}</small></div>
+      <button class="btn${s.pacts?.[id] ? " go" : ""}" data-act="pact" data-arg="${id}" ${C.pactsOpen(s) ? "" : "disabled"}>${s.pacts?.[id] ? "Signed" : "Sign"}</button></li>`).join("")}</ul>` : "";
+  return `<div class="panel-head sub"><h4>Patrons</h4><span class="count">${s.patronSpent || 0} Patents placed</span></div>
+    <p class="hint">Each Patron adds a rule. Level n costs n Patents; every close hands back all Patents placed here, to place again.</p>
+    <ul class="tree">${rows}</ul>${pacts}`;
+}
 let clearKey = "", clearSec = 0, lastBench = "", lastMeta = "";
 function refresh() {
   abilityUI();

@@ -30,6 +30,7 @@ const MAT = {
   frost: new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0, transparent: true, opacity: 0.36, depthWrite: false, clearcoat: 0.6 }),
   glass: new THREE.MeshPhysicalMaterial({ color: 0xdfe7f7, roughness: 0.04, metalness: 0.1, clearcoat: 1, transparent: true, opacity: 0.8 }),
   ghost: new THREE.LineBasicMaterial({ color: 0xa9adb4, transparent: true, opacity: 0.8 }),
+  echo: new THREE.MeshStandardMaterial({ color: 0xdfe8f4, roughness: 0.35, metalness: 0, transparent: true, opacity: 0.3, depthWrite: false, emissive: 0x4d74ff, emissiveIntensity: 0.12 }), // Ottilie's echo: frosted, see-through
   // overclocked parts: graphite panels and clear windows (phase 3b)
   graphite: new THREE.MeshStandardMaterial({ color: 0x1f2125, roughness: 0.32, metalness: 0.1 }),
   graphite2: new THREE.MeshStandardMaterial({ color: 0x33363b, roughness: 0.38, metalness: 0.1 }),
@@ -513,6 +514,7 @@ export function createArena(canvas) {
   const markMat = new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(1.4), toneMapped: false, transparent: true, opacity: 0.55, depthWrite: false });
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body); scene.add(root);
+  let echo = null; // a frosted copy of the weapon that fights beside it (Ottilie)
   let wkey = "", parts = { spins: [], rotors: [], floats: [], tip: new THREE.Object3D(), tip2: new THREE.Object3D(), size: new THREE.Vector3(1, 1, 1), center: new THREE.Vector3() }, markers = [];
   // the gun's beam: a hot core inside a soft sheath, a flash at the muzzle and one where it lands,
   // and a light at the muzzle that throws blue onto the weapon while it fires
@@ -785,7 +787,13 @@ export function createArena(canvas) {
   function frame(o) {
     const held = o.phase === "build" ? o.held : null;
     const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k, markOf(m.lvl || 0), (o.oc || {})[m.id] > 0, m.r || 0]), Math.min(15, Math.floor(o.peak / 2)), held, o.hl ?? null, MODELS.size]);
-    if (key !== wkey) { wkey = key; buildWeapon(o.build, o.peak, held, o.hl ?? null, o.oc); probeDirty = true; }
+    if (key !== wkey) { wkey = key; if (echo) { root.remove(echo); echo = null; } buildWeapon(o.build, o.peak, held, o.hl ?? null, o.oc); probeDirty = true; }
+    const wantEcho = o.phase === "fight" && !!o.echo;
+    if (wantEcho && !echo) {
+      echo = body.clone(true);
+      echo.traverse((c) => { if (c.isMesh) { c.material = MAT.echo; c.castShadow = c.receiveShadow = false; c.layers.set(0); } if (c.isLight) c.visible = false; });
+      echo.scale.setScalar(0.85); root.add(echo);
+    } else if (!wantEcho && echo) { root.remove(echo); echo = null; }
     const t = o.t;
     for (const sp of parts.spins) sp.rotation.z -= o.dt * (o.phase === "fight" ? 6 : 1.5);
     // the moving parts: the flywheel runs with the weapon's rate, the ratchet clicks round a tooth a
@@ -843,13 +851,14 @@ export function createArena(canvas) {
       else if (o.melee) { const raise = o.L.head === "weight" ? 0.5 : 0.32; rz = o.swing > 0 ? raise + (-0.1 - raise) * Math.sin(p * Math.PI * 0.5) : raise * 0.6 + Math.sin(t * 1.5) * 0.02; }
       else dx = -Math.sin(p * Math.PI) * 0.3 * Math.min(1, 6 / rate); // single shots kick; past ~6/s the sustained shake below takes over
       if (!o.melee || o.L.head === "point") { // a fast weapon never settles: it chatters against the hand
-        const amp = heat * 0.05 * (1 - Math.exp(-rate / 40)), n = Math.sin(t * 23.1) * 0.6 + Math.sin(t * 31.7) * 0.4; // levels off: a hum at 600/s, not a seizure
+        const amp = heat * 0.05 * (1 - Math.exp(-rate / 40)) * (1 - (o.calm || 0)), n = Math.sin(t * 23.1) * 0.6 + Math.sin(t * 31.7) * 0.4; // levels off: a hum at 600/s, not a seizure; a gel core soaks it up
         dx -= amp * (1.2 + 0.8 * n); rz += amp * 0.15 * Math.sin(t * 27.3 + 1.7); shake = amp * 0.3 * Math.sin(t * 29.9);
       }
       const back = Math.max(0, z.x / 2 - parts.center.x) * s; // anything hanging behind the butt stays on screen
       root.position.set(-7.7 + dx + Math.min(back, 1.6), 1.9 + shake, 0.6);
       root.rotation.set(0, -0.16, rz, "XYZ");
     }
+    if (echo) { echo.position.copy(body.position).add(v3.set(-0.8 + (o.echoHit || 0) * 0.5, 1.5 + Math.sin(t * 1.3) * 0.1, -2.4)); echo.rotation.z = 0.05 + Math.sin(t * 0.9) * 0.03; }
     root.updateMatrixWorld(true);
     const tipW = parts.tip.getWorldPosition(new THREE.Vector3());
 

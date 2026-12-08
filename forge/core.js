@@ -199,7 +199,7 @@ export function nodeOpen(s, id) { // its branch is open down to it
   return rk(s, above) > 0;
 }
 export function spentOn(s) { let t = 0; for (const id in TREE) for (let n = 0; n < rk(s, id); n++) t += TREE[id].cost(n); return t; }
-export const slotsOf = (s) => 3 + rk(s, "slots") + (s.patents?.joint || 0);
+export const slotsOf = (s) => Math.max(2, 3 + rk(s, "slots") + (s.patents?.joint || 0) - (s.pacts?.narrow ? 2 : 0)); // the Narrow frame pact takes two
 export const startPoints = (s) => 10 + 3 * rk(s, "points");
 
 export const RETIRE_WAVE = 25;
@@ -213,12 +213,14 @@ export function newRun(s) {
   return s;
 }
 export function newState() {
-  const s = { v: 4, oc: {}, ocSeen: {}, marks: 0, marksEver: 0, perks: { slots: 0, points: 0, edge: 0 }, patents: {}, patentBank: 0, closes: 0, seals: 0, rack: [], kills: 0, seen: Date.now() };
+  const s = { v: 4, oc: {}, ocSeen: {}, patrons: {}, patronSpent: 0, pacts: {}, mastery: {}, marks: 0, marksEver: 0, perks: { slots: 0, points: 0, edge: 0 }, patents: {}, patentBank: 0, closes: 0, seals: 0, rack: [], kills: 0, seen: Date.now() };
   return newRun(s);
 }
 // Old saves: count the marks already earned (held plus spent) towards Patents.
 export function upgradeSave(s) {
-  s.patents ||= {}; s.patentBank ||= 0; s.closes ||= 0; s.seals ||= 0; s.oc ||= {}; s.ocSeen ||= {}; s.bossBest ??= 0; s.v = 4;
+  s.patents ||= {}; s.patentBank ||= 0; s.patrons ||= {}; s.patronSpent ||= 0; s.pacts ||= {}; s.mastery ||= {}; s.closes ||= 0; s.seals ||= 0; s.oc ||= {}; s.ocSeen ||= {}; s.bossBest ??= 0; s.v = 4;
+  const rackBest = Math.max(0, ...(s.rack || []).map((r) => r.best || 0));
+  s.bestEver ??= Math.max(s.best || 0, rackBest); s.wsBest ??= Math.max(s.best || 0, rackBest); s.patentsEver ??= s.patentsTaken || 0;
   if (s.marksEver == null) s.marksEver = s.marks + spentOn(s);
   return s;
 }
@@ -265,7 +267,8 @@ export const abilityOf = (s) => { const f = fusionOf(s.build); return f && ABILI
 const abState = (s) => (s.ab ||= { cd: 0, on: 0, form: "spear", auto: false });
 // The stats as they stand this moment, with a running ability folded in.
 export function liveStats(s, st) {
-  const a = abilityOf(s), ab = s.ab;
+  const a = abilityOf(s), ab = s.ab, idle = idleBoost(s);
+  if (idle > 1) { st = { ...st, dmg: st.dmg * idle, alt: st.alt && { ...st.alt, dmg: st.alt.dmg * idle } }; } // Oskar: hands off, it hits harder
   if (!a || !ab || !(ab.on > 0)) return st;
   const o = { ...st, alt: st.alt && { ...st.alt } };
   if (a.id === "gunblade" && o.alt) { o.alt.allShot = true; o.alt.rate *= 2; o.alt.dmg /= 0.55; }
@@ -284,7 +287,9 @@ export function canUse(s, f) {
 export function useAbility(s, f, st, rand = Math.random) {
   if (canUse(s, f)) return null;
   const a = abilityOf(s), ab = abState(s);
-  ab.cd = a.cd;
+  ab.cd = a.cd * (st.cdX || 1); // a Servo hand recharges it faster
+  const ech = echoes(pl(s, "isak"));
+  ab.echo = ech.length ? { t: 1, left: ech } : null; // Isak: it fires again, weaker
   if (a.id === "railspear") {
     ab.form = ab.form === "rail" ? "spear" : "rail";
     if (ab.form === "rail") { ab.on = 0; strike(f, st, rand, 12, { ...st, targets: 99, cleave: 1, pierce: Math.max(st.pierce, 0.9) }); return { k: "form", form: "rail", burst: true }; } // unfolding, it fires
@@ -300,6 +305,13 @@ export function tickAbility(s, f, st, dt, rand = Math.random) {
   if (!a) return null;
   const ab = abState(s);
   ab.cd = Math.max(0, ab.cd - dt); ab.on = Math.max(0, ab.on - dt);
+  if (ab.echo && f?.foes.length && (ab.echo.t -= dt) <= 0) { // Isak's echo
+    const e = ab.echo.left.shift();
+    ab.echo = ab.echo.left.length ? { t: 1, left: ab.echo.left } : null;
+    if (a.id === "breacher") { const w = st.alt || st; strike(f, st, rand, 80 * e, { ...w, targets: Math.max(4, w.targets), cleave: Math.max(0.8, w.cleave), pierce: Math.max(0.9, w.pierce), warden: (w.warden || 1) * 1.5 }); return { k: "burst", id: a.id, echo: true }; }
+    if (a.id === "railspear" && ab.form === "rail") { strike(f, st, rand, 12 * e, { ...st, targets: 99, cleave: 1, pierce: Math.max(st.pierce, 0.9) }); return { k: "burst", id: a.id, echo: true }; }
+    ab.on += a.dur * e; return { k: "echo", id: a.id }; // a lasting one runs on for longer
+  }
   if (!ab.auto || ab.cd > 0 || !f?.foes.length) return null;
   if (a.id === "railspear" && ab.form === "spear" && ab.on > 0) return null; // let a flurry finish before unfolding again
   if (a.id === "breacher" && !f.foes.some((x) => x.type === "warden") && f.n % 5 === 0) return null; // save it for the warden
@@ -376,7 +388,7 @@ export function add(s, id, at) {
   if (canAdd(s, id, at)) return false;
   const sock = at ? openSockets(s.build, id).find((o) => sameSock(o, at)) : autoSocket(s.build, id);
   s.points -= partCost(id);
-  const n = s.build.push({ id, lvl: 2 * (s.perks.start || 0), p: sock.p, k: sock.k }) - 1; // Head start
+  const n = s.build.push({ id, lvl: Math.max(2 * (s.perks.start || 0), startLevel(s)), p: sock.p, k: sock.k }) - 1; // Head start, Running start
   if (sock.insert) { const h = s.build.find((m) => HEADS[m.id]); h.p = n; } // the head moves to the new end
   return true;
 }
@@ -409,6 +421,23 @@ export function upgrade(s, index) {
   return true;
 }
 
+// Buying several levels at once: n levels (or as many as the scrap allows, n = Infinity).
+// Returns { n, cost } for what would be bought; with n levels unaffordable, n is 0 and cost is their price.
+export function bulkUp(s, index, n) {
+  const m = s.build[index]; if (!m) return { n: 0, cost: 0 };
+  let k = 0, cost = 0, lvl = m.lvl;
+  const cap = n === Infinity ? 100000 : n;
+  while (k < cap) { const c = upCost({ id: m.id, lvl }); if (cost + c > s.scrap) break; cost += c; lvl++; k++; }
+  if (n !== Infinity && k < n) { let all = cost; for (let l = lvl; l < m.lvl + n; l++) all += upCost({ id: m.id, lvl: l }); return { n: 0, cost: all }; }
+  return { n: k, cost };
+}
+export function upgradeN(s, index, n) {
+  const b = bulkUp(s, index, n);
+  if (!b.n) return 0;
+  s.scrap -= b.cost; s.build[index].lvl += b.n;
+  return b.n;
+}
+
 // Enhancing: the whole weapon has a grade (+N). Each attempt costs scrap and draws one
 // outcome; the odds get worse as the grade climbs, and from +10 the weapon can crack.
 export const GRADE_MAX = 30;
@@ -431,6 +460,11 @@ export function enhance(s, rand = Math.random) {
   const g = s.grade;
   if (g >= GRADE_MAX || s.scrap < enhanceCost(g)) return null;
   s.scrap -= enhanceCost(g);
+  const jp = jackpotOf(pl(s, "bram"));
+  if (jp && rand() < jp) { // Bram: a jackpot skips the table
+    s.grade = Math.min(GRADE_MAX, g + jackpotJump(pl(s, "bram"))); s.fails = 0; s.peak = Math.max(s.peak, s.grade);
+    return { out: "jackpot", from: g, to: s.grade, sealed: false };
+  }
   const o = odds(g, s), r = rand();
   let out;
   if (r < o.fine) out = "fine";
@@ -527,8 +561,13 @@ export const RULES = [
 ];
 // Active rules for a build, with the guard rails applied.
 export function synergies(build, boost = 1) {
-  const out = [];
-  for (const r of RULES) for (const inst of r.find(build)) {
+  const out = [], seen = new Set();
+  // Hedda: a grafted module is two types at once, so the rules also see it as its second type
+  const views = [build, ...build.flatMap((m, i) => m.g ? [build.map((x, j) => (j === i ? { ...x, id: x.g } : x))] : [])];
+  for (const r of RULES) for (const v of views) for (const inst of r.find(v)) {
+    const key = r.id + ":" + inst.members.join(",");
+    if (seen.has(key)) continue;
+    seen.add(key);
     const x = { rule: r, ...inst };
     if (boost !== 1 && !r.cost) { // Resonance: bonus links grow stronger
       if (x.mods) x.mods = x.mods.map(([i, k, f]) => [i, k, 1 + (f - 1) * boost]);
@@ -619,17 +658,22 @@ export function stats(s) {
     for (const [i, k, f] of x.mods || []) { const m = mult.get(i) || {}; m[k] = (m[k] || 1) * f; mult.set(i, m); }
     for (const [k, v] of Object.entries(x.add || {})) add[k] += v;
   }
+  const ev = evoShares(s), gr = 1 + GRAFT_BONUS * pl(s, "hedda");
   s.build.forEach((m, i) => {
     if (!PARTS[m.id]) return;
     const mm = mult.get(i) || {};
     // a rule shrinks a cost (a negative stat) by scaling it down, and grows a bonus by scaling it up
     const boost = milestoneMult(m.ms || 0) * ocMult(s, m.id); // milestones and overclocks grow the bonuses, never the costs
-    for (const [k, x] of Object.entries(partAt(m.id, m.lvl))) sum[k] += x * (x > 0 && k !== "targets" ? boost : 1) * fx.mods * (k === "targets" || k === "taps" ? 1 : mm["*"] || 1) * (mm[k] || 1); // whole-number stats stay whole
+    const put = (id, share) => { for (const [k, x0] of Object.entries(partAt(id, m.lvl))) {
+      const x = id === "ballast" && k === "rateP" ? x0 * (1 - Math.min(1, ev.ballast || 0)) : x0; // a gimbal weight swings free
+      sum[k] += share * x * (x > 0 && k !== "targets" ? boost : 1) * fx.mods * (k === "targets" || k === "taps" ? 1 : mm["*"] || 1) * (mm[k] || 1); // whole-number stats stay whole
+    } };
+    if (m.g && PARTS[m.g]) { put(m.id, gr); put(m.g, GRAFT_SHARE * gr); } else put(m.id, 1); // Hedda's graft: its second type at half
   });
   sum.rateP += add.rateP; sum.critX += add.critX; sum.targets += add.targets;
   const ox = ocExtras(s);
   sum.crit += ox.crit; sum.rateP += ox.rateP; sum.scrapP += ox.scrapP; sum.pierce += ox.pierce; sum.taps += ox.taps;
-  const md = MODS[s.mod] || {}, twin = Math.pow(2, s.patents?.twin || 0);
+  const md = MODS[s.mod] || {}, twin = Math.pow(2, s.patents?.twin || 0), sen = seniority(s);
   const fu = fusionOf(s.build), h2m = fu ? headsOf(s.build)[1] : null;
   if (fu?.merge) for (const [k, v] of Object.entries(fu.merge)) sum[k] += v; // the second head joins the first
   // One head's strikes, with every module bonus. Soft caps, never walls: past a knee a stat
@@ -638,19 +682,33 @@ export function stats(s) {
     const L = hm ? hm.lvl : 0, headBoost = hm ? milestoneMult(hm.ms || 0) * ocMult(s, hm.id) : 1;
     let dmg = h.dmg * (1 + 0.35 * L) * Math.pow(1.07, L) * headBoost * Math.max(0.2, 1 + sum.dmgP) * fx.dmg;
     let rate = h.rate * Math.max(0.2, 1 + sum.rateP) * fx.rate * (1 + add.rateM);
-    dmg *= gradeMult(s.grade) * (1 + 0.1 * (s.perks.edge || 0)) * (1 + tv("heavy")) * (1 + (md.dmg || 0)) * twin;
-    rate *= (1 + tv("quick")) * (1 + (md.rate || 0)) / (1 + 0.05 * overweight(s));
-    const crit = ease(h.crit + sum.crit + tv("keen") + fx.crit + (md.crit || 0), 0.75, 0.95);
-    const critX = h.critX + bend(sum.critX, 3, 0.5);
-    const pierce = ease(h.pierce + sum.pierce + tv("biting") + fx.pierce + (extra.pierce || 0), 0.9, 0.99);
+    dmg *= sen.dmg * gradeMult(s.grade) * (1 + 0.1 * (s.perks.edge || 0)) * (1 + tv("heavy")) * (1 + (md.dmg || 0)) * twin * (1 + 0.1 * (ev.ballast || 0));
+    rate *= (1 + tv("quick")) * (1 + (md.rate || 0)) / (1 + 0.05 * overweight(s) * Math.max(0, 1 - (ev.flywheel || 0))); // a gyroscope carries the weight
+    rate *= (1 + 0.15 * (ev.flywheel || 0)) * (1 + 0.1 * (ev.damped || 0));
+    const rawCrit = h.crit + sum.crit + tv("keen") + fx.crit + (md.crit || 0) + (0.05 + 0.01 * Math.floor((s.wave || 0) / 20)) * (ev.standard || 0);
+    const crit = ease(rawCrit, 0.75, 0.95);
+    const critX = h.critX + bend(sum.critX, 3, 0.5) + 5 * Math.max(0, rawCrit - 0.75) * (ev.prism || 0); // a halo refractor turns spare crit chance into crit damage
+    const pierce = ease(h.pierce + sum.pierce + tv("biting") + fx.pierce + (extra.pierce || 0) + 0.2 * (ev.long || 0), 0.9, 0.99);
     const targets = Math.floor(bend(h.targets + Math.floor(sum.targets) + (extra.targets || 0), 3, 0.5));
     const cleave = targets ? ease((h.targets ? h.cleave : 0) + sum.cleave + tv("sweeping") + (extra.cleave || 0), 0.8, 1) : 0;
     return { dmg, rate, crit, critX, pierce, targets, cleave };
   };
-  const scrapX = (1 + sum.scrapP) * (1 + 0.1 * (s.perks.edge || 0)) * (1 + tv("greedy")) * twin;
+  const scrapX = (1 + sum.scrapP) * (1 + 0.1 * (s.perks.edge || 0)) * (1 + tv("greedy")) * twin * sen.scrap;
   const out = { ...strikes(hm, h), taps: 0.5 + sum.taps, scrapX,
     bounty: 1 + 0.5 * (s.perks.bounty || 0), sealP: 0.25 * (s.perks.seals || 0), warden: 1 + ox.warden };
   if (fu) out.fusion = fu.id;
+  // evolved modules (and mastered types) add rules of their own
+  if (ev.capacitor) out.pulse = { every: 12, power: 20 * ev.capacitor };
+  if (ev.ratchet) out.every4 = 1 + 2 * ev.ratchet;
+  const spray = [];
+  if (ev.lens) spray.push({ n: 2, p: 0.4 * ev.lens });
+  if (ev.coil) spray.push({ n: 2, p: 0.3 * ev.coil });
+  if (spray.length) out.spray = spray;
+  if (ev.magnet) out.wardenT = 4 * ev.magnet;
+  if (ev.servo) out.cdX = 1 / (1 + 0.33 * ev.servo);
+  if (ev.damped) out.calm = Math.min(1, ev.damped);
+  const kc = carryOf(pl(s, "kestrel")); if (kc) out.carry = kc;
+  const gh = ghostOf(s); if (gh) out.ghost = gh;
   if (fu?.id === "railspear") { // two forms, switched with Transform: no second stream, one or the other
     out.form = s.ab?.form === "rail" ? "rail" : "spear";
     if (out.form === "rail") { // the rails fold out round the tip and fire it: slow, charged, through the line
@@ -678,7 +736,7 @@ export const FOES = {
   brute:   { label: "Brute",   hp: 4.2, armour: 0,   scrap: 3.2, r: 30 },
   bulwark: { label: "Bulwark", hp: 1.2, armour: .5,  scrap: 2,   r: 24, guard: 4 },
 };
-export const hpAt = (n) => 8 * Math.pow(1.19, n - 1);
+export const hpAt = (n) => 8 * Math.pow(1.19, n - 1) * (n > SENIOR.hpPast ? Math.pow(SENIOR.hpExtra, n - SENIOR.hpPast) : 1); // foes toughen faster past wave 1000
 export const armourAt = (n) => 0.06 * hpAt(n);
 export const scrapAt = (n) => 0.6 * Math.pow(1.1, n - 1);
 export const isBoss = (n) => n % 5 === 0;
@@ -703,9 +761,9 @@ export function waveFoes(n) {
   return out;
 }
 
-export function spawn(n) {
+export function spawn(n, hpX = 1) {
   return waveFoes(n).map((f) => {
-    const F = FOES[f.type], hard = f.type === "warden" && isMilestoneWarden(n), hp = hpAt(n) * F.hp * (hard ? 2.2 : 1);
+    const F = FOES[f.type], hard = f.type === "warden" && isMilestoneWarden(n), hp = hpAt(n) * F.hp * (hard ? 2.2 : 1) * hpX;
     return { type: f.type, hp, max: hp, armour: armourAt(n) * F.armour * (hard ? 1.4 : 1), scrap: scrapAt(n) * F.scrap * (hard ? 2 : 1), guard: F.guard || 0, hard };
   });
 }
@@ -716,38 +774,65 @@ export const hitOn = (dmg, foe, pierce) => Math.max(dmg * 0.12, dmg - foe.armour
 // ---------- combat ----------
 // One wave in progress. The page calls step() every frame; offline progress and the
 // "clear time" readout run the same rules faster, with a seeded random source.
-export function newFight(n) { return { n, foes: spawn(n), t: timeFor(n), cd: 0.4, gained: 0, events: [] }; }
+// `o` (from fightOpts) carries what the workshop changes about a wave: Pacts, Rush waves, a lodestone.
+export function newFight(n, o = {}) {
+  const rush = !!o.rush && isRush(n);
+  const foes = rush ? [].concat(spawn(n, o.hp), spawn(n, o.hp), spawn(n, o.hp)) : spawn(n, o.hp);
+  const t = timeFor(n) * (o.time || 1) * (rush ? 1.25 : 1) + (rush ? o.rush : 0) + (isBoss(n) ? o.wardenT || 0 : 0);
+  return { n, foes, t, cd: 0.4, gained: 0, events: [], rush, hits: 0 };
+}
+export function fightOpts(s, st) {
+  return { hp: s.pacts?.hard ? PACT_HP : 1, time: s.pacts?.swift ? PACT_TIME : 1, rush: pl(s, "ludo") ? 1 + pl(s, "ludo") : 0, wardenT: st?.wardenT || 0 };
+}
 
 // `w` is the head striking: the stats themselves, or st.alt for a hybrid's second head.
 function strike(f, st, rand, power = 1, w = st) {
   const front = f.foes[0];
   if (!front) return;
-  const alt = w !== st, crit = rand() < w.crit, dmg = w.dmg * power * (crit ? w.critX : 1);
+  const alt = w !== st, crit = rand() < w.crit;
+  if (!alt && st.every4 && ++f.hits % 4 === 0) power *= st.every4; // an escapement: every 4th strike lands hard
+  const dmg = w.dmg * power * (crit ? w.critX : 1);
   const hit = (foe, d, main) => {
     if (foe.guard > 0) { foe.guard = alt && w.guardBreak ? 0 : foe.guard - 1; f.events.push({ k: "hit", foe, dealt: 0, crit: false, main, guarded: true, alt }); return; } // the guard takes it
     const dealt = hitOn(foe.type === "warden" ? d * (w.warden || 1) : d, foe, w.pierce);
     foe.hp -= dealt;
-    f.events.push({ k: "hit", foe, dealt, crit: crit && main, main, alt });
+    f.events.push({ k: "hit", foe, dealt, crit: crit && main, main, alt, ghost: !!w.ghost });
   };
   hit(front, dmg, true);
   for (let i = 1; i <= w.targets && i < f.foes.length; i++) hit(f.foes[i], dmg * w.cleave, false);
-  for (let i = f.foes.length - 1; i >= 0; i--) if (f.foes[i].hp <= 0) {
+  if (!alt) for (const c of st.spray || []) for (let i = 1; i <= c.n && i < f.foes.length; i++) hit(f.foes[i], dmg * c.p, false); // prism array, arc coil
+  const kill = (i) => {
     const foe = f.foes[i];
     f.foes.splice(i, 1);
     const bounty = foe.type === "warden" ? st.bounty || 1 : 1; // Warden bounty
     f.gained += foe.scrap * st.scrapX * bounty;
     f.events.push({ k: "kill", foe, scrap: foe.scrap * st.scrapX * bounty });
     if (foe.type === "warden" && st.sealP && rand() < st.sealP) f.events.push({ k: "seal" }); // Warden seals
+  };
+  let spill = 0;
+  for (let i = f.foes.length - 1; i >= 0; i--) if (f.foes[i].hp <= 0) { spill += -f.foes[i].hp * (st.carry || 0); kill(i); }
+  while (spill > 0 && f.foes.length) { // Kestrel: what a kill had left over runs on into the next foe, and on down the line
+    const nx = f.foes[0];
+    nx.hp -= spill;
+    f.events.push({ k: "hit", foe: nx, dealt: spill, crit: false, main: false, alt, carry: true });
+    spill = nx.hp <= 0 ? -nx.hp * st.carry : 0;
+    if (nx.hp <= 0) kill(0);
   }
   if (!alt && (st.alt?.allShot || (crit && st.alt?.critShot))) strike(f, st, rand, 1, st.alt); // Gunblade: a crit cut (or any, overheated) fires a shot at once
 }
 
+export const STRIKE_CAP = 60;
 // Advance a fight. Returns "won", "lost" or null while it runs.
 export function step(f, st, dt, rand = Math.random) {
   if (!f.foes.length) return "won";
   f.t -= dt; f.cd -= dt;
-  while (f.cd <= 0 && f.foes.length) { strike(f, st, rand); f.cd += 1 / st.rate; }
-  if (st.alt) { f.cd2 = (f.cd2 ?? 0.25) - dt; while (f.cd2 <= 0 && f.foes.length) { strike(f, st, rand, 1, st.alt); f.cd2 += 1 / st.alt.rate; } }
+  // Past STRIKE_CAP strikes a second, strikes are grouped: fewer, each carrying several hits' damage.
+  // The same damage per second, without thousands of strikes a frame at very high rates.
+  const per = (w) => Math.max(1, w.rate / STRIKE_CAP);
+  while (f.cd <= 0 && f.foes.length) { strike(f, st, rand, per(st)); f.cd += per(st) / st.rate; }
+  if (st.alt) { f.cd2 = (f.cd2 ?? 0.25) - dt; while (f.cd2 <= 0 && f.foes.length) { strike(f, st, rand, per(st.alt), st.alt); f.cd2 += per(st.alt) / st.alt.rate; } }
+  if (st.ghost) { f.cd3 = (f.cd3 ?? 0.6) - dt; while (f.cd3 <= 0 && f.foes.length) { strike(f, st, rand, 1, st.ghost); f.cd3 += 1 / st.ghost.rate; } } // Ottilie's echo
+  if (st.pulse) { f.pt = (f.pt ?? st.pulse.every) - dt; if (f.pt <= 0 && f.foes.length) { strike(f, st, rand, st.pulse.power); f.pt += st.pulse.every; f.events.push({ k: "pulse" }); } } // a cell bank lets go
   if (!f.foes.length) return "won";
   return f.t <= 0 ? "lost" : null;
 }
@@ -757,7 +842,7 @@ export const tap = (f, st, rand = Math.random) => strike(f, st, rand, st.taps);
 
 // Seconds the weapon needs for wave n with no tapping, or Infinity if it stalls.
 export function clearTime(s, n, st = stats(s)) {
-  const f = newFight(n), rand = rng(n * 7 + 1), dt = 0.05;
+  const f = newFight(n, fightOpts(s, st)), rand = rng(n * 7 + 1), dt = 0.05;
   let el = 0;
   for (;;) {
     const r = step(f, st, dt, rand); el += dt; f.events.length = 0;
@@ -771,13 +856,15 @@ export function offline(s, secs) {
   const shift = s.perks.shift || 0; // Long shift: a longer cap, a better rate
   secs = Math.min(secs, (8 + 4 * shift) * 3600);
   if (secs < 30 || s.phase !== "fight") return null;
-  const st = stats(s), n = s.wave, ct = clearTime(s, n, st);
-  if (!(ct < timeFor(n))) return { secs, waves: 0, scrap: 0 };
-  const waves = Math.floor((secs * (0.6 + 0.05 * shift)) / (ct + 1.5));
-  const total = waves * spawn(n).reduce((a, f) => a + f.scrap, 0) * st.scrapX;
+  if (s.pacts?.dark) return { secs, waves: 0, scrap: 0, dark: true }; // the Lights out pact
+  const st = liveStats({ ...s, idle: true, ab: null }, stats(s)), n = s.wave, ct = clearTime(s, n, st), o = fightOpts(s, st);
+  if (!(ct < newFight(n, o).t)) return { secs, waves: 0, scrap: 0 };
+  const waves = Math.floor((secs * offlineRate(s)) / (ct + 1.5));
+  const foes = newFight(n, o).foes, total = waves * foes.reduce((a, f) => a + f.scrap, 0) * st.scrapX;
   s.scrap += total;
-  s.kills += waves * spawn(n).length;
-  return { secs, waves, scrap: Math.floor(total) };
+  s.kills += waves * foes.length;
+  const ups = clearedWaves(s, waves);
+  return { secs, waves, scrap: Math.floor(total), ups };
 }
 
 export const marksFor = (best) => (best < RETIRE_WAVE ? 0 : Math.floor(Math.pow(best - RETIRE_WAVE + 6, 1.3) / 6) + 1);
@@ -785,8 +872,9 @@ export const marksFor = (best) => (best < RETIRE_WAVE ? 0 : Math.floor(Math.pow(
 export function retire(s) {
   const gain = marksFor(s.best);
   if (!gain) return 0;
-  const h = headOf(s);
-  s.rack.unshift({ name: s.name?.name || "Unnamed", kind: h ? HEADS[h.id].kind : "", parts: s.build.map((m) => m.id), grade: s.peak, best: s.best, at: Date.now() });
+  const h = headOf(s), st = stats(s);
+  s.rack.unshift({ name: s.name?.name || "Unnamed", kind: h ? HEADS[h.id].kind : "", parts: s.build.map((m) => m.id), build: s.build.map((m) => ({ id: m.id, p: m.p, k: m.k, r: m.r, lvl: m.lvl })),
+    grade: s.peak, best: s.best, at: Date.now(), dmg: st.dmg, rate: st.rate, crit: st.crit, critX: st.critX }); // its numbers, for Ottilie's echo
   s.rack = s.rack.slice(0, 24);
   s.marks += gain; s.marksEver = (s.marksEver || 0) + gain;
   newRun(s);
@@ -814,22 +902,39 @@ export function respec(s) {
 }
 
 // ---------- Patents: closing the workshop ----------
-// A deeper reset above retiring. Every mark ever earned turns into Patents, then
-// marks, the tree, seals and the current weapon are wiped. Retired weapons stay
-// on the rack. Patents buy far stronger upgrades than marks.
-export const patentsFor = (marksEver) => Math.floor(Math.sqrt(Math.max(0, marksEver) / 5));
-export const pendingPatents = (s) => Math.max(0, patentsFor(s.marksEver || 0) - (s.patentsTaken || 0));
+// A deeper reset above retiring, and the game's long loop. Closing pays Patents for the
+// furthest wave this workshop reached; then marks, the tree, seals and overclocks are wiped.
+// Retired weapons stay on the rack. Every Patent ever earned makes all later weapons stronger
+// (SENIOR), whether or not it is spent, so each close should carry the player past their old
+// record, and a few closes make today's furthest wave easy. Spent Patents buy upgrades on top.
+export const patentsFor = (wave) => (wave < RETIRE_WAVE ? 0 : Math.floor(Math.pow(wave / RETIRE_WAVE, 1.3)));
+export const pendingPatents = (s) => { const w = Math.max(s.wsBest || 0, s.best || 0); return w < RETIRE_WAVE ? 0 : Math.floor(Math.pow(w / RETIRE_WAVE, 1.3) * pactMult(s)); };
+export const SENIOR = { dmg: 1.6, scrap: 1.3, knee: 60, taper: 0.75, hpPast: 1000, hpExtra: 1.03 }; // per Patent ever earned
+// Seniority tapers: full strength for the first SENIOR.knee Patents, then each one counts for less
+// (the count past the knee is raised to SENIOR.taper), so closes slow down instead of running away.
+export const seniorCount = (P) => (P <= SENIOR.knee ? P : SENIOR.knee + Math.pow(P - SENIOR.knee, SENIOR.taper));
+export const seniority = (s) => { const e = seniorCount(s.patentsEver || 0); return { dmg: Math.pow(SENIOR.dmg, e), scrap: Math.pow(SENIOR.scrap, e) }; };
+// Every wave reached counts towards the run, the workshop and the all-time record.
+export function noteWave(s) {
+  if (s.wave > s.best) s.best = s.wave;
+  s.wsBest = Math.max(s.wsBest || 0, s.best); s.bestEver = Math.max(s.bestEver || 0, s.best);
+}
 export const PATENTS = {
   twin:   { label: "Twin dies",     max: 99, cost: (n) => Math.pow(2, n), note: (n) => `×${Math.pow(2, n)} damage and scrap` },
   joint:  { label: "Standing joint", max: 3, cost: (n) => 3 + 3 * n,     note: (n) => `+${n} module slot${n === 1 ? "" : "s"}, kept through every close` },
   rework: { label: "Rework",        max: 1,  cost: () => 4,              note: () => "take a forged weapon back to the bench to rearrange it, for scrap" },
-  start:  { label: "Running start", max: 3,  cost: (n) => 4 + 4 * n,     note: (n) => `weapons start at wave ${1 + 10 * n}` },
+  start:  { label: "Running start", max: 3,  cost: (n) => 4 + 4 * n,     note: (n) => `weapons start at ${[0, 25, 40, 55][n]}% of your furthest wave, modules levelled to match` },
 };
-export const startWave = (s) => 1 + 10 * (s.patents?.start || 0);
+// Running start: a share of the furthest wave ever reached, and modules bought at a level that can fight there.
+const START_SHARE = [0, 0.25, 0.4, 0.55];
+export const startWave = (s) => Math.max(1, Math.floor((s.bestEver || 0) * START_SHARE[Math.min(3, s.patents?.start || 0)]));
+export const startLevel = (s) => (s.patents?.start ? Math.floor(startWave(s) * 0.7) : 0);
 export function closeWorkshop(s) {
   const gain = pendingPatents(s);
   if (!gain) return 0;
-  s.patentBank += gain; s.patentsTaken = (s.patentsTaken || 0) + gain; s.closes = (s.closes || 0) + 1;
+  s.patentBank += gain; s.patentsTaken = (s.patentsTaken || 0) + gain; s.patentsEver = (s.patentsEver || 0) + gain; s.closes = (s.closes || 0) + 1;
+  s.wsBest = 0;
+  s.patentBank += s.patronSpent || 0; s.patronSpent = 0; s.patrons = {}; s.pacts = {}; // Patrons step back to be placed again; Pacts end with the workshop
   s.marks = 0; s.seals = 0; s.oc = {};   // overclocks go with the workshop; what each family does stays known
   for (const id in TREE) s.perks[id] = 0;
   newRun(s);
@@ -839,7 +944,7 @@ export function buyPatent(s, id) {
   const P = PATENTS[id], n = s.patents[id] || 0;
   if (!P || n >= P.max || s.patentBank < P.cost(n)) return false;
   s.patentBank -= P.cost(n); s.patents[id] = n + 1;
-  if (id === "start" && s.phase === "build") s.wave = s.best = Math.max(s.best, startWave(s));
+  if (id === "start" && s.phase === "build") { s.wave = s.best = Math.max(s.best, startWave(s)); for (const m of s.build) m.lvl = Math.max(m.lvl, startLevel(s)); }
   return true;
 }
 // Rework (a Patent): a forged weapon goes back to the bench. Levels stay with the
@@ -849,6 +954,161 @@ export function rework(s) {
   if (!s.patents?.rework || s.phase !== "fight" || s.scrap < reworkCost(s)) return false;
   s.scrap -= reworkCost(s); s.phase = "build"; s.reworking = true;
   return true;
+}
+
+// ---------- Patrons ----------
+// Backers of the workshop, bought with Patents. Each adds a rule to the game rather than a
+// percentage; levels make the rule stronger. No caps: where a rule could break the game it
+// bends past a knee instead. Every close hands back all Patents spent on them, to place again.
+export const PATRONS = {
+  ottilie: { name: "Ottilie Marr", trade: "Ghost-smith", rule: "Your last retired weapon comes back as a frosted echo and fights beside you.",
+    per: (n) => `the echo hits for ${n * 5}% of that weapon's final damage` },
+  kestrel: { name: "Kestrel Dunne", trade: "Breaker", rule: "Overkill carries: what a kill had left over hits the next foe, and can run on down the wave.",
+    per: (n) => `${Math.round(carryOf(n) * 100)}% of overkill carries` },
+  bram:    { name: "Bram Kettle", trade: "Gambler", rule: "Enhance can hit a jackpot that skips the odds table.",
+    per: (n) => `${(jackpotOf(n) * 100).toFixed(1)}% jackpot chance, +${jackpotJump(n)} grades` },
+  isak:    { name: "Isak Wren", trade: "Echo-caller", rule: "Abilities echo: a second after one, it fires again, weaker. Lasting ones run on for longer.",
+    per: (n) => `echo${echoes(n).length > 1 ? "es" : ""} at ${echoes(n).map((e) => Math.round(e * 100) + "%").join(", ")}` },
+  morrow:  { name: "Morrow Pike", trade: "Pact-keeper", rule: "Before a workshop's first wave, sign Pacts that make it harder. Each one multiplies the Patents its close pays.",
+    per: (n) => `each Pact +${Math.round(pactEach(n) * 100)}% Patents` },
+  hedda:   { name: "Hedda Lark", trade: "Grafter", rule: "Graft a module so it is two types at once: it gives the second type's bonus at half, and counts as both for links and mastery.",
+    per: (n) => `${graftsOf(n)} graft${graftsOf(n) > 1 ? "s" : ""}, grafted modules +${Math.round(GRAFT_BONUS * n * 100)}%` },
+  ludo:    { name: "Ludo Venn", trade: "Clockmaker", rule: "Every wave ending in 8 is a Rush: three waves' worth of foes at once, and a scrap jackpot if you clear it.",
+    per: (n) => `Rush pays ×${rushPay(n)} its scrap, timer +${1 + n} s` },
+  oskar:   { name: "Oskar Brandt", trade: "Night watchman", rule: "Idle pays: time away runs closer to live speed, and after a minute with your hands off the weapon hits harder.", flat: true,
+    per: (n) => `away at ${Math.round(offlineRateAt(n, 0) * 100)}% speed, idle damage +${n * 5}%` },
+};
+export const pl = (s, id) => s.patrons?.[id] || 0;
+export const patronCost = (id, n) => (PATRONS[id].flat ? 1 : n + 1); // level n+1 costs n+1 Patents
+export function buyPatron(s, id) {
+  if (!PATRONS[id]) return false;
+  const n = pl(s, id), c = patronCost(id, n);
+  if (s.patentBank < c) return false;
+  s.patentBank -= c; s.patronSpent = (s.patronSpent || 0) + c; (s.patrons ||= {})[id] = n + 1;
+  return true;
+}
+export const carryOf = (n) => (n ? ease(0.1 * n, 0.7, 1) : 0);
+export const jackpotOf = (n) => (n ? ease(0.01 * n, 0.1, 0.2) : 0);
+export const jackpotJump = (n) => (n >= 10 ? 10 : 5);
+export function echoes(n) { const out = []; let x = 0.1 * n; while (x > 0 && out.length < 3) { out.push(Math.min(1, x)); x = (x - 1) * 0.5; } return out; }
+export const GRAFT_SHARE = 0.5, GRAFT_BONUS = 0.02;
+export const graftsOf = (n) => (n ? 1 + Math.floor(n / 5) : 0);
+export const rushPay = (n) => 2 + 0.5 * n;
+export const isRush = (n) => n % 10 === 8;
+export const offlineRateAt = (oskar, shift) => ease(0.6 + 0.05 * shift + 0.04 * oskar, 0.85, 1);
+export const offlineRate = (s) => offlineRateAt(pl(s, "oskar"), s.perks?.shift || 0);
+export const IDLE_AFTER = 60;
+export const idleBoost = (s) => (s.idle && pl(s, "oskar") ? 1 + 0.05 * pl(s, "oskar") : 1);
+export function ghostOf(s) { // Ottilie: the last weapon on the rack, as an echo
+  const n = pl(s, "ottilie"), r = s.rack?.[0];
+  if (!n || !r || !r.dmg) return null;
+  return { dmg: r.dmg * 0.05 * n, rate: Math.min(r.rate || 1, 8), crit: r.crit || 0, critX: r.critX || 2, pierce: 0.5, targets: 0, cleave: 0, warden: 1, ghost: true };
+}
+// Rush: a cleared Rush wave pays its scrap again, and more.
+export const rushBonus = (s, f) => (f?.rush ? f.gained * (rushPay(pl(s, "ludo")) - 1) : 0);
+// Pacts, signed with Morrow before a workshop's first wave; they end at the next close.
+export const PACTS = {
+  swift:  { label: "Swift foes",   note: "every wave timer is 30% shorter" },
+  hard:   { label: "Hardened",     note: "foes have 60% more health" },
+  narrow: { label: "Narrow frame", note: "two fewer module slots" },
+  dark:   { label: "Lights out",   note: "nothing happens while you are away" },
+};
+export const PACT_TIME = 0.7, PACT_HP = 1.6;
+export const pactEach = (n) => 0.2 + 0.05 * n;
+export const pactsOpen = (s) => pl(s, "morrow") > 0 && !(s.wsBest > 0); // only before the workshop's first wave is cleared
+export const pactMult = (s) => { const k = Object.values(s.pacts || {}).filter(Boolean).length; return k && pl(s, "morrow") ? Math.pow(1 + pactEach(pl(s, "morrow")), k) : 1; };
+export function signPact(s, id, on = !s.pacts?.[id]) {
+  if (!PACTS[id] || !pactsOpen(s)) return false;
+  (s.pacts ||= {})[id] = !!on;
+  return true;
+}
+// Hedda's grafts
+export const graftCount = (s) => s.build.filter((m) => m.g).length;
+export function graft(s, i, id) {
+  const m = s.build[i];
+  if (!m || !PARTS[m.id]) return false;
+  if (!id) { delete m.g; return true; }
+  if (!PARTS[id] || id === m.id || (!m.g && graftCount(s) >= graftsOf(pl(s, "hedda")))) return false;
+  m.g = id; return true;
+}
+
+// ---------- evolution and mastery ----------
+// A Mk V module that has fought for long enough can evolve into a rare variant, for the rest
+// of the run. While an evolved module fights, its type gains mastery, and mastery is kept for
+// good: each level gives every module of that type more of the variant's rule (20%, 36%, ...,
+// never quite all of it), and makes the next evolution come sooner.
+export const EVOLVE = {
+  flywheel:  { label: "Gyroscope",      note: "+15% rate, and extra weight no longer slows the weapon" },
+  lens:      { label: "Prism array",    note: "every strike splits: two more foes take 40% of it" },
+  coil:      { label: "Arc coil",       note: "hits arc on to two more foes at 30%" },
+  capacitor: { label: "Cell bank",      note: "stores charge and lets go a 20× pulse every 12 s" },
+  ratchet:   { label: "Escapement",     note: "every 4th strike hits ×3" },
+  ballast:   { label: "Gimbal weight",  note: "no rate cost, and +10% damage" },
+  prism:     { label: "Halo refractor", note: "crit chance past 75% becomes crit damage, ×5" },
+  magnet:    { label: "Lodestone",      note: "+4 s on warden timers" },
+  standard:  { label: "Moulded grip",   note: "+5% crit chance, and 1% more every 20 waves" },
+  long:      { label: "Pole haft",      note: "+20% pierce" },
+  damped:    { label: "Gel core",       note: "+10% rate, and no recoil shake" },
+  servo:     { label: "Servo hand",     note: "abilities recharge 25% faster" },
+};
+export const EVOLVE_AT = 100;
+// Mastery points come only from new waves (past the run's best), not from farming or time away.
+export const MASTERY_BASE = 500, MASTERY_GROW = 1.6;
+export const masteryNeed = (L) => MASTERY_BASE * (Math.pow(MASTERY_GROW, L) - 1) / (MASTERY_GROW - 1); // points for level L: 500, 1300, 2580, ...
+export const masteryLevel = (pts) => (pts > 0 ? Math.floor(Math.log(pts * (MASTERY_GROW - 1) / MASTERY_BASE + 1) / Math.log(MASTERY_GROW) + 1e-9) : 0);
+export const masteryShare = (L) => 1 - Math.pow(0.8, L);
+export const masteryOf = (s, id) => masteryLevel(s.mastery?.[id] || 0);
+export const attuneNeed = (s, id) => Math.round(20 + 40 * Math.pow(0.95, masteryOf(s, id)));
+export const evoCount = (s) => s.build.filter((m) => m.evo).length;
+export const evolveCost = (s, m) => Math.ceil(8 * upCost({ id: m.id, lvl: Math.max(EVOLVE_AT, m.lvl) }) * Math.pow(1.25, evoCount(s)));
+export function canEvolve(s, i) {
+  const m = s.build[i];
+  if (!m || !EVOLVE[m.id]) return "Heads don't evolve";
+  if (m.evo) return "Already evolved";
+  if (m.lvl < EVOLVE_AT) return `Evolves from Mk V (Lv ${EVOLVE_AT})`;
+  if ((m.att || 0) < attuneNeed(s, m.id)) return `${attuneNeed(s, m.id) - Math.floor(m.att || 0)} more waves`;
+  if (s.scrap < evolveCost(s, m)) return "Not enough scrap";
+  return null;
+}
+export function evolve(s, i) {
+  if (canEvolve(s, i)) return false;
+  const m = s.build[i];
+  s.scrap -= evolveCost(s, m); m.evo = true;
+  return true;
+}
+// How much of each variant's rule the weapon has: 1 for an evolved module (a quarter more per
+// extra evolved copy), else the mastery share, for each type on the weapon.
+export function evoShares(s) {
+  const out = {};
+  for (const m of s.build) for (const id of [m.id, m.g]) {
+    if (!id || !EVOLVE[id]) continue;
+    const L = masteryOf(s, id);
+    if (L && !(id in out)) out[id] = masteryShare(L);
+  }
+  const evo = {};
+  for (const m of s.build) if (m.evo) evo[m.id] = (evo[m.id] || 0) + 1;
+  for (const [id, c] of Object.entries(evo)) out[id] = 1 + 0.25 * (c - 1);
+  return out;
+}
+// Waves cleared: Mk V modules attune, evolved ones grow their type's mastery.
+// Returns the mastery levels gained and the modules that just became ready to evolve.
+export function clearedWaves(s, k = 1, fresh = 0) {
+  if (!(k > 0)) return [];
+  const ups = [], evo = {};
+  for (const m of s.build) {
+    if (!EVOLVE[m.id]) continue;
+    if (m.evo) { evo[m.id] = (evo[m.id] || 0) + 1; if (m.g && EVOLVE[m.g]) evo[m.g] = (evo[m.g] || 0) + 1; continue; }
+    if (m.lvl >= EVOLVE_AT) { const need = attuneNeed(s, m.id), was = m.att || 0; m.att = was + k; if (was < need && m.att >= need) ups.push({ k: "ready", id: m.id }); }
+  }
+  s.mastery ||= {};
+  for (const [id, c] of Object.entries(evo)) {
+    const was = masteryOf(s, id);
+    if (!fresh) continue;
+    s.mastery[id] = (s.mastery[id] || 0) + fresh * (1 + 0.5 * (c - 1));
+    const now = masteryOf(s, id);
+    if (now > was) ups.push({ k: "mastery", id, level: now });
+  }
+  return ups;
 }
 
 // Fallback name generator for when the local model is off.
