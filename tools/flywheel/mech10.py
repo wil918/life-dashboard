@@ -1,0 +1,290 @@
+# Mech look, round 16: clear glass shells over a chrome frame (ref: chrome-and-clear figure), a
+# cell-tower array on the back (white radomes, galvanised brackets, cables), violin f-hole lines on the
+# torso, thicker thighs and a fuller bust. Built on the round 14 sections.
+# Round 14 notes: angled inset lines instead of stuck-on plates, and mechanical joint sections.
+# The shells are cut at angles near every joint (boolean half-spaces), leaving gaps where dark
+# mechanisms show: a segmented waist, hip pivots, knee axles with pistons, ankle ring stacks, elbow hinges.
+# python3 mech9.py <out.png> [scale] [yaw] [close]
+import sys, math
+sys.path.insert(0, "/home/user/fly")
+import bpy
+from mathutils import Vector
+import fly
+from fly import link, smooth
+import mech6 as M
+from mech7 import patch, surf
+import mech8
+from mech8 import dot
+L, D, J = "glassS", "chrome", "chrome"
+mech8.J = J
+from mech6 import V, ball, ring, rod, plate, helm, sculpt, cut, HIP, KNEE, ANKLE, SHOULDER, ELBOW, WRIST, WAIST, NECK, HEAD
+
+def slice_(ob, p, n):
+    """Remove everything on the +n side of the plane through p."""
+    n = Vector(n).normalized(); p = Vector(p)
+    bpy.ops.mesh.primitive_cube_add(size=20, location=p + n * 10); c = bpy.context.object
+    c.rotation_mode = 'QUATERNION'; c.rotation_quaternion = n.to_track_quat('Z', 'Y')
+    c.hide_render = True; c.hide_viewport = True
+    m = ob.modifiers.new("slice", 'BOOLEAN'); m.operation = 'DIFFERENCE'; m.object = c; m.solver = 'EXACT'
+    return ob
+
+def groove(rows, bumps, pts, w=0.026, m="chrome", step=0.025):
+    """An inset line along a path of (angle deg, z) points on a shell."""
+    import bmesh
+    samp = []
+    for (a0, z0), (a1, z1) in zip(pts, pts[1:]):
+        p0, p1 = surf(rows, bumps, z0, a0, 0), surf(rows, bumps, z1, a1, 0)
+        n = max(2, int((p1 - p0).length / step))
+        for i in range(n): t = i / n; samp.append((a0 + (a1 - a0) * t, z0 + (z1 - z0) * t))
+    samp.append(pts[-1])
+    P = [surf(rows, bumps, z, a, 0.004) for a, z in samp]
+    me = bpy.data.meshes.new("groove"); bm = bmesh.new(); prev = None
+    for i, p in enumerate(P):
+        tg = (P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]).normalized()
+        c = surf(rows, bumps, samp[i][1], samp[i][0], -0.3); nrm = (p - c); nrm.z = 0; nrm.normalize()
+        sd = tg.cross(nrm).normalized() * (w / 2)
+        cur = (bm.verts.new(p + sd), bm.verts.new(p - sd))
+        if prev: bm.faces.new((prev[0], prev[1], cur[1], cur[0]))
+        prev = cur
+    bm.to_mesh(me); bm.free()
+    ob = bpy.data.objects.new("groove", me); fly.COL.objects.link(ob); link(ob, m)
+    so = ob.modifiers.new("t", 'SOLIDIFY'); so.thickness = 0.014; so.offset = 0
+    return ob
+
+def mirror_pts(pts): return [(-a, z) for a, z in pts]
+
+def grooves(rows, bumps, pts, **k):
+    groove(rows, bumps, pts, **k); groove(rows, bumps, mirror_pts(pts), **k)
+
+def torso():
+    C, CB, Pv, PB = M.CHEST, M.CHEST_BUMPS, M.PELVIS, M.PELVIS_BUMPS
+    pel = sculpt(Pv, PB, L)
+    for s in (-1, 1): cut(pel, V(s * 0.96, 0.08, 7.35), 0.78, (1.15, 1.25, 1.1))
+    slice_(pel, V(0, 0, 9.95), (0, 0, 1))                          # pelvis ends well below the chest
+    ch = sculpt(C, CB, L)
+    for s in (-1, 1):
+        cut(ch, SHOULDER(s), 0.36)
+        slice_(ch, V(0, 0, 10.45), (s * 0.22, 0, -1))              # chest bottom cut to a point at the centre
+    # waist: a dark segmented column with gaps between its rings
+    rod(V(0, 0.05, 9.7), V(0, 0.02, 10.75), 0.34, J)
+    for i, z in enumerate((9.98, 10.18, 10.38)):
+        r = 0.5 + 0.03 * i
+        bpy.ops.mesh.primitive_cylinder_add(vertices=40, radius=1, depth=0.12, location=(0, 0.03, z)); o = bpy.context.object
+        o.scale = (r * 1.12, r * 0.8, 1); smooth(link(o, D), 0.03)
+    for s in (-1, 1): rod(V(s * 0.38, 0.25, 9.75), V(s * 0.42, 0.25, 10.6), 0.035, "metal")   # side pistons
+    # neck
+    ball(NECK, 0.2, J); rod(NECK, HEAD + V(0, 0.04, -0.6), 0.15, J); ball(HEAD + V(0, 0.04, -0.62), 0.2, J)
+    # dark centre panel, now with angled edges
+    # belly window: a cavity behind dark frosted glass, a lit core inside
+    if "smoke" not in fly.M: fly.mat("smoke", (0.35, 0.4, 0.48), 0.3, trans=1.0)
+    cut(pel, V(0, -0.2, 8.75), 0.4, (0.95, 1.2, 2.7))
+    ball(V(0, 0.02, 8.75), 0.4, D, (0.95, 0.6, 2.6))                     # dark back wall of the cavity
+    patch(Pv, PB, -24, 24, 7.55, 9.9, m="smoke", off=0.0, th=0.03, bot=0.8, top=0.1)
+    rod(V(0, -0.24, 8.0), V(0, -0.24, 9.55), 0.07, "light")             # the core: a lit rod
+    for z in (8.2, 8.55, 8.95, 9.3): ring(V(0, -0.24, z), 0.13, 0.025, (0, 0, 1), m=D)
+    ball(V(0, -0.26, 8.75), 0.13, "light")
+    for z in (7.95, 9.6): rod(V(0, -0.24, z - 0.06), V(0, -0.24, z + 0.06), 0.12, "metal")
+    # chest lines: collar diagonals, a chevron under the bust, side cuts
+    grooves(C, CB, [(10, 12.45), (40, 12.05), (70, 11.95), (100, 12.15)])
+    grooves(C, CB, [(16, 11.2), (40, 10.85), (70, 10.8), (92, 11.05)])
+    grooves(C, CB, [(92, 11.05), (100, 11.9)])
+    grooves(C, CB, [(135, 12.2), (160, 11.7), (180, 11.6)])
+    # pelvis lines: along the hip groove into the crotch, a diagonal over each hip, a cut across the back
+    grooves(Pv, PB, [(66, 8.7), (40, 8.2), (24, 7.75)])
+    grooves(Pv, PB, [(66, 8.7), (95, 9.25)])
+    grooves(Pv, PB, [(95, 9.25), (125, 9.05), (150, 9.3), (180, 9.15)])
+    grooves(Pv, PB, [(110, 8.2), (140, 8.75)])
+    # hip armour: dark angled blades over the thigh tops
+    for s in (-1, 1):
+        plate(V(s * 1.08, 0.1, 8.85), V(s * 1.28, 0.22, 7.75), 0.82, 0.46, V(s, 0.1, 0), V(0, 1, 0), th=0.07, m=D, tip=0.22, cham=0.5)
+        plate(V(s * 1.18, -0.08, 8.55), V(s * 1.3, 0.0, 8.0), 0.1, 0.08, V(s, 0.1, 0), V(0, 1, 0), th=0.03, off=0.05, m="light", cham=0, bevel=0)
+
+def leg(s):
+    h, k, a = HIP(s), KNEE(s), ANKLE(s)
+    X = lambda z: h.x + (k.x - h.x) * (h.z - z) / (h.z - k.z)
+    TR = [(z, rx, ry, dy, X(z)) for z, rx, ry, dy in [(4.6, 0.31, 0.34, -0.01), (5.4, 0.45, 0.49, 0.02), (6.2, 0.58, 0.62, 0.07),
+          (7.0, 0.63, 0.68, 0.1), (7.55, 0.58, 0.62, 0.08), (7.82, 0.42, 0.46, 0.04), (7.95, 0.2, 0.22, 0.02)]]
+    TB = [(-s * 90, 0, 7.55, 0.2, 38, 0.32), (s * 90, 0, 6.9, 0.05, 40, 0.6), (180, 0, 7.0, 0.04, 50, 0.5)]
+    th = sculpt(TR, TB, L)
+    slice_(th, V(X(5.0), -0.4, 4.85), (0, 0.45, -1))           # thigh ends lower at the front, over the knee
+    # hip pivot showing in the gap at the top of the thigh
+    rod(V(X(7.6) - s * 0.1, 0.08, 7.6), V(X(7.6) + s * 0.62, 0.08, 7.6), 0.16, D)
+    # lines: a diagonal from the inner top down across the front, a long side line, the twist cut
+    groove(TR, TB, [(-s * 70, 7.45), (-s * 20, 6.7), (s * 40, 6.45), (s * 80, 6.5)])
+    groove(TR, TB, [(s * 80, 6.5), (s * 120, 6.6), (s * 180, 6.75), (-s * 120, 6.6), (-s * 70, 7.45)])
+    groove(TR, TB, [(s * 75, 6.4), (s * 72, 5.4), (s * 40, 5.05)])
+    groove(TR, TB, [(-s * 55, 6.55), (-s * 50, 5.3), (-s * 25, 4.98)])
+    dot(V(X(6.95) - s * 0.15, -0.6, 6.95), (0, -1, 0))
+    c = V(X(7.0) + s * 0.6, 0.12, 7.0); ball(c, 0.26, D, (0.35, 1, 1)); ring(c + V(s * 0.08, 0, 0), 0.18, 0.02, (s, 0, 0), m="light")
+    # knee section: an axle across, side discs, a light angled cap, pistons behind
+    rod(k + V(-0.34, 0.02, 0), k + V(0.34, 0.02, 0), 0.2, J)
+    for q in (-1, 1):
+        bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=0.24, depth=0.08, location=k + V(q * 0.3, 0.02, 0)); o = bpy.context.object
+        o.rotation_euler = (0, math.pi / 2, 0); smooth(link(o, D), 0.02)
+        rod(k + V(q * 0.16, 0.26, 0.55), k + V(q * 0.16, 0.24, -0.55), 0.035, "metal")
+    plate(k + V(0, -0.26, 0.28), k + V(0, -0.3, -0.3), 0.36, 0.2, V(0, -1, 0), V(1, 0, 0), th=0.07, m=L, tip=0.12, cham=0.55)
+    # shin: cut high at the front, low at the back; a chevron, side lines, a slot
+    Y = lambda z: a.y + (k.y - a.y) * (z - a.z) / (k.z - a.z)
+    XS = lambda z: a.x + (k.x - a.x) * (z - a.z) / (k.z - a.z)
+    zb, zk = a.z + 0.1, k.z - 0.2; Ln = zk - zb
+    SR = [(zb + Ln * (1 - t), rx, ry, dy + Y(zb + Ln * (1 - t)), XS(zb + Ln * (1 - t))) for t, rx, ry, dy in
+          [(1.0, 0.17, 0.18, 0), (0.9, 0.2, 0.21, 0.01), (0.5, 0.27, 0.34, 0.07), (0.2, 0.31, 0.4, 0.1), (0.0, 0.3, 0.33, 0.01)]]
+    sh = sculpt(SR, [], L)
+    slice_(sh, V(XS(zk), Y(zk), zk - 0.15), (0, 0.55, 1))
+    slice_(sh, V(XS(zb), Y(zb), zb + 0.4), (0, -0.5, -1))
+    groove(SR, [], [(-40, zk - 0.35), (0, zk - 0.85), (40, zk - 0.35)])
+    groove(SR, [], [(-s * 70, zk - 0.9), (-s * 75, zb + 1.0), (-s * 40, zb + 0.6)])
+    groove(SR, [], [(s * 90, zk - 0.7), (s * 100, zb + 0.9), (s * 140, zb + 0.75)])
+    # ankle section: a stack of dark rings with gaps, the ball, foot and fins
+    for i in range(3): ring(V(a.x, a.y, a.z + 0.45 - 0.11 * i), 0.17 - 0.01 * i, 0.04, (0, 0, 1), m=D)
+    rod(V(a.x, a.y, a.z + 0.55), V(a.x, a.y, a.z), 0.1, J)
+    ball(a, 0.19, J)
+    toe = a + V(0, -0.32, -1.35)
+    ft = M.limb(a - V(0, 0, 0.12), toe, [(0, 0.22, 0.24, 0), (0.55, 0.18, 0.16, 0), (1.0, 0.05, 0.05, 0)], m=L, side=(1, 0, 0))
+    plate(a + V(0, 0.14, 0.0), a + V(0, 0.3, -1.0), 0.22, 0.06, V(0, 1, 0), V(1, 0, 0), th=0.05, m=D, tip=0.06, cham=0.5)
+    for q in (-1, 1):
+        plate(a + V(q * 0.16, 0.05, 0.15), a + V(q * 1.25, -0.05, 1.0), 0.42, 0.1, V(0, -1, 0), V(0, 0, 1), th=0.04, m=L, tip=0.12, cham=0.5)
+
+def arm(s):
+    sh, el, wr = SHOULDER(s), ELBOW(s), WRIST(s)
+    ball(sh, 0.32, J)
+    def vrows(a, b, radii):
+        out = []
+        for t, rx, ry in reversed(radii):
+            p = a + (b - a) * t; out.append((p.z, rx, ry, p.y, p.x))
+        return out
+    UA = vrows(sh + V(0, 0, -0.15), el + V(0, 0, 0.05), [(0, 0.27, 0.27), (0.5, 0.25, 0.25), (1, 0.2, 0.2)])
+    FA = vrows(el + V(0, 0, -0.05), wr + V(0, 0, 0.1), [(0, 0.19, 0.19), (0.25, 0.23, 0.22), (1, 0.15, 0.14)])
+    ua = sculpt(UA, [], L); fa = sculpt(FA, [], L)
+    slice_(ua, el + V(0, 0, 0.22), (0, -0.6, -1))       # upper arm ends higher at the front
+    slice_(fa, el + V(0, 0, -0.2), (0, -0.6, 1))        # forearm starts lower at the front
+    # elbow hinge: an axle and side plates in the gap
+    rod(el + V(-0.2, 0, 0), el + V(0.2, 0, 0), 0.13, J)
+    for q in (-1, 1):
+        bpy.ops.mesh.primitive_cylinder_add(vertices=28, radius=0.16, depth=0.05, location=el + V(q * 0.18, 0, 0)); o = bpy.context.object
+        o.rotation_euler = (0, math.pi / 2, 0); smooth(link(o, D), 0.02)
+    groove(UA, [], [(s * 20, UA[-1][0] - 0.3), (s * 90, UA[-1][0] - 0.55), (s * 160, UA[-1][0] - 0.3)])
+    groove(FA, [], [(-s * 30, FA[0][0] + 0.15), (s * 60, FA[0][0] + 0.4), (s * 150, FA[0][0] + 0.2)])
+    groove(FA, [], [(s * 60, FA[0][0] + 0.4), (s * 70, FA[-1][0] - 0.2)])
+    # shoulder: an angled cap over the joint
+    plate(sh + V(s * 0.08, 0, 0.42), sh + V(s * 0.28, 0, -0.6), 0.66, 0.5, V(s, 0, 0.25), V(0, 1, 0), th=0.06, off=0.24, m=L, tip=0.3, cham=0.45)
+    ball(wr, 0.11, J)
+    bpy.ops.mesh.primitive_cube_add(size=1, location=wr + V(0, 0, -0.32)); hd = bpy.context.object; hd.scale = (0.14, 0.24, 0.42); smooth(link(hd, D), 0.05)
+
+def mats():
+    M.mats(); mech8.mats()
+    if "chrome" not in fly.M:
+        fly.mat("chrome", (0.93, 0.94, 0.96), 0.05, metal=1.0)
+        fly.mat("glassS", (0.9, 0.93, 0.96), 0.04, coat=0.6, trans=1.0)
+        fly.mat("frostS", (0.88, 0.9, 0.93), 0.32, trans=1.0)
+        fly.mat("radome", (0.86, 0.87, 0.87), 0.55)
+        fly.mat("galv", (0.58, 0.6, 0.61), 0.38, metal=1.0)
+        fly.mat("cablek", (0.025, 0.025, 0.028), 0.45)
+
+def at(rows, bumps, a, z, off=0.0):
+    p = surf(rows, bumps, z, a, off); c = surf(rows, bumps, z, a, -0.3); n = p - c; n.z = 0
+    return p, n.normalized()
+
+def terminal(rows, bumps, a, z, r):     # the round end of a violin f-hole: a chrome ring with a dark eye
+    p, n = at(rows, bumps, a, z, 0.006)
+    ring(p, r, 0.014, n, m="chrome"); ball(p - n * 0.01, r * 0.7, "dark", (1, 1, 1))
+
+def violin():
+    """f-hole lines across the waist: a small round top, an S stem, a larger round foot; matching
+    C-curves rising round the ribs. The torso reads as a violin body: chest, waist, hips."""
+    C, CB, Pv, PB = M.CHEST, M.CHEST_BUMPS, M.PELVIS, M.PELVIS_BUMPS
+    for s in (-1, 1):
+        f = [(s * a, z) for a, z in ((24, 9.82), (27, 9.6), (34, 9.38), (42, 9.12), (44, 8.88), (40, 8.66))]
+        groove(Pv, PB, f, w=0.03); terminal(Pv, PB, s * 24, 9.82, 0.05); terminal(Pv, PB, s * 40, 8.62, 0.07)
+        c = [(s * a, z) for a, z in ((62, 10.72), (54, 10.95), (51, 11.3), (55, 11.65), (64, 11.85))]
+        groove(C, CB, c, w=0.03); terminal(C, CB, s * 64, 11.88, 0.045); terminal(C, CB, s * 62, 10.7, 0.055)
+        # the long outline curve down the side of the body, chest to hip
+        groove(Pv, PB, [(s * a, z) for a, z in ((86, 9.9), (80, 9.5), (84, 9.1), (96, 8.7))], w=0.022)
+
+def frame():
+    """The chrome skeleton seen through the glass."""
+    for i in range(22):                                               # vertebrae
+        z = 8.5 + 0.19 * i
+        bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=0.11, depth=0.1, location=(0, 0.3, z)); smooth(link(bpy.context.object, "chrome"), 0.02)
+    rod(V(0, 0.3, 8.4), V(0, 0.3, 12.7), 0.05, "chrome")
+    for i in range(6):                                                # ribs
+        z = 10.75 + 0.24 * i; w = 0.55 + 0.17 * math.sin(math.pi * (i + 1) / 7)
+        o = ring(V(0, 0.02, z), 1.0, 0.022, (0, 0, 1), m="chrome"); o.scale = (w, w * 0.62, 1)
+    for s in (-1, 1):
+        ball(V(s * 0.5, 0.12, 8.8), 0.42, "chrome", (0.9, 0.45, 0.9))  # pelvis wings
+        h, k, a = HIP(s), KNEE(s), ANKLE(s)
+        rod(V(0, 0.2, 8.6), h, 0.06, "chrome"); ball(h, 0.16, "chrome")
+        rod(h, k, 0.07, "chrome")                                     # femur, with a piston beside it
+        rod(h + V(s * 0.18, 0.12, -0.5), k + V(s * 0.12, 0.12, 0.6), 0.045, "metal")
+        rod(h + V(s * 0.18, 0.12, -0.5), h + V(s * 0.18, 0.12, -1.6), 0.07, "chrome")
+        rod(k, a, 0.06, "chrome"); rod(k + V(0, 0.12, -0.5), a + V(0, 0.1, 0.8), 0.04, "metal")
+        sh, el, wr = SHOULDER(s), ELBOW(s), WRIST(s)
+        rod(V(0, 0.2, 12.5), sh, 0.05, "chrome"); rod(sh, el, 0.05, "chrome"); rod(el, wr, 0.045, "chrome")
+        # cables from the spine to each hip and down the leg
+        fly.cable([V(0, 0.38, 10.2), V(s * 0.3, 0.3, 9.2), V(s * 0.55, 0.2, 8.3), h + V(0, 0.05, -0.6), k + V(s * 0.1, 0.15, 0.5)], 0.02, "cablek")
+    rod(V(0, 0.3, 12.7), NECK, 0.06, "chrome")
+
+def tower():
+    """A cell-tower array on the back: a galvanised mast, two tiers of cross-arms, white radomes,
+    small boxes and drooping cable bundles."""
+    y = 0.95
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0.72, 11.6)); b = bpy.context.object; b.scale = (0.6, 0.25, 1.1); smooth(link(b, "galv"), 0.04)
+    rod(V(0, y, 10.2), V(0, y, 14.4), 0.09, "galv")
+    for z, span in ((13.5, 2.5), (11.5, 2.0)):
+        rod(V(-span, y, z), V(span, y, z), 0.045, "galv")
+        rod(V(-span, y + 0.35, z - 0.25), V(span, y + 0.35, z - 0.25), 0.035, "galv")
+        for x in (-span, span): rod(V(x, y, z), V(x, y + 0.35, z - 0.25), 0.03, "galv")
+        for i, x in enumerate((-span * 0.95, -span * 0.55, -span * 0.2, span * 0.2, span * 0.55, span * 0.95)):
+            if abs(x) < 0.45: continue
+            ln = (1.1, 0.8, 0.6, 0.9, 0.7, 1.0)[i] * (1.0 if z > 13 else 0.8)
+            yy = y + (0.0 if i % 2 else 0.35); zz = z - (0.25 if i % 2 == 0 else 0)
+            bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=0.1 if i % 3 else 0.13, depth=ln, location=(x, yy, zz + ln * 0.25)); o = bpy.context.object
+            smooth(link(o, "radome"), 0.03)
+            for q in (-1, 1): ring(V(x, yy, zz + ln * 0.25 + q * ln * 0.3), 0.11 if i % 3 else 0.14, 0.012, (0, 0, 1), m="galv")
+            for c in range(3):
+                d = (c - 1) * 0.04
+                fly.cable([V(x + d, yy, zz + ln * 0.25 - ln / 2), V(x + d, yy + 0.05, zz - 0.5 - 0.15 * c), V(x * 0.6 + d, yy - 0.05, zz - 0.9), V(d * 2, y, zz - 1.2 - 0.1 * c)], 0.012, "cablek")
+            if i in (1, 4):
+                bpy.ops.mesh.primitive_cube_add(size=1, location=(x, yy - 0.18, zz - 0.35)); bx = bpy.context.object; bx.scale = (0.2, 0.1, 0.28); smooth(link(bx, "radome"), 0.02)
+
+def spikes(s):
+    el, wr = ELBOW(s), WRIST(s)
+    for t, ln in ((0.3, 0.9), (0.6, 0.5)):
+        p = el + (wr - el) * t + V(s * 0.2, 0, 0)
+        bpy.ops.mesh.primitive_cone_add(vertices=16, radius1=0.06, radius2=0.0, depth=ln, location=p + V(s * ln / 2, 0, 0))
+        o = bpy.context.object; o.rotation_euler = (0, s * math.pi / 2, 0); smooth(link(o, "chrome"))
+        ring(p, 0.08, 0.02, (s, 0, 0), m="chrome")
+
+def finish():
+    remap = {"panel": "glassS", "panel2": "chrome", "shellA": "chrome"}
+    for ob in list(bpy.data.objects):
+        if ob.type != 'MESH' or not ob.data.materials: continue
+        n = ob.data.materials[0].name
+        if n in remap: link(ob, remap[n]); n = remap[n]
+        if n == "glassS" and ob.visible_get() and ob.matrix_world.translation.z + sum(v.co.z for v in ob.data.vertices[:1]) < 6.2 and len(ob.data.vertices) > 200:
+            link(ob, "frostS"); n = "frostS"
+        if n in ("glassS", "frostS") and ob.visible_get():
+            so = ob.modifiers.new("shell", 'SOLIDIFY'); so.thickness = 0.03; so.offset = -1
+
+def build(back=True):
+    mats()
+    M.CHEST_BUMPS[0] = (32, 1, 11.2, 0.32, 22, 0.3)    # fuller bust
+    torso(); violin(); frame()
+    for s in (-1, 1): leg(s); arm(s); spikes(s)
+    helm(HEAD, 1.2)
+    if back: tower()
+    finish()
+
+if __name__ == "__main__":
+    out = sys.argv[1]
+    scale = float(sys.argv[2]) if len(sys.argv) > 2 else 1.0
+    yaw = float(sys.argv[3]) if len(sys.argv) > 3 else 0
+    close = sys.argv[4] if len(sys.argv) > 4 else ""
+    sc = fly.reset(); fly.materials(); fly.COL = sc.collection
+    build()
+    box = {"": (V(-2, -1, 0), V(2, 1, 15.3), 16), "close": (V(-1.5, -1, 7.0), V(1.5, 1, 12.0), 6), "legs": (V(-1.5, -1, 0.5), V(1.5, 1, 7.5), 7.5)}[close]
+    lo, hi, d = box
+    fly.studio(sc, target=(lo + hi) / 2, dist=d * 3.6, lens=90, yaw=yaw, pitch=5, floor_z=0.0)
+    sc.cycles.samples = int(96 * scale) or 8
+    sc.cycles.max_bounces = 16; sc.cycles.transmission_bounces = 16; sc.cycles.glossy_bounces = 8
+    fly.render(sc, out, int(1000 * scale), int(1400 * scale))
