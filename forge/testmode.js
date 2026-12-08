@@ -38,7 +38,7 @@ export function mountTest(api) {
       <label>Overclocks each <input type="number" id="tOc" min="0" step="1"></label>
     </div>
     <div class="row"><button class="btn" id="tApply">Apply</button><button class="btn" id="tUnlock" title="Every prestige node at its top rank, hybrids included">Unlock everything</button><button class="btn" id="tRich" title="10^600 scrap and build points to spare">Free scrap and points</button></div>
-    <div class="row"><button class="btn" id="tPat">+20 Patents</button><button class="btn" id="tAttune" title="Every module at Mk V and attuned, ready to evolve">Ready to evolve</button><button class="btn" id="tMastery" title="Every type at mastery 5">Mastery 5 for all</button></div>
+    <div class="row"><button class="btn" id="tPat">+20 Patents</button><button class="btn" id="tAttune" title="Every module at Mk V and attuned, ready to evolve">Ready to evolve</button><button class="btn" id="tMastery" title="Every type at mastery 5">Mastery 5 for all</button><button class="btn" id="tEvo" title="Evolve (or un-evolve) every module that has an evolution">Toggle evolved</button></div>
     <h4>Play</h4>
     <div class="row">
       <label>Speed <select id="tSpeed">${[1, 2, 4, 10].map((x) => `<option value="${x}">${x}×</option>`).join("")}</select></label>
@@ -73,6 +73,7 @@ export function mountTest(api) {
     if (b.id === "tAttune") { for (const m of s.build) if (C.EVOLVE[m.id]) { m.lvl = Math.max(m.lvl, C.EVOLVE_AT); m.ms = Math.max(m.ms || 0, C.milestonesOpen(m.lvl)); m.att = Math.max(m.att || 0, C.attuneNeed(s, m.id)); } done(); }
     if (b.id === "tMastery") { for (const id in C.EVOLVE) s.mastery[id] = Math.max(s.mastery[id] || 0, C.masteryNeed(5)); done(); }
     if (b.id === "tApply") { setWave(+$("tWave").value); s.grade = Math.max(0, +$("tGrade").value | 0); s.peak = Math.max(s.peak, s.grade); setLevels(Math.max(0, +$("tLvl").value | 0)); setOc(Math.max(0, +$("tOc").value | 0)); if (s.phase === "fight") toFight(); done(); }
+    if (b.id === "tEvo") { const on = !s.build.some((m) => m.evo); for (const m of s.build) if (C.EVOLVE[m.id]) m.evo = on; done(); }
     if (b.id === "tUnlock") { unlock(); done(); }
     if (b.id === "tRich") { rich(); done(); }
     if (b.id === "tBench") { toBench(); done(); }
