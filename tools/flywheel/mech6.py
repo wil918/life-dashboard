@@ -23,7 +23,7 @@ SHOULDER = lambda s: V(s * 1.12, 0.04, 12.15)
 ELBOW = lambda s: V(s * 1.3, 0.14, 10.1)
 WRIST = lambda s: V(s * 1.34, -0.08, 8.3)
 WAIST = V(0, 0.02, 10.3)
-HIP = lambda s: V(s * 0.86, 0.08, 8.0)
+HIP = lambda s: V(s * 0.86, 0.08, 7.7)
 KNEE = lambda s: V(s * 0.56, -0.04, 4.45)
 ANKLE = lambda s: V(s * 0.45, 0.16, 1.35)
 
@@ -48,7 +48,7 @@ def _cr(rows, z):
     p = [rows[max(0, min(len(rows) - 1, j))] for j in (i - 1, i, i + 1, i + 2)]
     t = (z - p[1][0]) / (p[2][0] - p[1][0])
     return [0.5 * ((2 * p[1][k]) + (-p[0][k] + p[2][k]) * t + (2 * p[0][k] - 5 * p[1][k] + 4 * p[2][k] - p[3][k]) * t * t
-                   + (-p[0][k] + 3 * p[1][k] - 3 * p[2][k] + p[3][k]) * t ** 3) for k in (1, 2, 3)]
+                   + (-p[0][k] + 3 * p[1][k] - 3 * p[2][k] + p[3][k]) * t ** 3) for k in range(1, len(rows[0]))]
 
 def sculpt(rows, bumps, m, n=72, step=0.05):
     """An organic shell: elliptical rings through the rows, pushed in/out by gaussian bumps.
@@ -57,7 +57,7 @@ def sculpt(rows, bumps, m, n=72, step=0.05):
     me = bpy.data.meshes.new("sculpt"); bm = bmesh.new(); rings = []
     z0, z1 = rows[0][0], rows[-1][0]; nz = int((z1 - z0) / step) + 1
     for iz in range(nz + 1):
-        z = z0 + (z1 - z0) * iz / nz; rx, ry, dy = _cr(rows, z); ring_ = []
+        z = z0 + (z1 - z0) * iz / nz; rx, ry, dy, *rest = _cr(rows, z); dx = rest[0] if rest else 0.0; ring_ = []
         for i in range(n):
             a = 2 * math.pi * i / n; ad = (math.degrees(a) + 90) % 360 - 180   # 0 = front (-Y), +-180 = back
             k = 1.0
@@ -66,7 +66,7 @@ def sculpt(rows, bumps, m, n=72, step=0.05):
                     da = (ad - sgn * ang + 180) % 360 - 180
                     k += amt * math.exp(-(da / sa) ** 2 - ((z - bz) / sz) ** 2)
             ring_.append(bm.verts.new((0, 0, z)))
-            v = ring_[-1]; v.co.x = math.sin(math.radians(ad)) * rx * k; v.co.y = -math.cos(math.radians(ad)) * ry * k + dy
+            v = ring_[-1]; v.co.x = math.sin(math.radians(ad)) * rx * k + dx; v.co.y = -math.cos(math.radians(ad)) * ry * k + dy
         rings.append(ring_)
     for A, B in zip(rings, rings[1:]):
         for i in range(n): j = (i + 1) % n; bm.faces.new((A[i], A[j], B[j], B[i]))
@@ -79,12 +79,9 @@ def sculpt(rows, bumps, m, n=72, step=0.05):
 
 PELVIS = [(7.45, 0.26, 0.34, 0.1), (7.8, 0.98, 0.62, 0.14), (8.2, 1.18, 0.72, 0.17), (8.6, 1.2, 0.72, 0.16), (8.95, 1.04, 0.62, 0.12),
           (9.25, 0.8, 0.52, 0.06), (9.65, 0.66, 0.47, 0.02), (9.95, 0.68, 0.47, 0.0), (10.2, 0.62, 0.42, 0.0), (10.34, 0.3, 0.22, 0.0)]
-PELVIS_BUMPS = [
+PELVIS_BUMPS = [   # the groove from each hip ridge down and in to the crotch, as a dense line of dents
+    *[(64 - 50 * t, 1, 8.65 - 1.03 * t, -0.12 * (1 - 0.3 * t), 8, 0.09) for t in [i / 13 for i in range(14)]],
     (58, 1, 8.8, 0.15, 15, 0.2),     # hip bone ridges at the top of the flare
-    (62, 1, 8.55, -0.08, 10, 0.14),   # groove running from the ridges down and in to the crotch
-    (48, 1, 8.25, -0.09, 10, 0.14),
-    (32, 1, 7.95, -0.09, 10, 0.14),
-    (18, 1, 7.7, -0.08, 9, 0.12),
     (0, 0, 8.45, 0.07, 26, 0.4),      # lower belly mound narrowing into the crotch
     (0, 0, 7.85, 0.05, 14, 0.25),
     (0, 0, 9.3, -0.07, 5, 0.07),      # navel
@@ -138,11 +135,14 @@ def torso():
 
 def leg(s):
     h, k, a = HIP(s), KNEE(s), ANKLE(s)
-    ball(h, 0.47, SH)                                             # thigh top: a ball held in the pelvis
-    d = (k - h); seam = h + d * 0.42
-    limb(h, seam, [(0, 0.46, 0.5, 0.02), (0.3, 0.56, 0.6, 0.07), (0.7, 0.57, 0.62, 0.09), (1.0, 0.49, 0.54, 0.05)], m=SH, side=(1, 0, 0))
-    rod(seam - d.normalized() * 0.02, seam + d.normalized() * 0.05, 0.46, J)   # thigh twist cut
-    limb(seam + d.normalized() * 0.06, k + V(0, 0, 0.32), [(0, 0.48, 0.53, 0.05), (0.35, 0.46, 0.5, 0.04), (0.75, 0.38, 0.41, 0.0), (1.0, 0.31, 0.34, -0.01)], m=SH, side=(1, 0, 0))
+    # thigh: one sculpted shell, domed top sitting below the socket, the inner top swelling in
+    # toward the crotch so it nearly meets the socket edge; a dark twist seam a third of the way down
+    X = lambda z: h.x + (k.x - h.x) * (h.z - z) / (h.z - k.z)
+    rows = [(4.77, 0.31, 0.34, -0.01), (5.4, 0.41, 0.45, 0.02), (6.2, 0.51, 0.55, 0.06), (7.0, 0.56, 0.61, 0.09),
+            (7.55, 0.53, 0.57, 0.07), (7.82, 0.42, 0.46, 0.04), (7.95, 0.2, 0.22, 0.02)]
+    sculpt([(z, rx, ry, dy, X(z)) for z, rx, ry, dy in rows],
+           [(-s * 90, 0, 7.55, 0.2, 38, 0.32), (s * 90, 0, 6.9, 0.05, 40, 0.6), (180, 0, 7.0, 0.04, 50, 0.5)], SH)
+    zt = 6.55; ring(V(X(zt), 0.08, zt), 0.555, 0.035, (0, 0, 1), J)   # twist seam
     # double-jointed knee: a separate knee piece between two balls
     ball(k + V(0, 0, 0.18), 0.22, J); ball(k - V(0, 0, 0.18), 0.22, J)
     ball(k + V(0, -0.06, 0), 0.3, SH, (1.0, 0.95, 0.85))
