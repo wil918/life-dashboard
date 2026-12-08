@@ -413,18 +413,21 @@ def head(c, k=0.86):
     narrow face with a pointed chin, large eyes at the middle. White shell split by a faceplate seam,
     dark glass eye lenses with lit irises, sensor discs for ears, a frosted window over the back of the skull."""
     c = Vector(c)
-    # lower face, side profile: a chin that juts forward of the mouth with a dip between them,
-    # and a jaw underside running back almost level toward the neck
-    R = [(-1.03, 0.04, 0.1, -0.44), (-0.99, 0.14, 0.3, -0.3), (-0.9, 0.3, 0.44, -0.18), (-0.75, 0.44, 0.5, -0.06), (-0.52, 0.54, 0.6, 0.0),
-         (-0.2, 0.68, 0.74, 0.1), (0.15, 0.78, 0.88, 0.17), (0.5, 0.82, 0.9, 0.16), (0.85, 0.78, 0.84, 0.1), (1.12, 0.62, 0.66, 0.05), (1.3, 0.34, 0.36, 0.02), (1.38, 0.06, 0.06, 0.0)]
+    # side profile traced from the user's photo (eye line and chin bottom matched, same scale both ways):
+    # brow, a straight nose bridge, the mouth area set forward, a small dip, a rounded chin, then a near-level
+    # jaw underside back to the throat. Each ring's front = dy - ry, back = dy + ry.
+    R = [(-1.03, 0.06, 0.13, -0.575), (-1.0, 0.2, 0.335, -0.435), (-0.9, 0.36, 0.475, -0.355), (-0.78, 0.44, 0.545, -0.25),
+         (-0.62, 0.5, 0.62, -0.2), (-0.5, 0.55, 0.67, -0.13), (-0.38, 0.6, 0.7, -0.04), (-0.22, 0.65, 0.74, 0.04), (-0.05, 0.72, 0.795, 0.125),
+         (0.15, 0.78, 0.875, 0.175), (0.5, 0.82, 0.82, 0.24), (0.85, 0.78, 0.695, 0.245), (1.12, 0.62, 0.505, 0.205), (1.3, 0.34, 0.25, 0.13), (1.38, 0.06, 0.06, 0.05)]
     rows = [(c.z + z * k, rx * k, ry * k, c.y + dy * k, c.x) for z, rx, ry, dy in R]
     Z = lambda z: c.z + z * k
-    B = [(27, 1, Z(-0.05), -0.07, 13, 0.12 * k),     # eye sockets
-         (0, 0, Z(-0.32), 0.09, 6, 0.09 * k),        # nose
-         (0, 0, Z(-0.47), -0.03, 8, 0.03 * k),       # under the nose
+    B = [(27, 1, Z(-0.05), -0.13, 13, 0.12 * k),     # eye sockets, set back behind the brow and nose bridge
+         (24, 1, Z(0.1), 0.04, 18, 0.06 * k),        # brow ridge over each eye
+         (0, 0, Z(-0.3), 0.26, 7, 0.11 * k),         # nose
+         (0, 0, Z(-0.44), -0.025, 10, 0.04 * k),     # under the nose
          (45, 1, Z(-0.32), 0.03, 16, 0.15 * k),      # cheekbones
          (0, 0, Z(0.2), 0.03, 30, 0.15 * k),         # brow
-         (0, 0, Z(-0.9), 0.06, 18, 0.07 * k)]        # chin
+         (0, 0, Z(-0.9), 0.0, 18, 0.07 * k)]         # chin: shape is in the rings now
     sculpt(rows, B, "whiteS")
     # faceplate seam: temple, down in front of the ear, along the jaw to the chin; a crown seam over the top
     for s in (-1, 1):
@@ -450,7 +453,7 @@ def head(c, k=0.86):
         d.rotation_mode = 'QUATERNION'; d.rotation_quaternion = m.to_track_quat('Z', 'Y'); smooth(link(d, "chrome"), 0.02)
         ring(q + m * 0.035, 0.1 * k, 0.012, m, m="light")
     # mouth: a short dark slit
-    p, n = at(rows, B, 0, Z(-0.68), 0.004)
+    p, n = at(rows, B, 0, Z(-0.63), 0.004)
     rod(p - V(0.07 * k, 0, 0), p + V(0.07 * k, 0, 0), 0.012, "dark")
     # back of the skull: a frosted window with chrome rings showing through
     band(rows, B, lambda z: 125, lambda z: 235, Z(0.05), Z(0.9), "frostS", off=0.01, th=0.03)
