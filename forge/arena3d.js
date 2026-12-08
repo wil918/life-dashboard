@@ -149,10 +149,10 @@ function pickJoint(prev, next, i) {
   return HEAVY.has(prev) || HEAVY.has(next) ? "cable" : "bellows";
 }
 // A joint sized to the thinner of the two parts it joins (the kit is built at radius 0.3).
-function realJoint(kind, r, light) {
+function realJoint(kind, r, light, holo) {
   const src = JOINTS.get(kind);
   if (!src) return null;
-  const g = src.clone(true); skin(g, light, false);
+  const g = src.clone(true); skin(g, light, holo ? 6 : 0); // a joint next to a ×1000 part is light too
   const s = Math.max(0.6, Math.min(1.6, r / 0.3));
   g.scale.set(K, s * K, s * K);
   return { g, len: (src.userData.len ?? 0.4) * K };
@@ -667,7 +667,7 @@ export function createArena(canvas) {
       const vid = hyb && i === hi ? hyb : m.id, ext = extOf(vid, markOf(m.lvl || 0)); // two fused heads draw as one hybrid head
       let jl = 0.46;
       if (m.k === "end" && m.p >= 0) {
-        const rj = ext.model && par.model ? realJoint(pickJoint(build[m.p].id, m.id, i), Math.min(radiusOf(par.b), radiusOf(ext.b)) * 0.8, glows[0]) : null;
+        const rj = ext.model && par.model ? realJoint(pickJoint(build[m.p].id, m.id, i), Math.min(radiusOf(par.b), radiusOf(ext.b)) * 0.8, glows[0], ocTier(oc?.[m.id]) >= 6 || ocTier(oc?.[build[m.p].id]) >= 6) : null;
         if (rj) { rj.g.position.x = par.len; par.holder.add(rj.g); jl = rj.len; }
         else { const b = bellows(); b.g.position.x = par.len; b.g.scale.set(1, THICK, THICK); par.holder.add(b.g); }
         if (lit.has(i)) par.holder.add(ring(Math.max(0.3, Math.min(radiusOf(par.b), radiusOf(ext.b))), 0.03, light, par.len + jl / 2)); // a lit band: a link runs through this joint
