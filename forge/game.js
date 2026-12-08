@@ -819,7 +819,7 @@ function metaHTML() {
     <div class="branches">${branches}</div>
     <ul class="tree caps">${caps}</ul>
     ${showPat ? `<div class="panel-head sub"><h4>Patents</h4><span class="count"><b>${s.patentBank}</b> held</span></div>
-    <div class="row"><p class="hint">Close the workshop: your furthest wave here (${Math.max(s.wsBest || 0, s.best)}) pays <b>+${pend}</b> Patent${pend === 1 ? "" : "s"}. Every Patent ever earned (${s.patentsEver || 0} so far) gives ×${C.SENIOR.dmg} damage and ×${C.SENIOR.scrap} scrap for good, spent or not. Marks, the tree, seals and overclocks are wiped; the rack stays.</p>
+    <div class="row"><p class="hint">Close the workshop: your furthest wave here (${Math.max(s.wsBest || 0, s.best)}) pays <b>+${pend}</b> Patent${pend === 1 ? "" : "s"}. Every Patent ever earned (${s.patentsEver || 0} so far) gives ×${C.SENIOR.dmg} damage and ×${C.SENIOR.scrap} scrap for good, spent or not. Charter: ${s.closes ? `your ${s.closes} close${s.closes > 1 ? "s" : ""} make${s.closes > 1 ? "" : "s"} each close pay ×${C.charterMult(s).toFixed(2)} Patents` : "your first close doubles the Patents every later close pays"}. Marks, the tree, seals and overclocks are wiped; the rack stays.</p>
       <button class="btn${armed === "close" ? " go" : ""}" data-act="close" ${pend ? "" : "disabled"}>${armed === "close" ? `Close for +${pend}?` : "Close"}</button></div>
     <ul class="tree">${pat}</ul>
     ${patronsHTML()}` : ""}
@@ -838,7 +838,7 @@ function patronsHTML() {
     <ul class="tree">${Object.entries(C.PACTS).map(([id, P]) => `<li class="node${s.pacts?.[id] ? " has" : ""}"><div><b>${P.label}</b><small>${esc(P.note)}</small></div>
       <button class="btn${s.pacts?.[id] ? " go" : ""}" data-act="pact" data-arg="${id}" ${C.pactsOpen(s) ? "" : "disabled"}>${s.pacts?.[id] ? "Signed" : "Sign"}</button></li>`).join("")}</ul>` : "";
   return `<div class="panel-head sub"><h4>Patrons</h4><span class="count">${s.patronSpent || 0} Patents placed</span></div>
-    <p class="hint">Each Patron adds a rule. Level n costs n Patents; every close hands back all Patents placed here, to place again.</p>
+    <p class="hint">Each Patron adds a rule. Level n costs 2n Patents; every close hands back all Patents placed here, to place again.</p>
     <ul class="tree">${rows}</ul>${pacts}`;
 }
 let clearKey = "", clearSec = 0, lastBench = "", lastMeta = "";

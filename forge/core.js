@@ -440,8 +440,10 @@ export function upgradeN(s, index, n) {
 
 // Enhancing: the whole weapon has a grade (+N). Each attempt costs scrap and draws one
 // outcome; the odds get worse as the grade climbs, and from +10 the weapon can crack.
-export const GRADE_MAX = 30;
-export const enhanceCost = (g) => Math.ceil(40 * Math.pow(1.38, g));
+export const GRADE_MAX = 100;
+// Each grade costs more than the last by a growing step, so the cap is a long climb, not a first-hour job.
+export const ENH = { base: 40, grow: 1.45, curve: 1.012 };
+export const enhanceCost = (g) => Math.ceil(ENH.base * Math.pow(ENH.grow, g) * Math.pow(ENH.curve, g * g));
 export const gradeMult = (g) => Math.pow(1.13, g);
 export function odds(g, s) {
   const fine = Math.max(0.3, 0.9 - 0.035 * g);           // +1
@@ -736,7 +738,7 @@ export const FOES = {
   brute:   { label: "Brute",   hp: 4.2, armour: 0,   scrap: 3.2, r: 30 },
   bulwark: { label: "Bulwark", hp: 1.2, armour: .5,  scrap: 2,   r: 24, guard: 4 },
 };
-export const hpAt = (n) => 8 * Math.pow(1.19, n - 1) * (n > SENIOR.hpPast ? Math.pow(SENIOR.hpExtra, n - SENIOR.hpPast) : 1); // foes toughen faster past wave 1000
+export const hpAt = (n) => 8 * Math.pow(1.19, n - 1);
 export const armourAt = (n) => 0.06 * hpAt(n);
 export const scrapAt = (n) => 0.6 * Math.pow(1.1, n - 1);
 export const isBoss = (n) => n % 5 === 0;
@@ -908,22 +910,22 @@ export function respec(s) {
 // (SENIOR), whether or not it is spent, so each close should carry the player past their old
 // record, and a few closes make today's furthest wave easy. Spent Patents buy upgrades on top.
 export const patentsFor = (wave) => (wave < RETIRE_WAVE ? 0 : Math.floor(Math.pow(wave / RETIRE_WAVE, 1.3)));
-export const pendingPatents = (s) => { const w = Math.max(s.wsBest || 0, s.best || 0); return w < RETIRE_WAVE ? 0 : Math.floor(Math.pow(w / RETIRE_WAVE, 1.3) * pactMult(s)); };
-export const SENIOR = { dmg: 1.6, scrap: 1.3, knee: 60, taper: 0.75, hpPast: 1000, hpExtra: 1.03 }; // per Patent ever earned
-// Seniority tapers: full strength for the first SENIOR.knee Patents, then each one counts for less
-// (the count past the knee is raised to SENIOR.taper), so closes slow down instead of running away.
-export const seniorCount = (P) => (P <= SENIOR.knee ? P : SENIOR.knee + Math.pow(P - SENIOR.knee, SENIOR.taper));
-export const seniority = (s) => { const e = seniorCount(s.patentsEver || 0); return { dmg: Math.pow(SENIOR.dmg, e), scrap: Math.pow(SENIOR.scrap, e) }; };
+// Charter: every close makes the next ones pay more Patents for the same wave, the first most of all.
+export const CHARTER = { first: 1, each: 0.35 };
+export const charterMult = (s) => { const c = s.closes || 0; return c ? 1 + CHARTER.first + CHARTER.each * (c - 1) : 1; };
+export const pendingPatents = (s) => { const w = Math.max(s.wsBest || 0, s.best || 0); return w < RETIRE_WAVE ? 0 : Math.floor(Math.pow(w / RETIRE_WAVE, 1.3) * pactMult(s) * charterMult(s)); };
+export const SENIOR = { dmg: 1.6, scrap: 1.3 }; // per Patent ever earned
+export const seniority = (s) => ({ dmg: Math.pow(SENIOR.dmg, s.patentsEver || 0), scrap: Math.pow(SENIOR.scrap, s.patentsEver || 0) }); // no plateau: the user chose uncapped
 // Every wave reached counts towards the run, the workshop and the all-time record.
 export function noteWave(s) {
   if (s.wave > s.best) s.best = s.wave;
   s.wsBest = Math.max(s.wsBest || 0, s.best); s.bestEver = Math.max(s.bestEver || 0, s.best);
 }
 export const PATENTS = {
-  twin:   { label: "Twin dies",     max: 99, cost: (n) => Math.pow(2, n), note: (n) => `×${Math.pow(2, n)} damage and scrap` },
-  joint:  { label: "Standing joint", max: 3, cost: (n) => 3 + 3 * n,     note: (n) => `+${n} module slot${n === 1 ? "" : "s"}, kept through every close` },
-  rework: { label: "Rework",        max: 1,  cost: () => 4,              note: () => "take a forged weapon back to the bench to rearrange it, for scrap" },
-  start:  { label: "Running start", max: 3,  cost: (n) => 4 + 4 * n,     note: (n) => `weapons start at ${[0, 25, 40, 55][n]}% of your furthest wave, modules levelled to match` },
+  twin:   { label: "Twin dies",     max: 99, cost: (n) => 3 * Math.pow(2, n), note: (n) => `×${Math.pow(2, n)} damage and scrap` },
+  joint:  { label: "Standing joint", max: 3, cost: (n) => 8 + 8 * n,     note: (n) => `+${n} module slot${n === 1 ? "" : "s"}, kept through every close` },
+  rework: { label: "Rework",        max: 1,  cost: () => 10,             note: () => "take a forged weapon back to the bench to rearrange it, for scrap" },
+  start:  { label: "Running start", max: 3,  cost: (n) => 10 + 10 * n,   note: (n) => `weapons start at ${[0, 25, 40, 55][n]}% of your furthest wave, modules levelled to match` },
 };
 // Running start: a share of the furthest wave ever reached, and modules bought at a level that can fight there.
 const START_SHARE = [0, 0.25, 0.4, 0.55];
@@ -979,7 +981,8 @@ export const PATRONS = {
     per: (n) => `away at ${Math.round(offlineRateAt(n, 0) * 100)}% speed, idle damage +${n * 5}%` },
 };
 export const pl = (s, id) => s.patrons?.[id] || 0;
-export const patronCost = (id, n) => (PATRONS[id].flat ? 1 : n + 1); // level n+1 costs n+1 Patents
+// Like outsiders: level n+1 costs 2(n+1) Patents (Oskar a flat 2), so a Patron's total grows with the square of its level.
+export const patronCost = (id, n) => (PATRONS[id].flat ? 2 : 2 * (n + 1));
 export function buyPatron(s, id) {
   if (!PATRONS[id]) return false;
   const n = pl(s, id), c = patronCost(id, n);

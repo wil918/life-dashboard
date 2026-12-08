@@ -17,7 +17,7 @@ let w = { patents: {}, patentBank: 0, patentsEver: 0, bestEver: 0, wsBest: 0 };
 for (let close = 0; close < 6; close++) {
   let best = 0, rs = [];
   for (let r = 0; r < 4; r++) { const x = run(w, 60); best = Math.max(best, x.best); w.bestEver = Math.max(w.bestEver, x.best); rs.push(x.start + "→" + x.best); }
-  const gain = C.patentsFor(best);
+  const gain = best < 25 ? 0 : Math.floor(Math.pow(best / 25, 1.3) * (close ? 1 + C.CHARTER.first + C.CHARTER.each * (close - 1) : 1)); // with the Charter
   w.patentBank += gain; w.patentsEver += gain;
   for (const id of ["start", "joint", "rework", "twin", "twin", "twin", "twin", "twin", "twin", "twin", "twin"]) { const n = w.patents[id] || 0, P = C.PATENTS[id]; if (n < P.max && w.patentBank >= P.cost(n)) { w.patentBank -= P.cost(n); w.patents[id] = n + 1; } }
   console.log(`workshop ${close + 1}: runs ${rs.join(", ")} | best ${best} → +${gain} patents (ever ${w.patentsEver}) patents ${JSON.stringify(w.patents)}`);

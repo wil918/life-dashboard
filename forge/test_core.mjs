@@ -139,7 +139,7 @@ console.log("enhance safety ok");
   assert.equal(C.closeWorkshop(s), 6);
   assert.equal(s.marks, 0); assert.equal(s.perks.slots, 0); assert.equal(C.pendingPatents(s), 0);
   assert.equal(s.patentsEver, 6); assert.equal(s.bestEver, 100);
-  assert.ok(C.buyPatent(s, "twin")); assert.ok(C.buyPatent(s, "start"));
+  s.patentBank += 7; assert.ok(C.buyPatent(s, "twin")); assert.ok(C.buyPatent(s, "start")); // 3 + 10
   assert.equal(s.wave, 25, "running start: a quarter of the furthest wave");
   C.add(s, "blade"); s.phase = "fight"; assert.equal(s.build[0].lvl, 17, "modules bought levelled to match");
   s.build[0].lvl = 0; assert.ok(Math.abs(C.stats(s).dmg / d0 - 2 * Math.pow(C.SENIOR.dmg, 6)) < 1e-6, "twin dies double damage, on top of seniority");
@@ -254,10 +254,10 @@ console.log("overclocks ok");
 }
 
 { // Patrons, Pacts and the close that hands them back
-  const s = C.newState(); s.patentBank = 10;
-  assert.ok(C.buyPatron(s, "kestrel")); assert.ok(C.buyPatron(s, "kestrel")); // 1 + 2
-  assert.equal(s.patentBank, 7); assert.equal(C.pl(s, "kestrel"), 2);
-  assert.ok(C.buyPatron(s, "oskar") && C.buyPatron(s, "oskar")); assert.equal(s.patentBank, 5, "Oskar is a flat 1 a level");
+  const s = C.newState(); s.patentBank = 20;
+  assert.ok(C.buyPatron(s, "kestrel")); assert.ok(C.buyPatron(s, "kestrel")); // 2 + 4
+  assert.equal(s.patentBank, 14); assert.equal(C.pl(s, "kestrel"), 2);
+  assert.ok(C.buyPatron(s, "oskar") && C.buyPatron(s, "oskar")); assert.equal(s.patentBank, 10, "Oskar is a flat 2 a level");
   assert.ok(!C.signPact(s, "hard"), "no Pacts without Morrow");
   assert.ok(C.buyPatron(s, "morrow")); assert.ok(C.signPact(s, "hard") && C.signPact(s, "narrow"));
   assert.equal(C.slotsOf(s), 2, "narrow frame, never below 2");
@@ -266,7 +266,8 @@ console.log("overclocks ok");
   assert.ok(!C.signPact(s, "swift"), "locked once the workshop has cleared a wave");
   const got = C.pendingPatents(s), held = s.patentBank;
   C.closeWorkshop(s);
-  assert.equal(s.patentBank, held + got + 6, "every Patent placed on Patrons comes back");
+  assert.equal(s.patentBank, held + got + 12, "every Patent placed on Patrons comes back");
+  s.wsBest = s.best = 100; assert.equal(C.pendingPatents(s), Math.floor(Math.pow(4, 1.3) * 2), "the first close doubles what later closes pay");
   assert.deepEqual(s.patrons, {}); assert.deepEqual(s.pacts, {});
   // Hardened foes, Rush waves
   s.patrons = { morrow: 1, ludo: 1 }; s.pacts = { hard: true, swift: true };
