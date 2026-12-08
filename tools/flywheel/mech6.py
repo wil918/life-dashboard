@@ -77,12 +77,16 @@ def sculpt(rows, bumps, m, n=72, step=0.05):
     sub = ob.modifiers.new("s", 'SUBSURF'); sub.levels = sub.render_levels = 1
     return ob
 
-PELVIS = [(7.45, 0.36, 0.4, 0.1), (7.8, 1.06, 0.64, 0.14), (8.2, 1.18, 0.72, 0.17), (8.6, 1.2, 0.72, 0.16), (8.95, 1.04, 0.62, 0.12),
+PELVIS = [(7.45, 0.26, 0.34, 0.1), (7.8, 0.98, 0.62, 0.14), (8.2, 1.18, 0.72, 0.17), (8.6, 1.2, 0.72, 0.16), (8.95, 1.04, 0.62, 0.12),
           (9.25, 0.8, 0.52, 0.06), (9.65, 0.66, 0.47, 0.02), (9.95, 0.68, 0.47, 0.0), (10.2, 0.62, 0.42, 0.0), (10.34, 0.3, 0.22, 0.0)]
 PELVIS_BUMPS = [
     (58, 1, 8.8, 0.15, 15, 0.2),     # hip bone ridges at the top of the flare
-    (70, 1, 8.5, -0.05, 14, 0.25),    # groove running down from them toward the legs
-    (0, 0, 8.75, 0.05, 32, 0.35),     # lower belly
+    (62, 1, 8.55, -0.08, 10, 0.14),   # groove running from the ridges down and in to the crotch
+    (48, 1, 8.25, -0.09, 10, 0.14),
+    (32, 1, 7.95, -0.09, 10, 0.14),
+    (18, 1, 7.7, -0.08, 9, 0.12),
+    (0, 0, 8.45, 0.07, 26, 0.4),      # lower belly mound narrowing into the crotch
+    (0, 0, 7.85, 0.05, 14, 0.25),
     (0, 0, 9.3, -0.07, 5, 0.07),      # navel
     (0, 0, 9.8, -0.025, 5, 0.35),     # centre line up the abdomen
     (22, 1, 9.75, 0.03, 12, 0.3),     # abdominal muscles either side
@@ -123,7 +127,7 @@ def bones():
 def torso():
     # pelvis + lower abdomen, one shell; leg sockets cut from the underside like a doll's hips
     pel = sculpt(PELVIS, PELVIS_BUMPS, SH)
-    for s in (-1, 1): cut(pel, V(s * 1.1, 0.08, 7.55), 0.8, (1.2, 1.3, 1.3))   # high-cut leg openings
+    for s in (-1, 1): cut(pel, V(s * 0.96, 0.08, 7.35), 0.78, (1.15, 1.25, 1.1))   # high-cut leg openings
     ball(WAIST, 0.62, J, (1.15, 0.8, 0.7))                       # waist ball
     # chest: socket for the waist ball below, shoulder sockets at the sides, a bust from the side
     ch = sculpt(CHEST, CHEST_BUMPS, SH)
@@ -136,9 +140,9 @@ def leg(s):
     h, k, a = HIP(s), KNEE(s), ANKLE(s)
     ball(h, 0.47, SH)                                             # thigh top: a ball held in the pelvis
     d = (k - h); seam = h + d * 0.42
-    limb(h, seam, [(0, 0.47, 0.52, 0.02), (0.3, 0.54, 0.6, 0.04), (1.0, 0.48, 0.52, 0.02)], m=SH, side=(1, 0, 0))
+    limb(h, seam, [(0, 0.46, 0.5, 0.02), (0.3, 0.56, 0.6, 0.07), (0.7, 0.57, 0.62, 0.09), (1.0, 0.49, 0.54, 0.05)], m=SH, side=(1, 0, 0))
     rod(seam - d.normalized() * 0.02, seam + d.normalized() * 0.05, 0.46, J)   # thigh twist cut
-    limb(seam + d.normalized() * 0.06, k + V(0, 0, 0.32), [(0, 0.47, 0.51, 0.02), (0.5, 0.4, 0.44, 0.0), (1.0, 0.31, 0.34, -0.01)], m=SH, side=(1, 0, 0))
+    limb(seam + d.normalized() * 0.06, k + V(0, 0, 0.32), [(0, 0.48, 0.53, 0.05), (0.35, 0.46, 0.5, 0.04), (0.75, 0.38, 0.41, 0.0), (1.0, 0.31, 0.34, -0.01)], m=SH, side=(1, 0, 0))
     # double-jointed knee: a separate knee piece between two balls
     ball(k + V(0, 0, 0.18), 0.22, J); ball(k - V(0, 0, 0.18), 0.22, J)
     ball(k + V(0, -0.06, 0), 0.3, SH, (1.0, 0.95, 0.85))
