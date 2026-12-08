@@ -23,8 +23,8 @@ SHOULDER = lambda s: V(s * 1.12, 0.04, 12.15)
 ELBOW = lambda s: V(s * 1.3, 0.14, 10.1)
 WRIST = lambda s: V(s * 1.34, -0.08, 8.3)
 WAIST = V(0, 0.02, 10.3)
-HIP = lambda s: V(s * 0.76, 0.08, 7.95)
-KNEE = lambda s: V(s * 0.52, -0.04, 4.45)
+HIP = lambda s: V(s * 0.86, 0.08, 8.0)
+KNEE = lambda s: V(s * 0.56, -0.04, 4.45)
 ANKLE = lambda s: V(s * 0.45, 0.16, 1.35)
 
 def mats():
@@ -77,7 +77,7 @@ def sculpt(rows, bumps, m, n=72, step=0.05):
     sub = ob.modifiers.new("s", 'SUBSURF'); sub.levels = sub.render_levels = 1
     return ob
 
-PELVIS = [(7.5, 0.7, 0.48, 0.12), (7.8, 1.1, 0.66, 0.14), (8.2, 1.18, 0.72, 0.17), (8.6, 1.2, 0.72, 0.16), (8.95, 1.04, 0.62, 0.12),
+PELVIS = [(7.45, 0.36, 0.4, 0.1), (7.8, 1.06, 0.64, 0.14), (8.2, 1.18, 0.72, 0.17), (8.6, 1.2, 0.72, 0.16), (8.95, 1.04, 0.62, 0.12),
           (9.25, 0.8, 0.52, 0.06), (9.65, 0.66, 0.47, 0.02), (9.95, 0.68, 0.47, 0.0), (10.2, 0.62, 0.42, 0.0), (10.34, 0.3, 0.22, 0.0)]
 PELVIS_BUMPS = [
     (58, 1, 8.8, 0.15, 15, 0.2),     # hip bone ridges at the top of the flare
@@ -123,7 +123,7 @@ def bones():
 def torso():
     # pelvis + lower abdomen, one shell; leg sockets cut from the underside like a doll's hips
     pel = sculpt(PELVIS, PELVIS_BUMPS, SH)
-    for s in (-1, 1): cut(pel, HIP(s) + V(s * 0.24, 0, -0.3), 0.7, (1, 1.15, 1))   # high-cut leg openings
+    for s in (-1, 1): cut(pel, V(s * 1.1, 0.08, 7.55), 0.8, (1.2, 1.3, 1.3))   # high-cut leg openings
     ball(WAIST, 0.62, J, (1.15, 0.8, 0.7))                       # waist ball
     # chest: socket for the waist ball below, shoulder sockets at the sides, a bust from the side
     ch = sculpt(CHEST, CHEST_BUMPS, SH)
@@ -134,9 +134,9 @@ def torso():
 
 def leg(s):
     h, k, a = HIP(s), KNEE(s), ANKLE(s)
-    ball(h, 0.5, SH)                                             # thigh top: a ball held in the pelvis
+    ball(h, 0.47, SH)                                             # thigh top: a ball held in the pelvis
     d = (k - h); seam = h + d * 0.42
-    limb(h, seam, [(0, 0.5, 0.56, 0.02), (0.3, 0.55, 0.6, 0.04), (1.0, 0.48, 0.52, 0.02)], m=SH, side=(1, 0, 0))
+    limb(h, seam, [(0, 0.47, 0.52, 0.02), (0.3, 0.54, 0.6, 0.04), (1.0, 0.48, 0.52, 0.02)], m=SH, side=(1, 0, 0))
     rod(seam - d.normalized() * 0.02, seam + d.normalized() * 0.05, 0.46, J)   # thigh twist cut
     limb(seam + d.normalized() * 0.06, k + V(0, 0, 0.32), [(0, 0.47, 0.51, 0.02), (0.5, 0.4, 0.44, 0.0), (1.0, 0.31, 0.34, -0.01)], m=SH, side=(1, 0, 0))
     # double-jointed knee: a separate knee piece between two balls
