@@ -219,6 +219,8 @@ export function newState() {
 // Old saves: count the marks already earned (held plus spent) towards Patents.
 export function upgradeSave(s) {
   s.patents ||= {}; s.patentBank ||= 0; s.closes ||= 0; s.seals ||= 0; s.oc ||= {}; s.ocSeen ||= {}; s.bossBest ??= 0; s.v = 4;
+  const rackBest = Math.max(0, ...(s.rack || []).map((r) => r.best || 0));
+  s.bestEver ??= Math.max(s.best || 0, rackBest); s.wsBest ??= Math.max(s.best || 0, rackBest); s.patentsEver ??= s.patentsTaken || 0;
   if (s.marksEver == null) s.marksEver = s.marks + spentOn(s);
   return s;
 }
@@ -376,7 +378,7 @@ export function add(s, id, at) {
   if (canAdd(s, id, at)) return false;
   const sock = at ? openSockets(s.build, id).find((o) => sameSock(o, at)) : autoSocket(s.build, id);
   s.points -= partCost(id);
-  const n = s.build.push({ id, lvl: 2 * (s.perks.start || 0), p: sock.p, k: sock.k }) - 1; // Head start
+  const n = s.build.push({ id, lvl: Math.max(2 * (s.perks.start || 0), startLevel(s)), p: sock.p, k: sock.k }) - 1; // Head start, Running start
   if (sock.insert) { const h = s.build.find((m) => HEADS[m.id]); h.p = n; } // the head moves to the new end
   return true;
 }
@@ -407,6 +409,23 @@ export function upgrade(s, index) {
   if (!m || s.scrap < upCost(m)) return false;
   s.scrap -= upCost(m); m.lvl++;
   return true;
+}
+
+// Buying several levels at once: n levels (or as many as the scrap allows, n = Infinity).
+// Returns { n, cost } for what would be bought; with n levels unaffordable, n is 0 and cost is their price.
+export function bulkUp(s, index, n) {
+  const m = s.build[index]; if (!m) return { n: 0, cost: 0 };
+  let k = 0, cost = 0, lvl = m.lvl;
+  const cap = n === Infinity ? 100000 : n;
+  while (k < cap) { const c = upCost({ id: m.id, lvl }); if (cost + c > s.scrap) break; cost += c; lvl++; k++; }
+  if (n !== Infinity && k < n) { let all = cost; for (let l = lvl; l < m.lvl + n; l++) all += upCost({ id: m.id, lvl: l }); return { n: 0, cost: all }; }
+  return { n: k, cost };
+}
+export function upgradeN(s, index, n) {
+  const b = bulkUp(s, index, n);
+  if (!b.n) return 0;
+  s.scrap -= b.cost; s.build[index].lvl += b.n;
+  return b.n;
 }
 
 // Enhancing: the whole weapon has a grade (+N). Each attempt costs scrap and draws one
@@ -629,7 +648,7 @@ export function stats(s) {
   sum.rateP += add.rateP; sum.critX += add.critX; sum.targets += add.targets;
   const ox = ocExtras(s);
   sum.crit += ox.crit; sum.rateP += ox.rateP; sum.scrapP += ox.scrapP; sum.pierce += ox.pierce; sum.taps += ox.taps;
-  const md = MODS[s.mod] || {}, twin = Math.pow(2, s.patents?.twin || 0);
+  const md = MODS[s.mod] || {}, twin = Math.pow(2, s.patents?.twin || 0), sen = seniority(s);
   const fu = fusionOf(s.build), h2m = fu ? headsOf(s.build)[1] : null;
   if (fu?.merge) for (const [k, v] of Object.entries(fu.merge)) sum[k] += v; // the second head joins the first
   // One head's strikes, with every module bonus. Soft caps, never walls: past a knee a stat
@@ -638,7 +657,7 @@ export function stats(s) {
     const L = hm ? hm.lvl : 0, headBoost = hm ? milestoneMult(hm.ms || 0) * ocMult(s, hm.id) : 1;
     let dmg = h.dmg * (1 + 0.35 * L) * Math.pow(1.07, L) * headBoost * Math.max(0.2, 1 + sum.dmgP) * fx.dmg;
     let rate = h.rate * Math.max(0.2, 1 + sum.rateP) * fx.rate * (1 + add.rateM);
-    dmg *= gradeMult(s.grade) * (1 + 0.1 * (s.perks.edge || 0)) * (1 + tv("heavy")) * (1 + (md.dmg || 0)) * twin;
+    dmg *= sen.dmg * gradeMult(s.grade) * (1 + 0.1 * (s.perks.edge || 0)) * (1 + tv("heavy")) * (1 + (md.dmg || 0)) * twin;
     rate *= (1 + tv("quick")) * (1 + (md.rate || 0)) / (1 + 0.05 * overweight(s));
     const crit = ease(h.crit + sum.crit + tv("keen") + fx.crit + (md.crit || 0), 0.75, 0.95);
     const critX = h.critX + bend(sum.critX, 3, 0.5);
@@ -647,7 +666,7 @@ export function stats(s) {
     const cleave = targets ? ease((h.targets ? h.cleave : 0) + sum.cleave + tv("sweeping") + (extra.cleave || 0), 0.8, 1) : 0;
     return { dmg, rate, crit, critX, pierce, targets, cleave };
   };
-  const scrapX = (1 + sum.scrapP) * (1 + 0.1 * (s.perks.edge || 0)) * (1 + tv("greedy")) * twin;
+  const scrapX = (1 + sum.scrapP) * (1 + 0.1 * (s.perks.edge || 0)) * (1 + tv("greedy")) * twin * sen.scrap;
   const out = { ...strikes(hm, h), taps: 0.5 + sum.taps, scrapX,
     bounty: 1 + 0.5 * (s.perks.bounty || 0), sealP: 0.25 * (s.perks.seals || 0), warden: 1 + ox.warden };
   if (fu) out.fusion = fu.id;
@@ -814,22 +833,35 @@ export function respec(s) {
 }
 
 // ---------- Patents: closing the workshop ----------
-// A deeper reset above retiring. Every mark ever earned turns into Patents, then
-// marks, the tree, seals and the current weapon are wiped. Retired weapons stay
-// on the rack. Patents buy far stronger upgrades than marks.
-export const patentsFor = (marksEver) => Math.floor(Math.sqrt(Math.max(0, marksEver) / 5));
-export const pendingPatents = (s) => Math.max(0, patentsFor(s.marksEver || 0) - (s.patentsTaken || 0));
+// A deeper reset above retiring, and the game's long loop. Closing pays Patents for the
+// furthest wave this workshop reached; then marks, the tree, seals and overclocks are wiped.
+// Retired weapons stay on the rack. Every Patent ever earned makes all later weapons stronger
+// (SENIOR), whether or not it is spent, so each close should carry the player past their old
+// record, and a few closes make today's furthest wave easy. Spent Patents buy upgrades on top.
+export const patentsFor = (wave) => (wave < RETIRE_WAVE ? 0 : Math.floor(Math.pow(wave / RETIRE_WAVE, 1.3)));
+export const pendingPatents = (s) => patentsFor(Math.max(s.wsBest || 0, s.best || 0));
+export const SENIOR = { dmg: 1.3, scrap: 1.15 }; // per Patent ever earned
+export const seniority = (s) => ({ dmg: Math.pow(SENIOR.dmg, s.patentsEver || 0), scrap: Math.pow(SENIOR.scrap, s.patentsEver || 0) });
+// Every wave reached counts towards the run, the workshop and the all-time record.
+export function noteWave(s) {
+  if (s.wave > s.best) s.best = s.wave;
+  s.wsBest = Math.max(s.wsBest || 0, s.best); s.bestEver = Math.max(s.bestEver || 0, s.best);
+}
 export const PATENTS = {
   twin:   { label: "Twin dies",     max: 99, cost: (n) => Math.pow(2, n), note: (n) => `×${Math.pow(2, n)} damage and scrap` },
   joint:  { label: "Standing joint", max: 3, cost: (n) => 3 + 3 * n,     note: (n) => `+${n} module slot${n === 1 ? "" : "s"}, kept through every close` },
   rework: { label: "Rework",        max: 1,  cost: () => 4,              note: () => "take a forged weapon back to the bench to rearrange it, for scrap" },
-  start:  { label: "Running start", max: 3,  cost: (n) => 4 + 4 * n,     note: (n) => `weapons start at wave ${1 + 10 * n}` },
+  start:  { label: "Running start", max: 3,  cost: (n) => 4 + 4 * n,     note: (n) => `weapons start at ${[0, 25, 40, 55][n]}% of your furthest wave, modules levelled to match` },
 };
-export const startWave = (s) => 1 + 10 * (s.patents?.start || 0);
+// Running start: a share of the furthest wave ever reached, and modules bought at a level that can fight there.
+const START_SHARE = [0, 0.25, 0.4, 0.55];
+export const startWave = (s) => Math.max(1, Math.floor((s.bestEver || 0) * START_SHARE[Math.min(3, s.patents?.start || 0)]));
+export const startLevel = (s) => (s.patents?.start ? Math.floor(startWave(s) * 0.7) : 0);
 export function closeWorkshop(s) {
   const gain = pendingPatents(s);
   if (!gain) return 0;
-  s.patentBank += gain; s.patentsTaken = (s.patentsTaken || 0) + gain; s.closes = (s.closes || 0) + 1;
+  s.patentBank += gain; s.patentsTaken = (s.patentsTaken || 0) + gain; s.patentsEver = (s.patentsEver || 0) + gain; s.closes = (s.closes || 0) + 1;
+  s.wsBest = 0;
   s.marks = 0; s.seals = 0; s.oc = {};   // overclocks go with the workshop; what each family does stays known
   for (const id in TREE) s.perks[id] = 0;
   newRun(s);
@@ -839,7 +871,7 @@ export function buyPatent(s, id) {
   const P = PATENTS[id], n = s.patents[id] || 0;
   if (!P || n >= P.max || s.patentBank < P.cost(n)) return false;
   s.patentBank -= P.cost(n); s.patents[id] = n + 1;
-  if (id === "start" && s.phase === "build") s.wave = s.best = Math.max(s.best, startWave(s));
+  if (id === "start" && s.phase === "build") { s.wave = s.best = Math.max(s.best, startWave(s)); for (const m of s.build) m.lvl = Math.max(m.lvl, startLevel(s)); }
   return true;
 }
 // Rework (a Patent): a forged weapon goes back to the bench. Levels stay with the

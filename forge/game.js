@@ -56,12 +56,12 @@ function onWon() {
   const d = fight ? C.ocDrop(s, fight.n) : null;
   if (d) {
     const F = C.OC_FAMILY[d.fam];
-    if (s.push) { s.wave++; if (s.wave > s.best) s.best = s.wave; }
+    if (s.push) { s.wave++; C.noteWave(s); }
     banner(`Overclock: ${label(d.id)} ×${C.ocOf(s, d.id)}${d.fresh ? ` · ${F.label} found: ${F.note}` : ""}`);
     restat(); save(); pauseT = 2.4; fight = null;
     return;
   }
-  if (s.push) { s.wave++; if (s.wave > s.best) s.best = s.wave; }
+  if (s.push) { s.wave++; C.noteWave(s); }
   banner(s.push ? `Wave ${s.wave - 1} cleared` : `Wave ${s.wave} cleared. Holding here.`);
   pauseT = 1.1; fight = null;
 }
@@ -522,6 +522,14 @@ $("push").addEventListener("change", (e) => setPush(e.target.checked));
 function setPush(on) { s.push = on; $("push").checked = on; if (on) $("banner").hidden = true; }
 
 // ---------- workbench ----------
+// How many levels an Upgrade buys: 1, 10, 100 or as many as the scrap allows. Kept between visits.
+let buyN = (() => { const v = localStorage.getItem("dash.forge.buy"); return v === "max" ? Infinity : +v || 1; })();
+function upButton(i, c) {
+  if (buyN === 1) return `<button class="btn" data-act="up" data-arg="${i}" ${s.scrap < c ? "disabled" : ""} title="Upgrade (${i + 1})">Upgrade · ${fmt(c)}</button>`;
+  const b = C.bulkUp(s, i, buyN), lbl = buyN === Infinity ? (b.n ? `+${b.n}` : "Max") : `×${buyN}`;
+  return `<button class="btn" data-act="up" data-arg="${i}" ${b.n ? "" : "disabled"} title="Upgrade (${i + 1})">${lbl} · ${fmt(buyN === Infinity && !b.n ? c : b.cost)}</button>`;
+}
+const buyRow = () => `<span class="buyn">${[["1", "×1"], ["10", "×10"], ["100", "×100"], ["max", "Max"]].map(([v, t]) => `<button class="${(v === "max" ? Infinity : +v) === buyN ? "on" : ""}" data-act="buyn" data-arg="${v}">${t}</button>`).join("")}</span>`;
 // The bench is rebuilt from a string and only written when that string changes,
 // so hover and focus survive the 4-per-second refresh.
 let armed = null, lastRoll = null, held = null;
@@ -543,7 +551,8 @@ function act(what, arg) {
       break;
     case "remove": if (C.remove(s, +arg)) restat(); break;
     case "spin": if (C.spin(s, +arg)) save(); break;
-    case "up": if (C.upgrade(s, +arg)) { setPush(true); restat(); } break;
+    case "up": if (C.upgradeN(s, +arg, buyN)) { setPush(true); restat(); } break;
+    case "buyn": buyN = arg === "max" ? Infinity : +arg; try { localStorage.setItem("dash.forge.buy", arg); } catch {} refresh(); break;
     case "menu": openMod = openMod === +arg ? null : +arg; lastBench = ""; break;
     case "milestone": if (C.buyMilestone(s, +arg)) { const m = s.build[+arg]; setPush(true); restat(); save(); banner(`${label(m.id)}: milestone ×${C.milestoneGain(m.ms - 1)}`); } break;
     case "ocmove": { const a = arg, b = $(`ocTo-${arg}`)?.value; if (C.moveOc(s, a, b)) { restat(); save(); } break; }
@@ -721,7 +730,7 @@ function benchHTML() {
     const what = !C.HEADS[m.id] ? C.describe(m.id, m.lvl) : w ? `${fmt(w.dmg)} damage · ${w.rate.toFixed(2)}/s${fu ? " · " + fu.label : ""}` : `${fu.label}: ${fu.note}`;
     return `<li class="mod${oc ? " oc" : ""}${openMod === i ? " open" : ""}"><div class="mod-top"><span class="key">${i + 1}</span>
       <button class="name" data-act="menu" data-arg="${i}" title="Open this module"><b>${esc(label(m.id))}</b><span class="mk">${C.MARK_NAMES[mk]}</span>${oc ? `<span class="ocx">×${oc}</span>` : ""}${ready ? `<span class="ms-dot" title="A milestone upgrade is ready"></span>` : ""}</button><span class="lvl">Lv ${m.lvl}</span>
-      <button class="btn" data-act="up" data-arg="${i}" ${s.scrap < c ? "disabled" : ""} title="Upgrade (${i + 1})">Upgrade · ${fmt(c)}</button></div>
+      ${upButton(i, c)}</div>
       <small>${esc(what)}</small>${openMod === i ? modMenu(i) : ""}</li>`;
   }).join("");
   const add = free > 0 && s.points > 0 ? shopHTML(true) : "";
@@ -734,6 +743,7 @@ function benchHTML() {
   </section>
   <section class="panel">
     <div class="panel-head"><h3>Modules</h3><span class="count"><b>${s.build.length}/${slots}</b> slots${s.points ? ` · <b>${s.points}</b> points` : ""}</span></div>
+    <div class="buy-row"><span class="hint">Buy</span>${buyRow()}</div>
     <ul class="mods-list">${rows}</ul>
     ${add ? `<details class="addmore"><summary>Add a module to a free slot</summary>${add}</details>` : ""}
   </section>
@@ -772,7 +782,7 @@ function metaHTML() {
     <div class="branches">${branches}</div>
     <ul class="tree caps">${caps}</ul>
     ${showPat ? `<div class="panel-head sub"><h4>Patents</h4><span class="count"><b>${s.patentBank}</b> held</span></div>
-    <div class="row"><p class="hint">Close the workshop: all ${s.marksEver || 0} marks ever earned become Patents (+${pend} now). Marks, the tree and seals are wiped; the rack stays.</p>
+    <div class="row"><p class="hint">Close the workshop: your furthest wave here (${Math.max(s.wsBest || 0, s.best)}) pays <b>+${pend}</b> Patent${pend === 1 ? "" : "s"}. Every Patent ever earned (${s.patentsEver || 0} so far) gives ×${C.SENIOR.dmg} damage and ×${C.SENIOR.scrap} scrap for good, spent or not. Marks, the tree, seals and overclocks are wiped; the rack stays.</p>
       <button class="btn${armed === "close" ? " go" : ""}" data-act="close" ${pend ? "" : "disabled"}>${armed === "close" ? `Close for +${pend}?` : "Close"}</button></div>
     <ul class="tree">${pat}</ul>` : ""}
     ${rack ? `<h4>Retired</h4><ol class="rack">${rack}</ol>` : ""}

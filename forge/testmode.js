@@ -11,8 +11,10 @@ const STAGES = {
   fresh:   { wave: 1,   lvl: 0,   grade: 0,  oc: 0, scrap: 0 },
   early:   { wave: 12,  lvl: 15,  grade: 3,  oc: 0, scrap: 5e3 },
   mid:     { wave: 60,  lvl: 60,  grade: 12, oc: 1, scrap: 1e9 },
-  late:    { wave: 150, lvl: 150, grade: 25, oc: 3, scrap: 1e20 },
-  endgame: { wave: 300, lvl: 300, grade: 40, oc: 8, scrap: 1e40 },
+  // Late and Endgame come after closing the workshop: the Patents a sim player has by then
+  // in forge/sim_close.mjs: one close for Late, four for Endgame.
+  late:    { wave: 180, lvl: 150, grade: 25, oc: 3, scrap: 1e20, ws: { closes: 1, patentsEver: 8, bestEver: 135, patents: { start: 1, joint: 1, twin: 1 } } },
+  endgame: { wave: 350, lvl: 300, grade: 40, oc: 8, scrap: 1e40, ws: { closes: 4, patentsEver: 58, bestEver: 275, patents: { start: 3, joint: 3, twin: 4, rework: 1 } } },
 };
 const STARTER = ["standard", "blade", "flywheel", "capacitor", "coil", "lens", "ratchet"];
 
@@ -57,6 +59,7 @@ export function mountTest(api) {
       const S = STAGES[b.dataset.stage];
       if (b.dataset.stage === "fresh") { Object.assign(s, C.newState()); toBench(); done(); return; }
       unlock(); rich();
+      Object.assign(s, { closes: 0, patentsEver: 0, patents: {}, patentBank: 0 }, S.ws ? JSON.parse(JSON.stringify(S.ws)) : {});
       if (!s.build.length) { s.points = 999; for (const id of STARTER) C.add(s, id); }
       setLevels(S.lvl); setOc(S.oc); s.grade = s.peak = S.grade; s.scrap = Math.max(s.scrap, S.scrap); setWave(S.wave); s.wave = S.wave;
       toFight(); done(); return;

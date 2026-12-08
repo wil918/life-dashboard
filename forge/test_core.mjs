@@ -129,18 +129,20 @@ console.log("tree ok");
 }
 console.log("enhance safety ok");
 {
-  // reforge rolls a modifier that changes stats; Patents come from all marks ever earned
+  // reforge rolls a modifier that changes stats; Patents come from the furthest wave this workshop reached
   const s = C.newState(); s.points = 99; C.add(s, "blade"); s.phase = "fight"; s.scrap = 1e9;
   const d0 = C.stats(s).dmg;
   assert.equal(C.reforge(s, () => 0.999), "exemplary"); assert.ok(C.stats(s).dmg > d0);
   assert.equal(C.reforge(s, () => 0), "rough"); assert.ok(C.stats(s).dmg < d0);
-  s.marksEver = 125; s.marks = 40; s.perks.slots = 2;
-  assert.equal(C.pendingPatents(s), 5);
-  assert.equal(C.closeWorkshop(s), 5);
+  s.marksEver = 125; s.marks = 40; s.perks.slots = 2; s.wave = 100; C.noteWave(s);
+  assert.equal(C.pendingPatents(s), 6); // (100/25)^1.3
+  assert.equal(C.closeWorkshop(s), 6);
   assert.equal(s.marks, 0); assert.equal(s.perks.slots, 0); assert.equal(C.pendingPatents(s), 0);
+  assert.equal(s.patentsEver, 6); assert.equal(s.bestEver, 100);
   assert.ok(C.buyPatent(s, "twin")); assert.ok(C.buyPatent(s, "start"));
-  assert.equal(s.wave, 11, "running start");
-  C.add(s, "blade"); s.phase = "fight"; assert.ok(Math.abs(C.stats(s).dmg / d0 - 2) < 1e-9, "twin dies double damage");
+  assert.equal(s.wave, 25, "running start: a quarter of the furthest wave");
+  C.add(s, "blade"); s.phase = "fight"; assert.equal(s.build[0].lvl, 17, "modules bought levelled to match");
+  s.build[0].lvl = 0; assert.ok(Math.abs(C.stats(s).dmg / d0 - 2 * Math.pow(C.SENIOR.dmg, 6)) < 1e-6, "twin dies double damage, on top of seniority");
 }
 console.log("patents ok");
 {
@@ -182,7 +184,7 @@ console.log("milestones ok");
   s.best = 30; C.retire(s); assert.equal(s.oc[id], 3); assert.equal(s.bossBest, 0, "a new run can earn again");
   s.marks = 4; assert.ok(C.moveOc(s, id, "magnet", 2)); assert.equal(s.marks, 0); assert.equal(s.oc.magnet, 2);
   assert.ok(!C.moveOc(s, id, "magnet", 1), "no marks left");
-  s.marksEver = 100; C.closeWorkshop(s); assert.deepEqual(s.oc, {}); assert.ok(s.ocSeen[C.ocFamily(id)], "what the family does stays known");
+  s.wave = Math.max(s.wave, 100); C.noteWave(s); C.closeWorkshop(s); assert.deepEqual(s.oc, {}); assert.ok(s.ocSeen[C.ocFamily(id)], "what the family does stays known");
 }
 console.log("overclocks ok");
 
@@ -239,4 +241,14 @@ console.log("overclocks ok");
   const a = mk("blade", "barrel", "top"); a.ab = { cd: 0, on: 0, form: "spear", auto: true }; const af = C.newFight(3);
   assert.ok(C.tickAbility(a, af, C.stats(a), 0.1), "Auto uses it when ready");
   console.log("abilities ok");
+}
+
+{ // buying levels in bulk
+  const s = C.newState(); s.points = 99; C.add(s, "blade"); C.add(s, "flywheel"); s.phase = "fight"; s.scrap = 1e6;
+  const b10 = C.bulkUp(s, 1, 10); assert.equal(b10.n, 10);
+  let sum = 0; for (let l = 0; l < 10; l++) sum += C.upCost({ id: "flywheel", lvl: l }); assert.equal(b10.cost, sum);
+  assert.equal(C.upgradeN(s, 1, 10), 10); assert.equal(s.build[1].lvl, 10); assert.equal(s.scrap, 1e6 - sum);
+  const mx = C.bulkUp(s, 1, Infinity); assert.ok(mx.n > 0 && mx.cost <= s.scrap && mx.cost + C.upCost({ id: "flywheel", lvl: 10 + mx.n }) > s.scrap, "max buys all it can");
+  s.scrap = 1; assert.equal(C.bulkUp(s, 1, 100).n, 0); assert.equal(C.upgradeN(s, 1, 100), 0);
+  console.log("bulk ok");
 }
