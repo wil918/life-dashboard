@@ -23,9 +23,9 @@ SHOULDER = lambda s: V(s * 1.12, 0.04, 12.15)
 ELBOW = lambda s: V(s * 1.3, 0.14, 10.1)
 WRIST = lambda s: V(s * 1.34, -0.08, 8.3)
 WAIST = V(0, 0.02, 10.3)
-HIP = lambda s: V(s * 0.66, 0.06, 7.95)
-KNEE = lambda s: V(s * 0.48, -0.04, 4.45)
-ANKLE = lambda s: V(s * 0.42, 0.16, 1.35)
+HIP = lambda s: V(s * 0.76, 0.08, 7.95)
+KNEE = lambda s: V(s * 0.52, -0.04, 4.45)
+ANKLE = lambda s: V(s * 0.45, 0.16, 1.35)
 
 def mats():
     suit()
@@ -39,6 +39,66 @@ def cut(ob, c, r, sq=(1, 1, 1)):
     s.scale = (r * sq[0], r * sq[1], r * sq[2]); s.hide_render = True; s.hide_viewport = True; s.display_type = 'WIRE'
     m = ob.modifiers.new("cut", 'BOOLEAN'); m.operation = 'DIFFERENCE'; m.object = s; m.solver = 'EXACT'
     return ob
+
+
+def _cr(rows, z):
+    """Catmull-Rom through the rows' (rx, ry, dy) at height z."""
+    zs = [r[0] for r in rows]
+    i = max(0, min(len(rows) - 2, sum(1 for q in zs if q <= z) - 1))
+    p = [rows[max(0, min(len(rows) - 1, j))] for j in (i - 1, i, i + 1, i + 2)]
+    t = (z - p[1][0]) / (p[2][0] - p[1][0])
+    return [0.5 * ((2 * p[1][k]) + (-p[0][k] + p[2][k]) * t + (2 * p[0][k] - 5 * p[1][k] + 4 * p[2][k] - p[3][k]) * t * t
+                   + (-p[0][k] + 3 * p[1][k] - 3 * p[2][k] + p[3][k]) * t ** 3) for k in (1, 2, 3)]
+
+def sculpt(rows, bumps, m, n=72, step=0.05):
+    """An organic shell: elliptical rings through the rows, pushed in/out by gaussian bumps.
+    bumps: (angle deg from front, -1 = mirrored both sides | 0 one, z, amount (fraction of radius), sigma deg, sigma z)."""
+    import bmesh
+    me = bpy.data.meshes.new("sculpt"); bm = bmesh.new(); rings = []
+    z0, z1 = rows[0][0], rows[-1][0]; nz = int((z1 - z0) / step) + 1
+    for iz in range(nz + 1):
+        z = z0 + (z1 - z0) * iz / nz; rx, ry, dy = _cr(rows, z); ring_ = []
+        for i in range(n):
+            a = 2 * math.pi * i / n; ad = (math.degrees(a) + 90) % 360 - 180   # 0 = front (-Y), +-180 = back
+            k = 1.0
+            for ang, mir, bz, amt, sa, sz in bumps:
+                for sgn in ((1, -1) if mir else (1,)):
+                    da = (ad - sgn * ang + 180) % 360 - 180
+                    k += amt * math.exp(-(da / sa) ** 2 - ((z - bz) / sz) ** 2)
+            ring_.append(bm.verts.new((0, 0, z)))
+            v = ring_[-1]; v.co.x = math.sin(math.radians(ad)) * rx * k; v.co.y = -math.cos(math.radians(ad)) * ry * k + dy
+        rings.append(ring_)
+    for A, B in zip(rings, rings[1:]):
+        for i in range(n): j = (i + 1) % n; bm.faces.new((A[i], A[j], B[j], B[i]))
+    bm.faces.new(rings[0][::-1]); bm.faces.new(rings[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(me); bm.free()
+    ob = bpy.data.objects.new("sculpt", me); fly.COL.objects.link(ob); link(ob, m)
+    for q in ob.data.polygons: q.use_smooth = True
+    sub = ob.modifiers.new("s", 'SUBSURF'); sub.levels = sub.render_levels = 1
+    return ob
+
+PELVIS = [(7.5, 0.7, 0.48, 0.12), (7.8, 1.1, 0.66, 0.14), (8.2, 1.18, 0.72, 0.17), (8.6, 1.2, 0.72, 0.16), (8.95, 1.04, 0.62, 0.12),
+          (9.25, 0.8, 0.52, 0.06), (9.65, 0.66, 0.47, 0.02), (9.95, 0.68, 0.47, 0.0), (10.2, 0.62, 0.42, 0.0), (10.34, 0.3, 0.22, 0.0)]
+PELVIS_BUMPS = [
+    (58, 1, 8.8, 0.15, 15, 0.2),     # hip bone ridges at the top of the flare
+    (70, 1, 8.5, -0.05, 14, 0.25),    # groove running down from them toward the legs
+    (0, 0, 8.75, 0.05, 32, 0.35),     # lower belly
+    (0, 0, 9.3, -0.07, 5, 0.07),      # navel
+    (0, 0, 9.8, -0.025, 5, 0.35),     # centre line up the abdomen
+    (22, 1, 9.75, 0.03, 12, 0.3),     # abdominal muscles either side
+    (90, 1, 9.45, -0.04, 20, 0.3),    # waist pinch at the sides
+    (155, 1, 8.4, 0.08, 22, 0.3),   # seat
+    (180, 0, 9.3, -0.04, 8, 0.4),     # spine groove
+]
+CHEST = [(10.2, 0.74, 0.5, -0.02), (10.5, 0.82, 0.56, -0.06), (11.0, 0.9, 0.6, -0.08), (11.45, 0.94, 0.6, -0.06),
+         (11.9, 0.96, 0.56, -0.02), (12.3, 0.9, 0.48, 0.02), (12.55, 0.72, 0.4, 0.04), (12.7, 0.26, 0.24, 0.04)]
+CHEST_BUMPS = [
+    (32, 1, 11.2, 0.26, 22, 0.3),   # bust
+    (0, 0, 11.1, -0.05, 8, 0.4),      # between
+    (60, 1, 10.6, -0.04, 22, 0.14),  # rib cage edge
+    (180, 0, 11.4, -0.04, 10, 0.6),   # spine groove
+    (150, 1, 11.9, 0.05, 20, 0.3),    # shoulder blades
+]
 
 def tube(rows, m):
     return loft([(V(0, dy, z), (0, 0, 1), (1, 0, 0), rx, ry) for z, rx, ry, dy in rows], m)
@@ -62,13 +122,11 @@ def bones():
 
 def torso():
     # pelvis + lower abdomen, one shell; leg sockets cut from the underside like a doll's hips
-    pel = tube([(7.62, 0.5, 0.5, 0.14), (7.85, 0.98, 0.68, 0.2), (8.3, 1.08, 0.74, 0.24), (8.75, 1.02, 0.68, 0.2),
-                (9.2, 0.84, 0.56, 0.1), (9.6, 0.7, 0.48, 0.04), (9.95, 0.7, 0.48, 0.0), (10.2, 0.58, 0.4, 0.0), (10.32, 0.3, 0.24, 0.0)], SH)
-    for s in (-1, 1): cut(pel, HIP(s) + V(s * 0.16, 0, -0.22), 0.62, (1, 1.2, 1))   # high-cut leg openings
+    pel = sculpt(PELVIS, PELVIS_BUMPS, SH)
+    for s in (-1, 1): cut(pel, HIP(s) + V(s * 0.24, 0, -0.3), 0.7, (1, 1.15, 1))   # high-cut leg openings
     ball(WAIST, 0.62, J, (1.15, 0.8, 0.7))                       # waist ball
     # chest: socket for the waist ball below, shoulder sockets at the sides, a bust from the side
-    ch = tube([(10.2, 0.8, 0.54, -0.02), (10.5, 0.88, 0.66, -0.12), (11.0, 0.95, 0.76, -0.22), (11.45, 0.96, 0.72, -0.2),
-               (11.9, 0.98, 0.6, -0.06), (12.3, 0.98, 0.5, 0.02), (12.55, 0.72, 0.4, 0.04), (12.7, 0.26, 0.24, 0.04)], SH)
+    ch = sculpt(CHEST, CHEST_BUMPS, SH)
     cut(ch, WAIST, 0.68, (1.15, 0.85, 0.75))
     for s in (-1, 1): cut(ch, SHOULDER(s), 0.36)
     # neck: a ball at each end
@@ -76,11 +134,11 @@ def torso():
 
 def leg(s):
     h, k, a = HIP(s), KNEE(s), ANKLE(s)
-    ball(h, 0.46, SH)                                             # thigh top: a ball held in the pelvis
-    d = (k - h); seam = h + d * 0.3
-    limb(h, seam, [(0, 0.46, 0.5, 0.0), (0.5, 0.48, 0.52, 0.03), (1.0, 0.44, 0.48, 0.02)], m=SH, side=(1, 0, 0))
-    rod(seam - d.normalized() * 0.02, seam + d.normalized() * 0.05, 0.4, J)   # thigh twist cut
-    limb(seam + d.normalized() * 0.06, k + V(0, 0, 0.32), [(0, 0.43, 0.47, 0.02), (0.5, 0.38, 0.42, 0.0), (1.0, 0.3, 0.33, -0.01)], m=SH, side=(1, 0, 0))
+    ball(h, 0.5, SH)                                             # thigh top: a ball held in the pelvis
+    d = (k - h); seam = h + d * 0.42
+    limb(h, seam, [(0, 0.5, 0.56, 0.02), (0.3, 0.55, 0.6, 0.04), (1.0, 0.48, 0.52, 0.02)], m=SH, side=(1, 0, 0))
+    rod(seam - d.normalized() * 0.02, seam + d.normalized() * 0.05, 0.46, J)   # thigh twist cut
+    limb(seam + d.normalized() * 0.06, k + V(0, 0, 0.32), [(0, 0.47, 0.51, 0.02), (0.5, 0.4, 0.44, 0.0), (1.0, 0.31, 0.34, -0.01)], m=SH, side=(1, 0, 0))
     # double-jointed knee: a separate knee piece between two balls
     ball(k + V(0, 0, 0.18), 0.22, J); ball(k - V(0, 0, 0.18), 0.22, J)
     ball(k + V(0, -0.06, 0), 0.3, SH, (1.0, 0.95, 0.85))
@@ -116,7 +174,8 @@ if __name__ == "__main__":
     yaw = float(sys.argv[4]) if len(sys.argv) > 4 else 0
     sc = fly.reset(); fly.materials(); fly.COL = sc.collection
     build()
-    lo, hi = V(-2, -1, 0), V(2, 1, 15.3)
-    fly.studio(sc, target=(lo + hi) / 2, dist=16 * 3.6, lens=90, yaw=yaw, pitch=5, floor_z=0.0)
+    close = len(sys.argv) > 5    # close-up on the torso: [scale] [yaw] close
+    lo, hi = (V(-1.5, -1, 7.0), V(1.5, 1, 12.0)) if close else (V(-2, -1, 0), V(2, 1, 15.3))
+    fly.studio(sc, target=(lo + hi) / 2, dist=(6 if close else 16) * 3.6, lens=90, yaw=yaw, pitch=5, floor_z=0.0)
     sc.cycles.samples = int(48 * scale) or 8
     fly.render(sc, out, int(1000 * scale), int(1400 * scale))
