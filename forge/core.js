@@ -951,7 +951,12 @@ export const pendingPatents = (s) => { const w = Math.max(s.wsBest || 0, s.best 
 // So a close lifts every later run a long way, but past the start of a run the weapon only gets
 // further by being upgraded: idle strength alone never carries it past the record.
 export const SENIOR = { dmgPow: 2, scrap: 2, scrapE: 0.85 }; // damage ×(1+P)^2; scrap ×2^(P^0.85)
-export const seniorityLog = (s) => { const P = s.patentsEver || 0; return { dmg: SENIOR.dmgPow * Math.log10(1 + P), scrap: Math.pow(P, SENIOR.scrapE) * Math.log10(SENIOR.scrap) }; };
+// Seniority counts Patents ever earned only up to what buys every Patent upgrade and every Patron
+// level (PATENT_ALL): past that, closing no longer makes weapons stronger, and the climb levels off.
+export const PATENT_ALL = () => Object.values(PATENTS).reduce((a, P) => { let t = 0; for (let n = 0; n < P.max; n++) t += P.cost(n); return a + t; }, 0)
+  + Object.keys(PATRONS).reduce((a, id) => { let t = 0; for (let n = 0; n < PATRON_MAX; n++) t += patronCost(id, n); return a + t; }, 0);
+let patentAll = 0;
+export const seniorityLog = (s) => { const P = Math.min(s.patentsEver || 0, patentAll ||= PATENT_ALL()); return { dmg: SENIOR.dmgPow * Math.log10(1 + P), scrap: Math.pow(P, SENIOR.scrapE) * Math.log10(SENIOR.scrap) }; };
 export const seniority = (s) => { const L = seniorityLog(s); return { dmg: Math.pow(10, L.dmg), scrap: Math.pow(10, L.scrap) }; }; // for display; Infinity past 1e308
 // The real damage as a Big, for display and for comparing two weapons.
 export const dmgBig = (w) => Big.fromLog(Math.log10(w.dmg) + (w.dmgExp || 0));
@@ -962,7 +967,7 @@ export function noteWave(s) {
   s.wsBest = Math.max(s.wsBest || 0, s.best); s.bestEver = Math.max(s.bestEver || 0, s.best);
 }
 export const PATENTS = {
-  twin:   { label: "Twin dies",     max: 99, cost: (n) => 3 * Math.pow(2, n), note: (n) => `×${Math.pow(2, n)} damage and scrap` },
+  twin:   { label: "Twin dies",     max: 12, cost: (n) => 3 * Math.pow(2, n), note: (n) => `×${Math.pow(2, n)} damage and scrap` },
   joint:  { label: "Standing joint", max: 3, cost: (n) => 8 + 8 * n,     note: (n) => `+${n} module slot${n === 1 ? "" : "s"}, kept through every close` },
   rework: { label: "Rework",        max: 1,  cost: () => 10,             note: () => "take a forged weapon back to the bench to rearrange it, for scrap" },
   start:  { label: "Running start", max: 3,  cost: (n) => 10 + 10 * n,   note: (n) => `weapons start at ${[0, 25, 40, 55][n]}% of your furthest wave, modules levelled to match` },
@@ -1027,11 +1032,12 @@ export const PATRONS = {
 };
 export const pl = (s, id) => s.patrons?.[id] || 0;
 // Like outsiders: level n+1 costs 2(n+1) Patents (Oskar a flat 2), so a Patron's total grows with the square of its level.
+export const PATRON_MAX = 25; // every Patron tops out, so Patents run out of things to buy
 export const patronCost = (id, n) => (PATRONS[id].flat ? 2 : 2 * (n + 1));
 export function buyPatron(s, id) {
   if (!PATRONS[id]) return false;
   const n = pl(s, id), c = patronCost(id, n);
-  if (s.patentBank < c) return false;
+  if (n >= PATRON_MAX || s.patentBank < c) return false;
   s.patentBank -= c; s.patronSpent = (s.patronSpent || 0) + c; (s.patrons ||= {})[id] = n + 1;
   return true;
 }

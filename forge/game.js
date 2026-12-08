@@ -820,7 +820,7 @@ function metaHTML() {
     <div class="branches">${branches}</div>
     <ul class="tree caps">${caps}</ul>
     ${showPat ? `<div class="panel-head sub"><h4>Patents</h4><span class="count"><b>${s.patentBank}</b> held</span></div>
-    <div class="row"><p class="hint">Close the workshop: your furthest wave here (${Math.max(s.wsBest || 0, s.best)}) pays <b>+${pend}</b> Patent${pend === 1 ? "" : "s"}. Every Patent ever earned (${s.patentsEver || 0} so far) raises scrap for good, spent or not (now ×${fmt(C.Big.fromLog(C.seniorityLog(s).scrap))} scrap and ×${fmt(C.Big.fromLog(C.seniorityLog(s).dmg))} damage). Scrap only helps once spent, so the push past your record is bought. Charter: ${s.closes ? `your ${s.closes} close${s.closes > 1 ? "s" : ""} make${s.closes > 1 ? "" : "s"} each close pay ×${C.charterMult(s).toFixed(2)} Patents` : "your first close doubles the Patents every later close pays"}. Marks, the tree, seals and overclocks are wiped; the rack stays.</p>
+    <div class="row"><p class="hint">Close the workshop: your furthest wave here (${Math.max(s.wsBest || 0, s.best)}) pays <b>+${pend}</b> Patent${pend === 1 ? "" : "s"}. Every Patent ever earned (${s.patentsEver || 0} so far, counting up to ${C.PATENT_ALL()}, the price of every Patent upgrade and Patron level) raises scrap for good, spent or not (now ×${fmt(C.Big.fromLog(C.seniorityLog(s).scrap))} scrap and ×${fmt(C.Big.fromLog(C.seniorityLog(s).dmg))} damage). Scrap only helps once spent, so the push past your record is bought. Charter: ${s.closes ? `your ${s.closes} close${s.closes > 1 ? "s" : ""} make${s.closes > 1 ? "" : "s"} each close pay ×${C.charterMult(s).toFixed(2)} Patents` : "your first close doubles the Patents every later close pays"}. Marks, the tree, seals and overclocks are wiped; the rack stays.</p>
       <button class="btn${armed === "close" ? " go" : ""}" data-act="close" ${pend ? "" : "disabled"}>${armed === "close" ? `Close for +${pend}?` : "Close"}</button></div>
     <ul class="tree">${pat}</ul>
     ${patronsHTML()}` : ""}
@@ -832,14 +832,14 @@ function patronsHTML() {
   const rows = Object.entries(C.PATRONS).map(([id, P]) => {
     const n = C.pl(s, id), c = C.patronCost(id, n);
     return `<li class="node${n ? " has" : ""}"><div><b>${P.name}</b> <span class="lvl">${n}</span><small>${esc(P.trade)}. ${esc(P.rule)}</small><small class="per">${n ? "Now" : "At level 1"}: ${esc(P.per(Math.max(1, n)))}</small></div>
-      <button class="btn" data-act="patron" data-arg="${id}" ${s.patentBank < c ? "disabled" : ""} title="Next level: ${esc(P.per(n + 1))}">${c} pat</button></li>`;
+      ${n >= C.PATRON_MAX ? `<button class="btn" disabled>Max</button>` : `<button class="btn" data-act="patron" data-arg="${id}" ${s.patentBank < c ? "disabled" : ""} title="Next level: ${esc(P.per(n + 1))}">${c} pat</button>`}</li>`;
   }).join("");
   const pacts = C.pl(s, "morrow") ? `<div class="panel-head sub"><h4>Pacts</h4><span class="count">×${C.pactMult(s).toFixed(2)} Patents</span></div>
     <p class="hint">${C.pactsOpen(s) ? "Sign before this workshop clears its first wave. They last until the next close." : "Signed for this workshop. They end when you close it."}</p>
     <ul class="tree">${Object.entries(C.PACTS).map(([id, P]) => `<li class="node${s.pacts?.[id] ? " has" : ""}"><div><b>${P.label}</b><small>${esc(P.note)}</small></div>
       <button class="btn${s.pacts?.[id] ? " go" : ""}" data-act="pact" data-arg="${id}" ${C.pactsOpen(s) ? "" : "disabled"}>${s.pacts?.[id] ? "Signed" : "Sign"}</button></li>`).join("")}</ul>` : "";
   return `<div class="panel-head sub"><h4>Patrons</h4><span class="count">${s.patronSpent || 0} Patents placed</span></div>
-    <p class="hint">Each Patron adds a rule. Level n costs 2n Patents; every close hands back all Patents placed here, to place again.</p>
+    <p class="hint">Each Patron adds a rule, up to level ${C.PATRON_MAX}. Level n costs 2n Patents; every close hands back all Patents placed here, to place again.</p>
     <ul class="tree">${rows}</ul>${pacts}`;
 }
 let clearKey = "", clearSec = 0, lastBench = "", lastMeta = "";
