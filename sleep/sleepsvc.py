@@ -9,6 +9,7 @@ Routes (hooked into server.py, prefix /api/sleep/):
   POST alarm          {alarms: [{"time": "07:30"} | {"in_hours": 8}, ...]}  replace the alarms
                       ({time: "07:30"} alone still sets one)
   POST alarm/test     a test alarm in one minute, 45 seconds long, no repeats
+  GET  wake           whether alarms can wake the Mac from sleep (wake.py) and the one-time setup
   GET  log            the last lines of alarm.log (what each alarm did)
   POST alarm/stop     {id?}  cancel one alarm, or with no id every alarm (silences a ringing one)
   POST presets        {preset: {id?, name, playlist, wake_playlist, minutes, alarm_volume, alarms}}
@@ -35,6 +36,7 @@ import urllib.request
 from datetime import datetime, timedelta
 
 import ddc
+import wake
 
 PREFIX = "/api/sleep/"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -220,6 +222,8 @@ def _stop_alarms(st, ident=None):
     for a in gone:
         _kill(a.get("pid"))
         _kill(a.get("caff"))
+        if a.get("wake") and a["wake"] > time.time():
+            wake.cancel(a["wake"])
     st["alarms"] = keep
     return gone
 
@@ -269,7 +273,8 @@ def _public_state(st):
         out["timer"] = {"ends": st["timer"]["ends"], "minutes": st["timer"].get("minutes")}
     now = time.time()
     for a in sorted(st.get("alarms", []), key=lambda a: a["at"]):
-        out["alarms"].append({"id": a["id"], "at": a["at"], "time": a.get("time"), "ringing": now >= a["at"]})
+        out["alarms"].append({"id": a["id"], "at": a["at"], "time": a.get("time"), "ringing": now >= a["at"],
+                              "wakes_mac": bool(a.get("wake"))})
     out["ringing"] = any(a["ringing"] for a in out["alarms"])
     return out
 
@@ -328,6 +333,9 @@ def handle_api(method, path, body=b""):
         except OSError:
             lines = []
         return 200, {"lines": lines}
+
+    if method == "GET" and route == "wake":
+        return 200, {"ready": IS_MAC and wake.ready(), "setup": wake.SETUP}
 
     if method == "GET" and route == "monitor":
         return 200, ddc.probe() if IS_MAC else {"installed": False}
@@ -448,7 +456,8 @@ def handle_api(method, path, body=b""):
             at = alarm_when(a, now)
             pid, caff = _start_job("alarm", [int(at.timestamp()), s["wake_playlist"] or "-", s["alarm_volume"]])
             st["alarms"].append({"id": "a" + secrets.token_hex(4), "pid": pid, "caff": caff,
-                                 "at": at.timestamp(), "time": at.strftime("%H:%M")})
+                                 "at": at.timestamp(), "time": at.strftime("%H:%M"),
+                                 "wake": wake.schedule(at.timestamp())})
         _write(STATE, st)
         s["alarms"] = alarms
         if alarms and "time" in alarms[0]:
