@@ -296,11 +296,31 @@ def details(s):
     pill(el + (wr - el) * 0.2 + V(s * 0.32, 0.05, 0), el + (wr - el) * 0.8 + V(s * 0.28, 0.05, 0), 0.055)
     fly.cable([el + (wr - el) * 0.2 + V(s * 0.32, 0.05, 0.05), el + V(s * 0.3, 0.2, 0.15), el + V(s * 0.15, 0.2, 0.1)], 0.012, "cablek")
     # cuffs
-    cuff(el + V(0, 0, -0.22), (0, 0, 1), 0.2, points=3, rot=0.4 * s)
-    cuff(wr + V(0, 0, 0.12), (0, 0, 1), 0.15, points=3, rot=0.2)
+    cuff(el + V(0, 0, -0.22), (0, 0, 1), 0.2, points=0)
+    cuff(wr + V(0, 0, 0.12), (0, 0, 1), 0.15, points=0)
     cuff(k + V(0, 0, -0.36), (0, 0, 1), 0.3, points=4, rot=0.8)
     cuff(a + V(0, 0, 0.5), (0, 0, 1), 0.19, points=4, rot=0.3)
-    cuff(sh + V(s * 0.1, 0, -0.2), (s * 0.3, 0, 1), 0.3, flare=1.5, points=3, rot=1.0)
+    cuff(sh + V(s * 0.1, 0, -0.2), (s * 0.3, 0, 1), 0.3, flare=1.5, points=0)
+
+def bust():
+    """The breast area as one solid white shell over the glass chest."""
+    if "whiteS" not in fly.M: fly.mat("whiteS", (0.82, 0.83, 0.84), 0.28, coat=0.6)
+    C, CB = M.CHEST, M.CHEST_BUMPS
+    patch(C, CB, -80, 80, 10.6, 11.9, m="whiteS", off=0.045, th=0.05, bot=0.3, top=0.5)
+    groove(C, CB, [(0, 11.95), (0, 10.95)], w=0.022)
+
+def dark_studio(sc, target):
+    """A dark backdrop: near-black floor and world, a cool rim light behind so edges and chrome read."""
+    if "floorD" not in fly.M: fly.mat("floorD", (0.018, 0.018, 0.02), 0.35)
+    for ob in bpy.data.objects:
+        if ob.type == 'MESH' and ob.data.materials and ob.data.materials[0].name == "floor": link(ob, "floorD")
+    w = sc.world or bpy.data.worlds.new("w"); sc.world = w; w.use_nodes = True
+    w.node_tree.nodes["Background"].inputs[0].default_value = (0.012, 0.012, 0.014, 1)
+    for loc, size, e in (((target.x + 3, target.y + 9, target.z + 6), 6, 2600), ((target.x - 6, target.y + 6, target.z + 2), 5, 1400)):
+        bpy.ops.object.light_add(type='AREA', location=loc); l = bpy.context.object; l.data.size = size; l.data.energy = e
+        l.rotation_euler = (Vector(target) - Vector(loc)).to_track_quat('-Z', 'Y').to_euler()
+    for ob in bpy.data.objects:
+        if ob.type == 'LIGHT' and ob.data.type == 'AREA' and ob.data.energy < 1000: ob.data.energy *= 2.2
 
 def finish():
     remap = {"panel2": "chrome", "shellA": "chrome"}
@@ -315,7 +335,8 @@ def build(back=True):
     mats()
     M.CHEST_BUMPS[0] = (32, 1, 11.2, 0.32, 22, 0.3)    # fuller bust
     torso(); violin(); frame()
-    for s in (-1, 1): leg(s); arm(s); spikes(s); details(s)
+    for s in (-1, 1): leg(s); arm(s); details(s)
+    bust()
     helm(HEAD, 1.2)
     finish()
 
@@ -329,6 +350,7 @@ if __name__ == "__main__":
     box = {"": (V(-2, -1, 0), V(2, 1, 15.3), 16), "close": (V(-1.5, -1, 7.0), V(1.5, 1, 12.0), 6), "legs": (V(-1.5, -1, 0.5), V(1.5, 1, 7.5), 7.5)}[close]
     lo, hi, d = box
     fly.studio(sc, target=(lo + hi) / 2, dist=d * 3.6, lens=90, yaw=yaw, pitch=5, floor_z=0.0)
+    dark_studio(sc, (lo + hi) / 2)
     sc.cycles.samples = int(96 * scale) or 8
     sc.cycles.max_bounces = 16; sc.cycles.transmission_bounces = 16; sc.cycles.glossy_bounces = 8
     fly.render(sc, out, int(1000 * scale), int(1400 * scale))
