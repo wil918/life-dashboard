@@ -78,7 +78,7 @@ def torso():
         o.scale = (r * 1.12, r * 0.8, 1); smooth(link(o, D), 0.03)
     for s in (-1, 1): rod(V(s * 0.38, 0.25, 9.75), V(s * 0.42, 0.25, 10.2), 0.035, "metal")   # side pistons
     # neck
-    ball(NECK, 0.2, J); rod(NECK, HEAD + V(0, 0.04, -0.6), 0.15, J); ball(HEAD + V(0, 0.04, -0.62), 0.2, J)
+    ball(NECK, 0.13, J); rod(NECK, HEAD + V(0, 0.04, -0.6), 0.085, J)
     # dark centre panel, now with angled edges
     # belly window: a cavity behind dark frosted glass, a lit core inside
     if "smoke" not in fly.M: fly.mat("smoke", (0.35, 0.4, 0.48), 0.3, trans=1.0)
@@ -361,6 +361,53 @@ def dark_studio(sc, target):
     for ob in bpy.data.objects:
         if ob.type == 'LIGHT' and ob.data.type == 'AREA' and ob.data.energy < 1000: ob.data.energy *= 2.2
 
+def head(c, k=0.86):
+    """A mechanical head on the user's doll-head shape: a big rounded skull running far back, a small
+    narrow face with a pointed chin, large eyes at the middle. White shell split by a faceplate seam,
+    dark glass eye lenses with lit irises, sensor discs for ears, a frosted window over the back of the skull."""
+    c = Vector(c)
+    R = [(-1.02, 0.05, 0.05, -0.24), (-0.95, 0.2, 0.18, -0.2), (-0.75, 0.4, 0.34, -0.13), (-0.5, 0.54, 0.56, 0.0),
+         (-0.2, 0.68, 0.74, 0.1), (0.15, 0.78, 0.88, 0.17), (0.5, 0.82, 0.9, 0.16), (0.85, 0.78, 0.84, 0.1), (1.12, 0.62, 0.66, 0.05), (1.3, 0.34, 0.36, 0.02), (1.38, 0.06, 0.06, 0.0)]
+    rows = [(c.z + z * k, rx * k, ry * k, c.y + dy * k, c.x) for z, rx, ry, dy in R]
+    Z = lambda z: c.z + z * k
+    B = [(27, 1, Z(-0.05), -0.07, 13, 0.12 * k),     # eye sockets
+         (0, 0, Z(-0.32), 0.09, 6, 0.09 * k),        # nose
+         (0, 0, Z(-0.47), -0.03, 8, 0.03 * k),       # under the nose
+         (45, 1, Z(-0.32), 0.03, 16, 0.15 * k),      # cheekbones
+         (0, 0, Z(0.2), 0.03, 30, 0.15 * k)]         # brow
+    sculpt(rows, B, "whiteS")
+    # faceplate seam: temple, down in front of the ear, along the jaw to the chin; a crown seam over the top
+    for s in (-1, 1):
+        groove(rows, B, [(s * 62, Z(0.55)), (s * 78, Z(0.2)), (s * 80, Z(-0.3)), (s * 62, Z(-0.68)), (s * 25, Z(-0.92)), (0, Z(-1.0))], w=0.02)
+        groove(rows, B, [(s * 62, Z(0.55)), (s * 30, Z(0.72)), (0, Z(0.75))], w=0.02)
+    groove(rows, B, [(0, Z(0.75)), (0, Z(1.25))], w=0.02)
+    groove(rows, B, [(180, Z(1.2)), (180, Z(-0.2))], w=0.02)
+    # eyes: dark lens, lit iris ring, pupil, a thin chrome rim
+    for s in (-1, 1):
+        p, n = at(rows, B, s * 27, Z(-0.05), 0.0)
+        q = n.to_track_quat('Z', 'Y'); sq = (1.3, 0.78, 1.0)     # almond: wide, low, outer end lifted
+        tilt = __import__("mathutils").Quaternion(n, 0.0)
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, location=p - n * 0.07 * k); e = bpy.context.object
+        e.rotation_mode = 'QUATERNION'; e.rotation_quaternion = tilt @ q; e.scale = (0.19 * k * sq[0], 0.19 * k * sq[1], 0.12 * k); smooth(link(e, "smoke"))
+        for r_, th_, off_, mm in ((0.19, 0.012, 0.005, "chrome"), (0.085, 0.012, 0.02, "light")):
+            o = ring(p + n * off_, r_ * k, th_, n, m=mm); o.rotation_quaternion = tilt @ q
+            if mm == "chrome": o.scale = (sq[0], sq[1], 1)
+
+        ball(p + n * 0.03, 0.035 * k, "dark")
+        # ear: a chrome sensor disc with a lit ring
+        q, m = at(rows, B, s * 90, Z(-0.1), 0.0)
+        bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=0.16 * k, depth=0.06, location=q); d = bpy.context.object
+        d.rotation_mode = 'QUATERNION'; d.rotation_quaternion = m.to_track_quat('Z', 'Y'); smooth(link(d, "chrome"), 0.02)
+        ring(q + m * 0.035, 0.1 * k, 0.012, m, m="light")
+    # mouth: a short dark slit
+    p, n = at(rows, B, 0, Z(-0.68), 0.004)
+    rod(p - V(0.07 * k, 0, 0), p + V(0.07 * k, 0, 0), 0.012, "dark")
+    # back of the skull: a frosted window with chrome rings showing through
+    band(rows, B, lambda z: 125, lambda z: 235, Z(0.05), Z(0.9), "frostS", off=0.01, th=0.03)
+    for i in range(4): ring(V(c.x, c.y + 0.45 * k, Z(0.2 + 0.18 * i)), 0.3 * k, 0.02, (0, 1, 0.3), m="chrome")
+    # neck: a long slender chrome column with rings and two cables
+    for i in range(4): ring(V(0, 0.0, Z(-1.5) + 0.16 * i), 0.1, 0.018, (0, 0, 1), m="chrome")
+
 def finish():
     remap = {"panel2": "chrome", "shellA": "chrome"}
     for ob in list(bpy.data.objects):
@@ -379,7 +426,7 @@ def build(back=True):
     torso(); violin(); frame()
     for s in (-1, 1): leg(s); arm(s); details(s)
     bust()
-    helm(HEAD, 1.2)
+    head(HEAD)
     finish()
 
 # ---------- posing: rigid segments rotated about their joints, root to tip ----------
@@ -458,7 +505,7 @@ if __name__ == "__main__":
     build()
     import os
     pose(POSES[os.environ["POSE"]] if os.environ.get("POSE") else {})
-    box = {"": (V(-2, -1, 0), V(2, 1, 15.3), 16), "close": (V(-1.5, -1, 7.0), V(1.5, 1, 12.0), 6), "legs": (V(-1.5, -1, 0.5), V(1.5, 1, 7.5), 7.5)}[close]
+    box = {"": (V(-2, -1, 0), V(2, 1, 15.3), 16), "close": (V(-1.5, -1, 7.0), V(1.5, 1, 12.0), 6), "legs": (V(-1.5, -1, 0.5), V(1.5, 1, 7.5), 7.5), "head": (V(-1.1, -1, 12.4), V(1.1, 1, 15.2), 3.4)}[close]
     lo, hi, d = box
     fly.studio(sc, target=(lo + hi) / 2, dist=d * 3.6, lens=90, yaw=yaw, pitch=5, floor_z=0.0)
     dark_studio(sc, (lo + hi) / 2)
