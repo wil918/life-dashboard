@@ -15,7 +15,7 @@ import mech6 as M
 from mech7 import patch, surf
 import mech8
 from mech8 import dot
-L, D, J = "glassS", "chrome", "chrome"
+L, D, J = "shellL", "chrome", "chrome"
 mech8.J = J
 from mech6 import V, ball, ring, rod, plate, helm, sculpt, cut, HIP, KNEE, ANKLE, SHOULDER, ELBOW, WRIST, WAIST, NECK, HEAD
 
@@ -58,10 +58,10 @@ def grooves(rows, bumps, pts, **k):
 
 def torso():
     C, CB, Pv, PB = M.CHEST, M.CHEST_BUMPS, M.PELVIS, M.PELVIS_BUMPS
-    pel = sculpt(Pv, PB, L)
+    pel = sculpt(Pv, PB, "glassS")
     for s in (-1, 1): cut(pel, V(s * 0.96, 0.08, 7.35), 0.78, (1.15, 1.25, 1.1))
     slice_(pel, V(0, 0, 9.95), (0, 0, 1))                          # pelvis ends well below the chest
-    ch = sculpt(C, CB, L)
+    ch = sculpt(C, CB, "glassS")
     for s in (-1, 1):
         cut(ch, SHOULDER(s), 0.36)
         slice_(ch, V(0, 0, 10.45), (s * 0.22, 0, -1))              # chest bottom cut to a point at the centre
@@ -115,7 +115,6 @@ def leg(s):
     groove(TR, TB, [(s * 75, 6.4), (s * 72, 5.4), (s * 40, 5.05)])
     groove(TR, TB, [(-s * 55, 6.55), (-s * 50, 5.3), (-s * 25, 4.98)])
     dot(V(X(6.95) - s * 0.15, -0.6, 6.95), (0, -1, 0))
-    c = V(X(7.0) + s * 0.6, 0.12, 7.0); ball(c, 0.26, D, (0.35, 1, 1)); ring(c + V(s * 0.08, 0, 0), 0.18, 0.02, (s, 0, 0), m="light")
     # knee section: an axle across, side discs, a light angled cap, pistons behind
     rod(k + V(-0.34, 0.02, 0), k + V(0.34, 0.02, 0), 0.2, J)
     for q in (-1, 1):
@@ -255,14 +254,60 @@ def spikes(s):
         o = bpy.context.object; o.rotation_euler = (0, s * math.pi / 2, 0); smooth(link(o, "chrome"))
         ring(p, 0.08, 0.02, (s, 0, 0), m="chrome")
 
+def cuff(c, axis, r, flare=1.4, h=0.16, points=4, rot=0.0):
+    """A sharp chrome cuff: a flared collar with pointed tabs, like the chrome figure's bracers."""
+    axis = Vector(axis).normalized(); c = Vector(c)
+    bpy.ops.mesh.primitive_cone_add(vertices=32, radius1=r, radius2=r * flare, depth=h, location=c)
+    o = bpy.context.object; o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = axis.to_track_quat('Z', 'Y')
+    so = o.modifiers.new("t", 'SOLIDIFY'); so.thickness = 0.02; smooth(link(o, "chrome"))
+    u = axis.orthogonal().normalized(); w = axis.cross(u)
+    for i in range(points):
+        a = rot + 2 * math.pi * i / points; d = u * math.cos(a) + w * math.sin(a)
+        base = c + axis * (h / 2) + d * (r * flare)
+        bpy.ops.mesh.primitive_cone_add(vertices=4, radius1=0.05, radius2=0.0, depth=0.32, location=base + (d * 0.6 + axis).normalized() * 0.16)
+        t = bpy.context.object; t.rotation_mode = 'QUATERNION'; t.rotation_quaternion = (d * 0.6 + axis).normalized().to_track_quat('Z', 'Y')
+        t.scale = (1, 0.35, 1); link(t, "chrome")
+
+def pill(a, b, r, m="radome"):
+    """A slim antenna unit: a cylinder with rounded ends, clamped by two thin bands."""
+    a, b = Vector(a), Vector(b)
+    rod(a, b, r, m); ball(a, r, m); ball(b, r, m)
+    for t in (0.2, 0.8): ring(a + (b - a) * t, r * 1.08, 0.012, b - a, m="galv")
+
+def bracket(p, q):
+    rod(p, q, 0.022, "galv"); ball(q, 0.035, "galv")
+
+def details(s):
+    """Tower language on the limbs: slim vertical units on clamps, short cable loops; chrome cuffs at joints."""
+    h, k, a = HIP(s), KNEE(s), ANKLE(s)
+    el, wr, sh = ELBOW(s), WRIST(s), SHOULDER(s)
+    # outer thigh: two slim units side by side on brackets
+    X = lambda z: h.x + (k.x - h.x) * (h.z - z) / (h.z - k.z)
+    for j, (dy, z0, z1) in enumerate(((-0.12, 5.4, 7.1), (0.14, 5.7, 6.8))):
+        x = X(6.3) + s * (0.74 + 0.04 * j)
+        pill(V(x, dy, z0), V(x, dy, z1), 0.07 - 0.015 * j)
+        for z in (z0 + 0.3, z1 - 0.3): bracket(V(X(z) + s * 0.55, dy, z), V(x - s * 0.06, dy, z))
+    fly.cable([V(X(5.4) + s * 0.74, -0.12, 5.3), V(X(5.2) + s * 0.75, 0.0, 4.95), V(X(5.4) + s * 0.6, 0.2, 5.25)], 0.014, "cablek")
+    # calf: one unit down the back
+    pill(k + V(s * 0.05, 0.5, -0.9), a + V(s * 0.03, 0.36, 1.3), 0.06)
+    for t in (0.25, 0.75):
+        p = k + (a - k) * t; bracket(p + V(0, 0.28, 0), p + V(0, 0.42 + 0.06 * (1 - t), 0))
+    # forearm: a unit on the outside, cable looping to the elbow
+    pill(el + (wr - el) * 0.2 + V(s * 0.32, 0.05, 0), el + (wr - el) * 0.8 + V(s * 0.28, 0.05, 0), 0.055)
+    fly.cable([el + (wr - el) * 0.2 + V(s * 0.32, 0.05, 0.05), el + V(s * 0.3, 0.2, 0.15), el + V(s * 0.15, 0.2, 0.1)], 0.012, "cablek")
+    # cuffs
+    cuff(el + V(0, 0, -0.22), (0, 0, 1), 0.2, points=3, rot=0.4 * s)
+    cuff(wr + V(0, 0, 0.12), (0, 0, 1), 0.15, points=3, rot=0.2)
+    cuff(k + V(0, 0, -0.36), (0, 0, 1), 0.3, points=4, rot=0.8)
+    cuff(a + V(0, 0, 0.5), (0, 0, 1), 0.19, points=4, rot=0.3)
+    cuff(sh + V(s * 0.1, 0, -0.2), (s * 0.3, 0, 1), 0.3, flare=1.5, points=3, rot=1.0)
+
 def finish():
-    remap = {"panel": "glassS", "panel2": "chrome", "shellA": "chrome"}
+    remap = {"panel2": "chrome", "shellA": "chrome"}
     for ob in list(bpy.data.objects):
         if ob.type != 'MESH' or not ob.data.materials: continue
         n = ob.data.materials[0].name
         if n in remap: link(ob, remap[n]); n = remap[n]
-        if n == "glassS" and ob.visible_get() and ob.matrix_world.translation.z + sum(v.co.z for v in ob.data.vertices[:1]) < 6.2 and len(ob.data.vertices) > 200:
-            link(ob, "frostS"); n = "frostS"
         if n in ("glassS", "frostS") and ob.visible_get():
             so = ob.modifiers.new("shell", 'SOLIDIFY'); so.thickness = 0.03; so.offset = -1
 
@@ -270,9 +315,8 @@ def build(back=True):
     mats()
     M.CHEST_BUMPS[0] = (32, 1, 11.2, 0.32, 22, 0.3)    # fuller bust
     torso(); violin(); frame()
-    for s in (-1, 1): leg(s); arm(s); spikes(s)
+    for s in (-1, 1): leg(s); arm(s); spikes(s); details(s)
     helm(HEAD, 1.2)
-    if back: tower()
     finish()
 
 if __name__ == "__main__":
