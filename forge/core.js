@@ -736,7 +736,7 @@ export const FOES = {
   brute:   { label: "Brute",   hp: 4.2, armour: 0,   scrap: 3.2, r: 30 },
   bulwark: { label: "Bulwark", hp: 1.2, armour: .5,  scrap: 2,   r: 24, guard: 4 },
 };
-export const hpAt = (n) => 8 * Math.pow(1.19, n - 1);
+export const hpAt = (n) => 8 * Math.pow(1.19, n - 1) * (n > SENIOR.hpPast ? Math.pow(SENIOR.hpExtra, n - SENIOR.hpPast) : 1); // foes toughen faster past wave 1000
 export const armourAt = (n) => 0.06 * hpAt(n);
 export const scrapAt = (n) => 0.6 * Math.pow(1.1, n - 1);
 export const isBoss = (n) => n % 5 === 0;
@@ -909,8 +909,11 @@ export function respec(s) {
 // record, and a few closes make today's furthest wave easy. Spent Patents buy upgrades on top.
 export const patentsFor = (wave) => (wave < RETIRE_WAVE ? 0 : Math.floor(Math.pow(wave / RETIRE_WAVE, 1.3)));
 export const pendingPatents = (s) => { const w = Math.max(s.wsBest || 0, s.best || 0); return w < RETIRE_WAVE ? 0 : Math.floor(Math.pow(w / RETIRE_WAVE, 1.3) * pactMult(s)); };
-export const SENIOR = { dmg: 1.6, scrap: 1.3 }; // per Patent ever earned
-export const seniority = (s) => ({ dmg: Math.pow(SENIOR.dmg, s.patentsEver || 0), scrap: Math.pow(SENIOR.scrap, s.patentsEver || 0) });
+export const SENIOR = { dmg: 1.6, scrap: 1.3, knee: 60, taper: 0.75, hpPast: 1000, hpExtra: 1.03 }; // per Patent ever earned
+// Seniority tapers: full strength for the first SENIOR.knee Patents, then each one counts for less
+// (the count past the knee is raised to SENIOR.taper), so closes slow down instead of running away.
+export const seniorCount = (P) => (P <= SENIOR.knee ? P : SENIOR.knee + Math.pow(P - SENIOR.knee, SENIOR.taper));
+export const seniority = (s) => { const e = seniorCount(s.patentsEver || 0); return { dmg: Math.pow(SENIOR.dmg, e), scrap: Math.pow(SENIOR.scrap, e) }; };
 // Every wave reached counts towards the run, the workshop and the all-time record.
 export function noteWave(s) {
   if (s.wave > s.best) s.best = s.wave;
