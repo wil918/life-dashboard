@@ -13,6 +13,11 @@
 //   pierce: share of armour ignored · targets + cleave: extra foes hit, at that share of damage
 //   scrapP: % scrap · taps: extra strikes per tap
 // Heads also carry the base damage and rate, and decide what kind of weapon it is.
+import { Big } from "./big.js";
+export { Big };
+const B0 = () => new Big(0, 0);
+// scrap is a Big; anything that set it as a plain number (old saves, tests, sims) is converted on first use
+export const scrapOf = (s) => (s.scrap instanceof Big ? s.scrap : (s.scrap = Big.of(s.scrap)));
 export const HEADS = {
   blade:  { label: "Blade",  kind: "Sword",  dmg: 6, rate: 1.14, crit: .05, critX: 2,   pierce: 0,   targets: 1, cleave: .5,  note: "Balanced. Cuts the next foe in line." },
   barrel: { label: "Barrel", kind: "Gun",    dmg: 2.49, rate: 5.56, crit: .03, critX: 1.8, pierce: 0,   targets: 0, cleave: 0,   note: "Fast, light shots. Weak against armour." },
@@ -73,19 +78,19 @@ export const milestoneAt = (k) => (k < MARK_AT.length ? MARK_AT[k] : 100 * (k - 
 export const milestoneGain = (k) => (k === 0 ? 1.5 : k < MARK_AT.length ? 2 : 1.25);
 export const milestonesOpen = (lvl) => { let k = 0; while (lvl >= milestoneAt(k)) k++; return k; };
 export const milestoneMult = (n) => { let x = 1; for (let k = 0; k < n; k++) x *= milestoneGain(k); return x; };
-export const milestoneCost = (m, k = m.ms || 0) => Math.ceil(8 * upCost({ id: m.id, lvl: milestoneAt(k) }));
+export const milestoneCost = (m, k = m.ms || 0) => upCost({ id: m.id, lvl: milestoneAt(k) }).mul(8).ceil();
 export function canMilestone(s, i) {
   const m = s.build[i];
   if (!m) return "No module";
   const k = m.ms || 0;
   if (k >= milestonesOpen(m.lvl)) return `Next milestone at Lv ${milestoneAt(k)}`;
-  if (s.scrap < milestoneCost(m)) return "Not enough scrap";
+  if (scrapOf(s).lt(milestoneCost(m))) return "Not enough scrap";
   return null;
 }
 export function buyMilestone(s, i) {
   if (canMilestone(s, i)) return false;
   const m = s.build[i];
-  s.scrap -= milestoneCost(m); m.ms = (m.ms || 0) + 1;
+  s.scrap = scrapOf(s).sub(milestoneCost(m)); m.ms = (m.ms || 0) + 1;
   return true;
 }
 
@@ -207,7 +212,7 @@ export const RETIRE_WAVE = 25;
 export function newRun(s) {
   const g = s.perks.masterwork ? 3 : 0, w = startWave(s);
   Object.assign(s, {
-    scrap: 0, wave: w, best: w, push: true, phase: "build",
+    scrap: B0(), wave: w, best: w, push: true, phase: "build",
     build: [], points: startPoints(s), grade: g, peak: g, name: null, mod: null, fails: 0, bossBest: 0, ab: undefined,
   });
   return s;
@@ -218,7 +223,7 @@ export function newState() {
 }
 // Old saves: count the marks already earned (held plus spent) towards Patents.
 export function upgradeSave(s) {
-  s.patents ||= {}; s.patentBank ||= 0; s.patrons ||= {}; s.patronSpent ||= 0; s.pacts ||= {}; s.mastery ||= {}; s.closes ||= 0; s.seals ||= 0; s.oc ||= {}; s.ocSeen ||= {}; s.bossBest ??= 0; s.v = 4;
+  s.scrap = Big.of(s.scrap || 0); s.patents ||= {}; s.patentBank ||= 0; s.patrons ||= {}; s.patronSpent ||= 0; s.pacts ||= {}; s.mastery ||= {}; s.closes ||= 0; s.seals ||= 0; s.oc ||= {}; s.ocSeen ||= {}; s.bossBest ??= 0; s.v = 4;
   const rackBest = Math.max(0, ...(s.rack || []).map((r) => r.best || 0));
   s.bestEver ??= Math.max(s.best || 0, rackBest); s.wsBest ??= Math.max(s.best || 0, rackBest); s.patentsEver ??= s.patentsTaken || 0;
   if (s.marksEver == null) s.marksEver = s.marks + spentOn(s);
@@ -413,28 +418,36 @@ export function spin(s, i) {
   return true;
 }
 
-export const upCost = (m) => Math.ceil((HEADS[m.id] ? 10 : 6 + 4 * partCost(m.id)) * Math.pow(HEADS[m.id] ? 1.16 : 1.18, m.lvl));
+const upCurve = (id) => (HEADS[id] ? [10, 1.16] : [6 + 4 * partCost(id), 1.18]); // first price, growth per level
+export const upCost = (m) => { const [a, g] = upCurve(m.id); return Big.fromLog(Math.log10(a) + m.lvl * Math.log10(g)).ceil(); };
 export function upgrade(s, index) {
   const m = s.build[index];
-  if (!m || s.scrap < upCost(m)) return false;
-  s.scrap -= upCost(m); m.lvl++;
+  if (!m || scrapOf(s).lt(upCost(m))) return false;
+  s.scrap = scrapOf(s).sub(upCost(m)); m.lvl++;
   return true;
 }
 
 // Buying several levels at once: n levels (or as many as the scrap allows, n = Infinity).
 // Returns { n, cost } for what would be bought; with n levels unaffordable, n is 0 and cost is their price.
+// Prices grow geometrically, so past a few hundred levels the sum comes from the series formula, not a loop.
 export function bulkUp(s, index, n) {
-  const m = s.build[index]; if (!m) return { n: 0, cost: 0 };
-  let k = 0, cost = 0, lvl = m.lvl;
-  const cap = n === Infinity ? 100000 : n;
-  while (k < cap) { const c = upCost({ id: m.id, lvl }); if (cost + c > s.scrap) break; cost += c; lvl++; k++; }
-  if (n !== Infinity && k < n) { let all = cost; for (let l = lvl; l < m.lvl + n; l++) all += upCost({ id: m.id, lvl: l }); return { n: 0, cost: all }; }
+  const m = s.build[index]; if (!m) return { n: 0, cost: B0() };
+  const [, g] = upCurve(m.id), c0 = upCost(m);
+  if (n === Infinity) { // how many the scrap covers: c0 (g^k - 1) / (g - 1) <= scrap
+    const x = scrapOf(s).mul(g - 1).div(c0), lx = x.e > 15 ? x.log10() : Math.log10(x.toNumber() + 1);
+    const k = Math.max(0, Math.floor(lx / Math.log10(g) + 1e-9));
+    if (k > 300) return { n: k, cost: c0.mul(Big.fromLog(k * Math.log10(g)).sub(1)).div(g - 1) };
+  }
+  let k = 0, cost = B0(), lvl = m.lvl;
+  const cap = n === Infinity ? 301 : n;
+  while (k < cap) { const c = upCost({ id: m.id, lvl }); if (cost.add(c).gt(scrapOf(s))) break; cost = cost.add(c); lvl++; k++; }
+  if (n !== Infinity && k < n) { let all = cost; for (let l = lvl; l < m.lvl + n; l++) all = all.add(upCost({ id: m.id, lvl: l })); return { n: 0, cost: all }; }
   return { n: k, cost };
 }
 export function upgradeN(s, index, n) {
   const b = bulkUp(s, index, n);
   if (!b.n) return 0;
-  s.scrap -= b.cost; s.build[index].lvl += b.n;
+  s.scrap = scrapOf(s).sub(b.cost).max(0); s.build[index].lvl += b.n;
   return b.n;
 }
 
@@ -443,7 +456,7 @@ export function upgradeN(s, index, n) {
 export const GRADE_MAX = 100;
 // Each grade costs more than the last by a growing step, so the cap is a long climb, not a first-hour job.
 export const ENH = { base: 40, grow: 1.45, curve: 1.012 };
-export const enhanceCost = (g) => Math.ceil(ENH.base * Math.pow(ENH.grow, g) * Math.pow(ENH.curve, g * g));
+export const enhanceCost = (g) => Big.fromLog(Math.log10(ENH.base) + g * Math.log10(ENH.grow) + g * g * Math.log10(ENH.curve)).ceil();
 export const gradeMult = (g) => Math.pow(1.13, g);
 export function odds(g, s) {
   const fine = Math.max(0.3, 0.9 - 0.035 * g);           // +1
@@ -460,8 +473,8 @@ export const pityAt = (s) => (s.perks.steady ? 6 - s.perks.steady : Infinity);
 export const pityReady = (s) => (s.fails || 0) >= pityAt(s);
 export function enhance(s, rand = Math.random) {
   const g = s.grade;
-  if (g >= GRADE_MAX || s.scrap < enhanceCost(g)) return null;
-  s.scrap -= enhanceCost(g);
+  if (g >= GRADE_MAX || scrapOf(s).lt(enhanceCost(g))) return null;
+  s.scrap = scrapOf(s).sub(enhanceCost(g));
   const jp = jackpotOf(pl(s, "bram"));
   if (jp && rand() < jp) { // Bram: a jackpot skips the table
     s.grade = Math.min(GRADE_MAX, g + jackpotJump(pl(s, "bram"))); s.fails = 0; s.peak = Math.max(s.peak, s.grade);
@@ -495,11 +508,11 @@ export const MODS = {
   exemplary: { label: "Exemplary", w: 2,  dmg: 0.08, crit: 0.05 },
 };
 export const rarityOf = (id) => { const w = MODS[id].w; return w >= 20 ? "Common" : w >= 10 ? "Uncommon" : w >= 5 ? "Rare" : "Very rare"; };
-export const reforgeCost = (s) => { const h = headOf(s); return h ? Math.ceil(20 * Math.pow(1.16, h.lvl) + 0.02 * s.scrap) : 0; };
+export const reforgeCost = (s) => { const h = headOf(s); return h ? Big.fromLog(Math.log10(20) + h.lvl * Math.log10(1.16)).add(scrapOf(s).mul(0.02)).ceil() : B0(); };
 export function reforge(s, rand = Math.random) {
   const c = reforgeCost(s);
-  if (s.phase !== "fight" || !c || s.scrap < c) return null;
-  s.scrap -= c;
+  if (s.phase !== "fight" || c.zero || scrapOf(s).lt(c)) return null;
+  s.scrap = scrapOf(s).sub(c);
   const ids = Object.keys(MODS), total = ids.reduce((a, k) => a + MODS[k].w, 0);
   let r = rand() * total, pick = ids[0];
   for (const k of ids) { r -= MODS[k].w; if (r < 0) { pick = k; break; } }
@@ -675,16 +688,21 @@ export function stats(s) {
   sum.rateP += add.rateP; sum.critX += add.critX; sum.targets += add.targets;
   const ox = ocExtras(s);
   sum.crit += ox.crit; sum.rateP += ox.rateP; sum.scrapP += ox.scrapP; sum.pierce += ox.pierce; sum.taps += ox.taps;
-  const md = MODS[s.mod] || {}, twin = Math.pow(2, s.patents?.twin || 0), sen = seniority(s);
+  const md = MODS[s.mod] || {}, twinN = s.patents?.twin || 0, senL = seniorityLog(s);
   const fu = fusionOf(s.build), h2m = fu ? headsOf(s.build)[1] : null;
   if (fu?.merge) for (const [k, v] of Object.entries(fu.merge)) sum[k] += v; // the second head joins the first
   // One head's strikes, with every module bonus. Soft caps, never walls: past a knee a stat
   // keeps growing, just more slowly, so pushing a build idea always pays off a little more.
   const strikes = (hm, h, extra = {}) => {
     const L = hm ? hm.lvl : 0, headBoost = hm ? milestoneMult(hm.ms || 0) * ocMult(s, hm.id) : 1;
-    let dmg = h.dmg * (1 + 0.35 * L) * Math.pow(1.07, L) * headBoost * Math.max(0.2, 1 + sum.dmgP) * fx.dmg;
+    // Damage can pass 1e308, so its size is kept as a power of ten (dmgExp) and dmg is the rest:
+    // the real figure is dmg × 10^dmgExp. Everything after this line multiplies dmg as usual.
+    const dLog = Math.log10(h.dmg * (1 + 0.35 * L) * Math.max(0.2, 1 + sum.dmgP) * fx.dmg) + L * Math.log10(1.07) + Math.log10(headBoost)
+      + senL.dmg + twinN * Math.log10(2) + s.grade * Math.log10(1.13);
+    const dmgExp = Math.floor(dLog);
+    let dmg = Math.pow(10, dLog - dmgExp);
     let rate = h.rate * Math.max(0.2, 1 + sum.rateP) * fx.rate * (1 + add.rateM);
-    dmg *= sen.dmg * gradeMult(s.grade) * (1 + 0.1 * (s.perks.edge || 0)) * (1 + tv("heavy")) * (1 + (md.dmg || 0)) * twin * (1 + 0.1 * (ev.ballast || 0));
+    dmg *= (1 + 0.1 * (s.perks.edge || 0)) * (1 + tv("heavy")) * (1 + (md.dmg || 0)) * (1 + 0.1 * (ev.ballast || 0));
     rate *= (1 + tv("quick")) * (1 + (md.rate || 0)) / (1 + 0.05 * overweight(s) * Math.max(0, 1 - (ev.flywheel || 0))); // a gyroscope carries the weight
     rate *= (1 + 0.15 * (ev.flywheel || 0)) * (1 + 0.1 * (ev.damped || 0));
     const rawCrit = h.crit + sum.crit + tv("keen") + fx.crit + (md.crit || 0) + (0.05 + 0.01 * Math.floor((s.wave || 0) / 20)) * (ev.standard || 0);
@@ -693,10 +711,11 @@ export function stats(s) {
     const pierce = ease(h.pierce + sum.pierce + tv("biting") + fx.pierce + (extra.pierce || 0) + 0.2 * (ev.long || 0), 0.9, 0.99);
     const targets = Math.floor(bend(h.targets + Math.floor(sum.targets) + (extra.targets || 0), 3, 0.5));
     const cleave = targets ? ease((h.targets ? h.cleave : 0) + sum.cleave + tv("sweeping") + (extra.cleave || 0), 0.8, 1) : 0;
-    return { dmg, rate, crit, critX, pierce, targets, cleave };
+    return { dmg, dmgExp, rate, crit, critX, pierce, targets, cleave };
   };
-  const scrapX = (1 + sum.scrapP) * (1 + 0.1 * (s.perks.edge || 0)) * (1 + tv("greedy")) * twin * sen.scrap;
-  const out = { ...strikes(hm, h), taps: 0.5 + sum.taps, scrapX,
+  // scrap per foe, like damage: scrapX × 10^scrapExp
+  const sLog = Math.log10((1 + sum.scrapP) * (1 + 0.1 * (s.perks.edge || 0)) * (1 + tv("greedy"))) + twinN * Math.log10(2) + senL.scrap, scrapExp = Math.floor(sLog), scrapX = Math.pow(10, sLog - scrapExp);
+  const out = { ...strikes(hm, h), taps: 0.5 + sum.taps, scrapX, scrapExp,
     bounty: 1 + 0.5 * (s.perks.bounty || 0), sealP: 0.25 * (s.perks.seals || 0), warden: 1 + ox.warden };
   if (fu) out.fusion = fu.id;
   // evolved modules (and mastered types) add rules of their own
@@ -739,6 +758,10 @@ export const FOES = {
   bulwark: { label: "Bulwark", hp: 1.2, armour: .5,  scrap: 2,   r: 24, guard: 4 },
 };
 export const hpAt = (n) => 8 * Math.pow(1.19, n - 1);
+// In a fight, foes' health, armour and scrap are counted in units of the wave's own scale
+// (10^hpLog, 10^scrapLog), so a wave past 4,000 never needs a number above 1e308.
+export const hpLog = (n) => Math.log10(8) + (n - 1) * Math.log10(1.19);
+export const scrapLog = (n) => Math.log10(0.6) + (n - 1) * Math.log10(1.1);
 export const armourAt = (n) => 0.06 * hpAt(n);
 export const scrapAt = (n) => 0.6 * Math.pow(1.1, n - 1);
 export const isBoss = (n) => n % 5 === 0;
@@ -763,10 +786,10 @@ export function waveFoes(n) {
   return out;
 }
 
-export function spawn(n, hpX = 1) {
+export function spawn(n) { // in wave units: health 1 = hpAt(n), scrap 1 = scrapAt(n)
   return waveFoes(n).map((f) => {
-    const F = FOES[f.type], hard = f.type === "warden" && isMilestoneWarden(n), hp = hpAt(n) * F.hp * (hard ? 2.2 : 1) * hpX;
-    return { type: f.type, hp, max: hp, armour: armourAt(n) * F.armour * (hard ? 1.4 : 1), scrap: scrapAt(n) * F.scrap * (hard ? 2 : 1), guard: F.guard || 0, hard };
+    const F = FOES[f.type], hard = f.type === "warden" && isMilestoneWarden(n), hp = F.hp * (hard ? 2.2 : 1);
+    return { type: f.type, hp, max: hp, armour: 0.06 * F.armour * (hard ? 1.4 : 1), scrap: F.scrap * (hard ? 2 : 1), guard: F.guard || 0, hard };
   });
 }
 
@@ -779,9 +802,9 @@ export const hitOn = (dmg, foe, pierce) => Math.max(dmg * 0.12, dmg - foe.armour
 // `o` (from fightOpts) carries what the workshop changes about a wave: Pacts, Rush waves, a lodestone.
 export function newFight(n, o = {}) {
   const rush = !!o.rush && isRush(n);
-  const foes = rush ? [].concat(spawn(n, o.hp), spawn(n, o.hp), spawn(n, o.hp)) : spawn(n, o.hp);
+  const foes = rush ? [].concat(spawn(n), spawn(n), spawn(n)) : spawn(n);
   const t = timeFor(n) * (o.time || 1) * (rush ? 1.25 : 1) + (rush ? o.rush : 0) + (isBoss(n) ? o.wardenT || 0 : 0);
-  return { n, foes, t, cd: 0.4, gained: 0, events: [], rush, hits: 0 };
+  return { n, foes, t, cd: 0.4, gained: B0(), events: [], rush, hits: 0, hl: hpLog(n) + Math.log10(o.hp || 1), sl: scrapLog(n) };
 }
 export function fightOpts(s, st) {
   return { hp: s.pacts?.hard ? PACT_HP : 1, time: s.pacts?.swift ? PACT_TIME : 1, rush: pl(s, "ludo") ? 1 + pl(s, "ludo") : 0, wardenT: st?.wardenT || 0 };
@@ -793,7 +816,7 @@ function strike(f, st, rand, power = 1, w = st) {
   if (!front) return;
   const alt = w !== st, crit = rand() < w.crit;
   if (!alt && st.every4 && ++f.hits % 4 === 0) power *= st.every4; // an escapement: every 4th strike lands hard
-  const dmg = w.dmg * power * (crit ? w.critX : 1);
+  const dmg = Math.min(1e300, w.dmg * power * (crit ? w.critX : 1) * Math.pow(10, (w.dmgExp || 0) - (f.hl || 0))); // in this wave's units
   const hit = (foe, d, main) => {
     if (foe.guard > 0) { foe.guard = alt && w.guardBreak ? 0 : foe.guard - 1; f.events.push({ k: "hit", foe, dealt: 0, crit: false, main, guarded: true, alt }); return; } // the guard takes it
     const dealt = hitOn(foe.type === "warden" ? d * (w.warden || 1) : d, foe, w.pierce);
@@ -807,8 +830,9 @@ function strike(f, st, rand, power = 1, w = st) {
     const foe = f.foes[i];
     f.foes.splice(i, 1);
     const bounty = foe.type === "warden" ? st.bounty || 1 : 1; // Warden bounty
-    f.gained += foe.scrap * st.scrapX * bounty;
-    f.events.push({ k: "kill", foe, scrap: foe.scrap * st.scrapX * bounty });
+    const got = Big.fromLog(Math.log10(foe.scrap * st.scrapX * bounty) + (st.scrapExp || 0) + (f.sl || 0));
+    f.gained = Big.of(f.gained || 0).add(got);
+    f.events.push({ k: "kill", foe, scrap: got });
     if (foe.type === "warden" && st.sealP && rand() < st.sealP) f.events.push({ k: "seal" }); // Warden seals
   };
   let spill = 0;
@@ -862,11 +886,11 @@ export function offline(s, secs) {
   const st = liveStats({ ...s, idle: true, ab: null }, stats(s)), n = s.wave, ct = clearTime(s, n, st), o = fightOpts(s, st);
   if (!(ct < newFight(n, o).t)) return { secs, waves: 0, scrap: 0 };
   const waves = Math.floor((secs * offlineRate(s)) / (ct + 1.5));
-  const foes = newFight(n, o).foes, total = waves * foes.reduce((a, f) => a + f.scrap, 0) * st.scrapX;
-  s.scrap += total;
+  const foes = newFight(n, o).foes, total = waves ? Big.fromLog(Math.log10(waves * foes.reduce((a, f) => a + f.scrap, 0) * st.scrapX) + (st.scrapExp || 0) + scrapLog(n)) : B0();
+  s.scrap = scrapOf(s).add(total);
   s.kills += waves * foes.length;
   const ups = clearedWaves(s, waves);
-  return { secs, waves, scrap: Math.floor(total), ups };
+  return { secs, waves, scrap: total.floor(), ups };
 }
 
 export const marksFor = (best) => (best < RETIRE_WAVE ? 0 : Math.floor(Math.pow(best - RETIRE_WAVE + 6, 1.3) / 6) + 1);
@@ -876,7 +900,7 @@ export function retire(s) {
   if (!gain) return 0;
   const h = headOf(s), st = stats(s);
   s.rack.unshift({ name: s.name?.name || "Unnamed", kind: h ? HEADS[h.id].kind : "", parts: s.build.map((m) => m.id), build: s.build.map((m) => ({ id: m.id, p: m.p, k: m.k, r: m.r, lvl: m.lvl })),
-    grade: s.peak, best: s.best, at: Date.now(), dmg: st.dmg, rate: st.rate, crit: st.crit, critX: st.critX }); // its numbers, for Ottilie's echo
+    grade: s.peak, best: s.best, at: Date.now(), dmg: st.dmg, dmgExp: st.dmgExp, rate: st.rate, crit: st.crit, critX: st.critX }); // its numbers, for Ottilie's echo
   s.rack = s.rack.slice(0, 24);
   s.marks += gain; s.marksEver = (s.marksEver || 0) + gain;
   newRun(s);
@@ -915,7 +939,11 @@ export const CHARTER = { first: 1, each: 0.35 };
 export const charterMult = (s) => { const c = s.closes || 0; return c ? 1 + CHARTER.first + CHARTER.each * (c - 1) : 1; };
 export const pendingPatents = (s) => { const w = Math.max(s.wsBest || 0, s.best || 0); return w < RETIRE_WAVE ? 0 : Math.floor(Math.pow(w / RETIRE_WAVE, 1.3) * pactMult(s) * charterMult(s)); };
 export const SENIOR = { dmg: 1.6, scrap: 1.3 }; // per Patent ever earned
-export const seniority = (s) => ({ dmg: Math.pow(SENIOR.dmg, s.patentsEver || 0), scrap: Math.pow(SENIOR.scrap, s.patentsEver || 0) }); // no plateau: the user chose uncapped
+export const seniorityLog = (s) => ({ dmg: (s.patentsEver || 0) * Math.log10(SENIOR.dmg), scrap: (s.patentsEver || 0) * Math.log10(SENIOR.scrap) }); // no plateau: the user chose uncapped
+export const seniority = (s) => ({ dmg: Math.pow(SENIOR.dmg, s.patentsEver || 0), scrap: Math.pow(SENIOR.scrap, s.patentsEver || 0) }); // for display; Infinity past 1e308
+// The real damage as a Big, for display and for comparing two weapons.
+export const dmgBig = (w) => Big.fromLog(Math.log10(w.dmg) + (w.dmgExp || 0));
+export const dmgLog = (w) => Math.log10(w.dmg) + (w.dmgExp || 0);
 // Every wave reached counts towards the run, the workshop and the all-time record.
 export function noteWave(s) {
   if (s.wave > s.best) s.best = s.wave;
@@ -951,10 +979,10 @@ export function buyPatent(s, id) {
 }
 // Rework (a Patent): a forged weapon goes back to the bench. Levels stay with the
 // modules; the grade stays; the run's wave stays. Costs a share of scrap.
-export const reworkCost = (s) => Math.ceil(50 + 0.25 * s.scrap);
+export const reworkCost = (s) => scrapOf(s).mul(0.25).add(50).ceil();
 export function rework(s) {
-  if (!s.patents?.rework || s.phase !== "fight" || s.scrap < reworkCost(s)) return false;
-  s.scrap -= reworkCost(s); s.phase = "build"; s.reworking = true;
+  if (!s.patents?.rework || s.phase !== "fight" || scrapOf(s).lt(reworkCost(s))) return false;
+  s.scrap = scrapOf(s).sub(reworkCost(s)); s.phase = "build"; s.reworking = true;
   return true;
 }
 
@@ -1005,10 +1033,12 @@ export const idleBoost = (s) => (s.idle && pl(s, "oskar") ? 1 + 0.05 * pl(s, "os
 export function ghostOf(s) { // Ottilie: the last weapon on the rack, as an echo
   const n = pl(s, "ottilie"), r = s.rack?.[0];
   if (!n || !r || !r.dmg) return null;
-  return { dmg: r.dmg * 0.05 * n, rate: Math.min(r.rate || 1, 8), crit: r.crit || 0, critX: r.critX || 2, pierce: 0.5, targets: 0, cleave: 0, warden: 1, ghost: true };
+  return { dmg: r.dmg * 0.05 * n, dmgExp: r.dmgExp || 0, rate: Math.min(r.rate || 1, 8), crit: r.crit || 0, critX: r.critX || 2, pierce: 0.5, targets: 0, cleave: 0, warden: 1, ghost: true };
 }
 // Rush: a cleared Rush wave pays its scrap again, and more.
-export const rushBonus = (s, f) => (f?.rush ? f.gained * (rushPay(pl(s, "ludo")) - 1) : 0);
+export const rushBonus = (s, f) => (f?.rush ? Big.of(f.gained).mul(rushPay(pl(s, "ludo")) - 1) : B0());
+// A hit's damage in real figures, for the numbers floating over foes.
+export const realDealt = (f, dealt) => Big.fromLog(Math.log10(dealt) + (f?.hl || 0));
 // Pacts, signed with Morrow before a workshop's first wave; they end at the next close.
 export const PACTS = {
   swift:  { label: "Swift foes",   note: "every wave timer is 30% shorter" },
@@ -1063,20 +1093,20 @@ export const masteryShare = (L) => 1 - Math.pow(0.8, L);
 export const masteryOf = (s, id) => masteryLevel(s.mastery?.[id] || 0);
 export const attuneNeed = (s, id) => Math.round(20 + 40 * Math.pow(0.95, masteryOf(s, id)));
 export const evoCount = (s) => s.build.filter((m) => m.evo).length;
-export const evolveCost = (s, m) => Math.ceil(8 * upCost({ id: m.id, lvl: Math.max(EVOLVE_AT, m.lvl) }) * Math.pow(1.25, evoCount(s)));
+export const evolveCost = (s, m) => upCost({ id: m.id, lvl: Math.max(EVOLVE_AT, m.lvl) }).mul(8 * Math.pow(1.25, evoCount(s))).ceil();
 export function canEvolve(s, i) {
   const m = s.build[i];
   if (!m || !EVOLVE[m.id]) return "Heads don't evolve";
   if (m.evo) return "Already evolved";
   if (m.lvl < EVOLVE_AT) return `Evolves from Mk V (Lv ${EVOLVE_AT})`;
   if ((m.att || 0) < attuneNeed(s, m.id)) return `${attuneNeed(s, m.id) - Math.floor(m.att || 0)} more waves`;
-  if (s.scrap < evolveCost(s, m)) return "Not enough scrap";
+  if (scrapOf(s).lt(evolveCost(s, m))) return "Not enough scrap";
   return null;
 }
 export function evolve(s, i) {
   if (canEvolve(s, i)) return false;
   const m = s.build[i];
-  s.scrap -= evolveCost(s, m); m.evo = true;
+  s.scrap = scrapOf(s).sub(evolveCost(s, m)); m.evo = true;
   return true;
 }
 // How much of each variant's rule the weapon has: 1 for an evolved module (a quarter more per

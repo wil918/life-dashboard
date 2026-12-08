@@ -10,7 +10,7 @@ function run(w, mins) { // w: workshop state carried over
   const spend = () => { for (let k = 0; k < 400; k++) { const i = s.build.findIndex((_, i) => !C.canMilestone(s, i)); if (i >= 0) { C.buyMilestone(s, i); continue; }
     const j = s.build.map((m, i) => [C.upCost(m), i]).sort((a, b) => a[0] - b[0])[0][1]; if (!C.upgrade(s, j)) break; } };
   const tStart = s.wave;
-  while (t < mins * 60) { const [r, el, g] = fight(n); t += el; s.scrap += g; if (r === "won") { n++; s.wave = n; C.noteWave(s); } else { const [, e2, g2] = fight(Math.max(1, n - 1)); t += e2 * 6; s.scrap += g2 * 6; } spend(); }
+  while (t < mins * 60) { const [r, el, g] = fight(n); t += el; s.scrap = C.scrapOf(s).add(g); if (r === "won") { n++; s.wave = n; C.noteWave(s); } else { const [, e2, g2] = fight(Math.max(1, n - 1)); t += e2 * 6; s.scrap = C.scrapOf(s).add(C.Big.of(g2).mul(6)); } spend(); }
   return { best: s.best, start: tStart, s };
 }
 let w = { patents: {}, patentBank: 0, patentsEver: 0, bestEver: 0, wsBest: 0 };

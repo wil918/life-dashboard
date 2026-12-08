@@ -1,6 +1,8 @@
 // Rules checks: node forge/test_core.mjs
 import assert from "node:assert/strict";
 import * as C from "./core.js";
+const D = (st) => st.dmg * Math.pow(10, st.dmgExp || 0); // a weapon's real damage (small figures in tests)
+const N = (b) => C.Big.of(b).toNumber();
 
 // building
 const s = C.newState();
@@ -27,8 +29,8 @@ assert.equal(C.clearTime(s, 10), Infinity, "and stalls by the second warden");
 assert.equal(C.remove(s, 0), false, "the build locks once you fight");
 // upgrades
 s.scrap = 1e9;
-const before = C.stats(s).dmg;
-assert.ok(C.upgrade(s, 0)); assert.ok(C.stats(s).dmg > before);
+const before = D(C.stats(s));
+assert.ok(C.upgrade(s, 0)); assert.ok(D(C.stats(s)) > before);
 // enhancing: odds add up, low grades never go down, cracks only from +10
 for (let g = 0; g <= C.GRADE_MAX; g++) { const o = C.odds(g); const t = o.fine + o.great + o.hold + o.slip + o.crack; assert.ok(Math.abs(t - 1) < 1e-9, "odds sum at +" + g); }
 assert.equal(C.odds(2).slip, 0); assert.equal(C.odds(9).crack, 0); assert.ok(C.odds(12).crack > 0);
@@ -37,7 +39,7 @@ s.grade = 0; assert.equal(C.enhance(s, () => 0).out, "fine"); assert.equal(s.gra
 // offline progress is capped and pays
 s.wave = 1;
 const o = C.offline(s, 1e9);
-assert.equal(o.secs, 8 * 3600); assert.ok(o.scrap > 0);
+assert.equal(o.secs, 8 * 3600); assert.ok(N(o.scrap) > 0);
 assert.equal(C.offline(s, 10), null);
 // retire and perks
 s.best = 40; const gain = C.retire(s);
@@ -99,7 +101,7 @@ console.log("links ok");
   const s = C.newState(); s.points = 999; s.perks.slots = 5;
   C.add(s, "blade"); for (let i = 0; i < 7; i++) C.add(s, "ballast");
   assert.ok(C.overweight(s) > 0, "a frame can go over its mass limit");
-  const st = C.stats(s); assert.ok(st.rate > 0 && st.dmg > 0);
+  const st = C.stats(s); assert.ok(st.rate > 0 && D(st) > 0);
   const t = C.newState(); t.points = 999; t.perks.slots = 20; C.add(t, "blade");
   for (let i = 0; i < 8; i++) C.add(t, "damped"); for (const m of t.build) m.lvl = 40;
   assert.ok(C.stats(t).critX > C.HEADS.blade.critX + 3, "crit multiplier keeps growing past +3");
@@ -131,9 +133,9 @@ console.log("enhance safety ok");
 {
   // reforge rolls a modifier that changes stats; Patents come from the furthest wave this workshop reached
   const s = C.newState(); s.points = 99; C.add(s, "blade"); s.phase = "fight"; s.scrap = 1e9;
-  const d0 = C.stats(s).dmg;
-  assert.equal(C.reforge(s, () => 0.999), "exemplary"); assert.ok(C.stats(s).dmg > d0);
-  assert.equal(C.reforge(s, () => 0), "rough"); assert.ok(C.stats(s).dmg < d0);
+  const d0 = D(C.stats(s));
+  assert.equal(C.reforge(s, () => 0.999), "exemplary"); assert.ok(D(C.stats(s)) > d0);
+  assert.equal(C.reforge(s, () => 0), "rough"); assert.ok(D(C.stats(s)) < d0);
   s.marksEver = 125; s.marks = 40; s.perks.slots = 2; s.wave = 100; C.noteWave(s);
   assert.equal(C.pendingPatents(s), 6); // (100/25)^1.3
   assert.equal(C.closeWorkshop(s), 6);
@@ -142,7 +144,7 @@ console.log("enhance safety ok");
   s.patentBank += 7; assert.ok(C.buyPatent(s, "twin")); assert.ok(C.buyPatent(s, "start")); // 3 + 10
   assert.equal(s.wave, 25, "running start: a quarter of the furthest wave");
   C.add(s, "blade"); s.phase = "fight"; assert.equal(s.build[0].lvl, 17, "modules bought levelled to match");
-  s.build[0].lvl = 0; assert.ok(Math.abs(C.stats(s).dmg / d0 - 2 * Math.pow(C.SENIOR.dmg, 6)) < 1e-6, "twin dies double damage, on top of seniority");
+  s.build[0].lvl = 0; assert.ok(Math.abs(D(C.stats(s)) / d0 - 2 * Math.pow(C.SENIOR.dmg, 6)) < 1e-6, "twin dies double damage, on top of seniority");
 }
 console.log("patents ok");
 {
@@ -162,9 +164,9 @@ console.log("foes ok");
   const s = C.newState(); s.points = 99; C.add(s, "blade"); C.add(s, "ratchet"); s.phase = "fight";
   s.build[1].lvl = 12; s.scrap = 0;
   assert.ok(C.canMilestone(s, 1), "needs scrap");
-  s.scrap = 1e9; const r0 = C.stats(s).rate, d0 = C.stats(s).dmg;
+  s.scrap = 1e9; const r0 = C.stats(s).rate, d0 = D(C.stats(s));
   assert.ok(C.buyMilestone(s, 1)); assert.equal(C.canMilestone(s, 1), "Next milestone at Lv 25");
-  assert.ok(C.stats(s).rate > r0, "the bonus grows"); assert.ok(Math.abs(C.stats(s).dmg - d0) < 1e-9, "the ratchet's damage cost does not");
+  assert.ok(C.stats(s).rate > r0, "the bonus grows"); assert.ok(Math.abs(D(C.stats(s)) - d0) < 1e-9, "the ratchet's damage cost does not");
 }
 console.log("milestones ok");
 {
@@ -179,7 +181,7 @@ console.log("milestones ok");
   const id = d.id, before = C.stats(s);
   s.oc[id] += 2; assert.ok(C.ocMult(s, id) === 2.5);
   const after = C.stats(s);
-  assert.ok(id === "lens" ? after.crit > before.crit : after.dmg > before.dmg, "stacks grow the module");
+  assert.ok(id === "lens" ? after.crit > before.crit : D(after) > D(before), "stacks grow the module");
   // kept through retirement, wiped by closing the workshop; moving costs marks at the bench
   s.best = 30; C.retire(s); assert.equal(s.oc[id], 3); assert.equal(s.bossBest, 0, "a new run can earn again");
   s.marks = 4; assert.ok(C.moveOc(s, id, "magnet", 2)); assert.equal(s.marks, 0); assert.equal(s.oc.magnet, 2);
@@ -246,9 +248,10 @@ console.log("overclocks ok");
 { // buying levels in bulk
   const s = C.newState(); s.points = 99; C.add(s, "blade"); C.add(s, "flywheel"); s.phase = "fight"; s.scrap = 1e6;
   const b10 = C.bulkUp(s, 1, 10); assert.equal(b10.n, 10);
-  let sum = 0; for (let l = 0; l < 10; l++) sum += C.upCost({ id: "flywheel", lvl: l }); assert.equal(b10.cost, sum);
-  assert.equal(C.upgradeN(s, 1, 10), 10); assert.equal(s.build[1].lvl, 10); assert.equal(s.scrap, 1e6 - sum);
-  const mx = C.bulkUp(s, 1, Infinity); assert.ok(mx.n > 0 && mx.cost <= s.scrap && mx.cost + C.upCost({ id: "flywheel", lvl: 10 + mx.n }) > s.scrap, "max buys all it can");
+  let sum = 0; for (let l = 0; l < 10; l++) sum += N(C.upCost({ id: "flywheel", lvl: l })); assert.equal(N(b10.cost), sum);
+  assert.equal(C.upgradeN(s, 1, 10), 10); assert.equal(s.build[1].lvl, 10); assert.equal(N(s.scrap), 1e6 - sum);
+  const mx = C.bulkUp(s, 1, Infinity); assert.ok(mx.n > 0 && mx.cost.lte(s.scrap) && mx.cost.add(C.upCost({ id: "flywheel", lvl: 10 + mx.n })).gt(s.scrap), "max buys all it can");
+  s.scrap = C.Big.fromLog(900); const huge = C.bulkUp(s, 1, Infinity); assert.ok(huge.n > 1000 && huge.cost.lte(s.scrap) && huge.cost.log10() > 899, "past 1e308 too");
   s.scrap = 1; assert.equal(C.bulkUp(s, 1, 100).n, 0); assert.equal(C.upgradeN(s, 1, 100), 0);
   console.log("bulk ok");
 }
@@ -273,9 +276,9 @@ console.log("overclocks ok");
   s.patrons = { morrow: 1, ludo: 1 }; s.pacts = { hard: true, swift: true };
   const f = C.newFight(18, C.fightOpts(s));
   assert.ok(f.rush && f.foes.length === 3 * C.spawn(18).length);
-  assert.ok(Math.abs(f.foes[0].hp / C.spawn(18)[0].hp - C.PACT_HP) < 1e-9);
+  assert.ok(Math.abs(f.hl - C.hpLog(18) - Math.log10(C.PACT_HP)) < 1e-9, "hardened foes: the wave's health scale goes up");
   assert.ok(!C.newFight(17, C.fightOpts(s)).rush);
-  f.gained = 100; assert.equal(C.rushBonus(s, f), 150);
+  f.gained = C.Big.of(100); assert.equal(N(C.rushBonus(s, f)), 150);
   console.log("patrons ok");
 }
 
@@ -294,7 +297,7 @@ console.log("overclocks ok");
   assert.deepEqual(C.echoes(3).map((x) => +x.toFixed(6)), [0.3]);
   assert.equal(C.echoes(14).length, 2, "past 100% a second echo");
   s.patrons.oskar = 4; s.idle = true;
-  const live = C.liveStats(s, C.stats(s)); assert.ok(Math.abs(live.dmg / C.stats(s).dmg - 1.2) < 1e-9);
+  const live = C.liveStats(s, C.stats(s)); assert.ok(Math.abs(D(live) / D(C.stats(s)) - 1.2) < 1e-9);
   assert.ok(C.offlineRate(s) > 0.6 && C.offlineRate(s) < 1);
   s.pacts = { dark: true }; assert.ok(C.offline(s, 3600).dark);
   console.log("patron rules ok");
@@ -321,4 +324,19 @@ console.log("overclocks ok");
   assert.ok(C.synergies(s.build).some((x) => x.rule.id === "lens-prism"), "the grafted lens is also a prism");
   assert.ok(C.stats(s).crit > (() => { const t = JSON.parse(JSON.stringify(s)); delete t.build[2].g; return C.stats(t).crit; })());
   console.log("evolution ok");
+}
+
+{ // past 1e308: waves, damage and scrap keep working
+  const s = C.newState(); s.points = 99; C.add(s, "blade"); C.add(s, "magnet"); s.phase = "fight";
+  s.patentsEver = 1800; s.wave = s.best = 5000; // ~10^367 damage against ~10^378 health
+  const st = C.stats(s); assert.ok(st.dmgExp > 300 && st.dmg >= 1 && st.dmg < 10);
+  assert.ok(C.hpLog(5000) > 308);
+  s.patentsEver = 1900; const st2 = C.stats(s), ct = C.clearTime(s, 5000, st2);
+  assert.ok(isFinite(ct), "a strong enough weapon clears wave 5000");
+  const f = C.newFight(5000); let r; do { r = C.step(f, st2, 0.1); f.events.length = 0; } while (!r);
+  assert.equal(r, "won"); assert.ok(f.gained.log10() > 308, "scrap past 1e308");
+  s.scrap = f.gained; const back = C.upgradeSave(JSON.parse(JSON.stringify(s)));
+  assert.ok(back.scrap instanceof C.Big && Math.abs(back.scrap.log10() - f.gained.log10()) < 1e-9, "saved and loaded as a string");
+  assert.ok(C.upgrade(back, 0), "and spent");
+  console.log("big numbers ok");
 }

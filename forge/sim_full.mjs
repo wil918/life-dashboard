@@ -32,13 +32,13 @@ const patents = () => {
 const spend = () => { for (let k = 0; k < 800; k++) {
   const e = s.build.findIndex((_, i) => !C.canEvolve(s, i)); if (e >= 0) { C.evolve(s, e); continue; }
   const i = s.build.findIndex((_, i) => !C.canMilestone(s, i)); if (i >= 0) { C.buyMilestone(s, i); continue; }
-  if (s.grade < C.GRADE_MAX && C.enhanceCost(s.grade) < 0.2 * s.scrap) { C.enhance(s); continue; }
+  if (s.grade < C.GRADE_MAX && C.enhanceCost(s.grade).lt(C.scrapOf(s).mul(0.2))) { C.enhance(s); continue; }
   const j = s.build.map((m, i) => [C.upCost(m), i]).sort((a, b) => a[0] - b[0])[0][1]; if (!C.upgrade(s, j)) break; } };
 const fight = (n, st) => {
   const f = C.newFight(n, C.fightOpts(s, st)); let el = 0, r;
   if (!isFinite(f.foes[0]?.hp)) { broke ||= `foe health overflows at wave ${n} (${H()} h)`; return ["lost", 30, 0, f]; }
   do { r = C.step(f, st, 0.1); el += 0.1; f.events.length = 0; } while (!r);
-  return [r, el + 1.5, f.gained + C.rushBonus(s, f), f];
+  return [r, el + 1.5, f.gained.add(C.rushBonus(s, f)), f];
 };
 const retire = () => { runBests.push(s.best); C.retire(s); retires++; perks(); build(); };
 const close = () => {
@@ -61,9 +61,9 @@ for (let day = 0; day < DAYS && !broke; day++) {
     while (t < end && !broke) {
       const st = C.stats(s); maxRate = Math.max(maxRate, st.rate);
 
-      const [r, el, g, f] = fight(s.wave, st); t += el; s.scrap += g;
+      const [r, el, g, f] = fight(s.wave, st); t += el; s.scrap = C.scrapOf(s).add(g);
       if (r === "won") { C.clearedWaves(s, 1, f.n >= s.best ? 1 : 0); C.ocDrop(s, f.n); s.wave++; C.noteWave(s); }
-      else { s.wave = Math.max(1, s.wave - 1); const [, e2, g2] = fight(s.wave, st); t += e2 * 5; s.scrap += g2 * 5; C.clearedWaves(s, 5); sinceBest += e2 * 5; }
+      else { s.wave = Math.max(1, s.wave - 1); const [, e2, g2] = fight(s.wave, st); t += e2 * 5; s.scrap = C.scrapOf(s).add(C.Big.of(g2).mul(5)); C.clearedWaves(s, 5); sinceBest += e2 * 5; }
       sinceBest += el; if (s.best > lastBest) { lastBest = s.best; sinceBest = 0; }
       spend(); capped();
       if (end - t > 1200 && sinceBest > 15 * 60 && s.best >= C.RETIRE_WAVE) {

@@ -31,6 +31,7 @@ const restat = () => { st = C.stats(s); refresh(); };
 // ---------- numbers ----------
 const UNITS = ["", "k", "M", "B", "T", "Qa", "Qi"];
 function fmt(n) {
+  if (n instanceof C.Big) { if (n.e >= 21) return `${n.m.toFixed(2)}e${n.e}`; n = n.toNumber(); } // past a sextillion: mantissa and power of ten
   if (!isFinite(n)) return "∞";
   if (n < 1000) return n < 10 && n % 1 ? n.toFixed(1) : String(Math.floor(n));
   const e = Math.min(UNITS.length - 1, Math.floor(Math.log10(n) / 3));
@@ -56,7 +57,7 @@ function startWave() {
 // After a cleared wave: a Rush pays out, Mk V modules attune, evolved ones grow mastery.
 function wonExtras() {
   const out = [], rb = C.rushBonus(s, fight);
-  if (rb) { s.scrap += rb; out.push(`Rush cleared: +${fmt(rb)} scrap`); }
+  if (!rb.zero) { s.scrap = s.scrap.add(rb); out.push(`Rush cleared: +${fmt(rb)} scrap`); }
   for (const u of C.clearedWaves(s, 1, s.push && fight && fight.n >= s.best ? 1 : 0)) out.push(u.k === "ready" ? `${C.PARTS[u.id].label} is ready to evolve` : `${C.PARTS[u.id].label} mastery ${u.level}: ${Math.round(C.masteryShare(u.level) * 100)}% of the ${C.EVOLVE[u.id].label} for every ${C.PARTS[u.id].label.toLowerCase()}`);
   return out;
 }
@@ -416,12 +417,12 @@ function absorbEvents() {
     if (e.k === "hit") {
       if (e.main) { if (e.ghost) echoHit = 1; else if (e.alt) altStruck = true; else struck = true; }
       if (v) v.flash = 0.12;
-      if (v && e.main && floaters.length < 8) floaters.push({ text: e.guarded ? "Guarded" : fmt(e.dealt), crit: e.crit, x: v.x - 30 + Math.random() * 50, y: (A3 && v.sy != null ? v.sy - 14 : H * GROUND - 90 * Math.min(2, H / 300)) - (floaters.length % 4) * 18, life: 0.8 });
+      if (v && e.main && floaters.length < 8) floaters.push({ text: e.guarded ? "Guarded" : fmt(C.realDealt(fight, e.dealt)), crit: e.crit, x: v.x - 30 + Math.random() * 50, y: (A3 && v.sy != null ? v.sy - 14 : H * GROUND - 90 * Math.min(2, H / 300)) - (floaters.length % 4) * 18, life: 0.8 });
     } else if (e.k === "seal") {
       s.seals = (s.seals || 0) + 1; banner("The warden dropped a seal. It stops one enhance drop.");
     } else if (e.k === "kill") {
       s.kills++;
-      s.scrap += e.scrap;
+      s.scrap = s.scrap.add(e.scrap);
       if (v) {
         const by = A3 && v.base != null ? v.base - 20 : H * GROUND - 14;
         for (let i = 0; i < 6 && puffs.length < 60; i++) puffs.push({ x: v.x, y: by, vx: (Math.random() - 0.3) * 160, vy: -80 - Math.random() * 120, s: 3 + Math.random() * 3, c: i % 3 ? "#5a5853" : (A3 ? BLUE : COL.accent), life: 0.6 });
@@ -539,7 +540,7 @@ function setPush(on) { s.push = on; $("push").checked = on; if (on) $("banner").
 // How many levels an Upgrade buys: 1, 10, 100 or as many as the scrap allows. Kept between visits.
 let buyN = (() => { const v = localStorage.getItem("dash.forge.buy"); return v === "max" ? Infinity : +v || 1; })();
 function upButton(i, c) {
-  if (buyN === 1) return `<button class="btn" data-act="up" data-arg="${i}" ${s.scrap < c ? "disabled" : ""} title="Upgrade (${i + 1})">Upgrade · ${fmt(c)}</button>`;
+  if (buyN === 1) return `<button class="btn" data-act="up" data-arg="${i}" ${s.scrap.lt(c) ? "disabled" : ""} title="Upgrade (${i + 1})">Upgrade · ${fmt(c)}</button>`;
   const b = C.bulkUp(s, i, buyN), lbl = buyN === Infinity ? (b.n ? `+${b.n}` : "Max") : `×${buyN}`;
   return `<button class="btn" data-act="up" data-arg="${i}" ${b.n ? "" : "disabled"} title="Upgrade (${i + 1})">${lbl} · ${fmt(buyN === Infinity && !b.n ? c : b.cost)}</button>`;
 }
@@ -764,7 +765,7 @@ function benchHTML() {
   const rows = s.build.map((m, i) => {
     const c = C.upCost(m), oc = C.ocOf(s, m.id), mk = C.markOf(m.lvl), ready = !C.canMilestone(s, i);
     const sec = C.HEADS[m.id] && C.HEADS[s.build[m.p]?.id], fu = sec && C.fusionOf(s.build), w = sec ? st.alt : st;
-    const what = !C.HEADS[m.id] ? C.describe(m.id, m.lvl) : w ? `${fmt(w.dmg)} damage · ${w.rate.toFixed(2)}/s${fu ? " · " + fu.label : ""}` : `${fu.label}: ${fu.note}`;
+    const what = !C.HEADS[m.id] ? C.describe(m.id, m.lvl) : w ? `${fmt(C.dmgBig(w))} damage · ${w.rate.toFixed(2)}/s${fu ? " · " + fu.label : ""}` : `${fu.label}: ${fu.note}`;
     return `<li class="mod${oc ? " oc" : ""}${openMod === i ? " open" : ""}"><div class="mod-top"><span class="key">${i + 1}</span>
       <button class="name" data-act="menu" data-arg="${i}" title="Open this module"><b>${esc(m.evo ? C.EVOLVE[m.id].label : label(m.id))}</b><span class="mk">${m.evo ? "Evolved" : C.MARK_NAMES[mk]}</span>${m.g ? `<span class="mk" title="Grafted">+ ${esc(C.PARTS[m.g].label)}</span>` : ""}${oc ? `<span class="ocx">×${oc}</span>` : ""}${ready ? `<span class="ms-dot" title="A milestone upgrade is ready"></span>` : ""}</button><span class="lvl">Lv ${m.lvl}</span>
       ${upButton(i, c)}</div>
@@ -774,7 +775,7 @@ function benchHTML() {
   return `<section class="panel enhance">
     <div class="panel-head"><h3>Enhance</h3><span class="count">Best <b>+${s.peak}</b></span></div>
     <div class="grade-row"><div class="grade">+${g}<small>×${C.gradeMult(g).toFixed(2)} damage</small></div>
-      <button class="btn go" data-act="enhance" ${maxed || s.scrap < ec ? "disabled" : ""} title="Enhance (E)">${maxed ? "Max grade" : "Enhance · " + fmt(ec)}</button></div>
+      <button class="btn go" data-act="enhance" ${maxed || s.scrap.lt(ec) ? "disabled" : ""} title="Enhance (E)">${maxed ? "Max grade" : "Enhance · " + fmt(ec)}</button></div>
     <div class="odds" aria-label="Odds for the next attempt">${oddsRow}</div>
     <p class="hint">${lr ? `<span class="${lr[1] ? "bad" : ""}">Last: ${esc(lr[0])}${lastRoll.sealed ? " (a seal stopped the drop)" : ""}.</span> ` : ""}${safety()}</p>
   </section>
@@ -861,7 +862,7 @@ function refresh() {
   const key = JSON.stringify([s.wave, s.build, s.grade, s.perks, s.name?.trait, s.name?.value, s.oc]);
   if (key !== clearKey) { clearKey = key; clearSec = C.ready(s) ? C.clearTime(s, s.wave, st) : NaN; }
   const rows = [
-    ["Damage", fmt(st.dmg)], ["Rate", st.rate.toFixed(2) + "/s"], ["Crit", `${pct(st.crit)} · ${st.critX.toFixed(1)}×`],
+    ["Damage", fmt(C.dmgBig(st))], ["Rate", st.rate.toFixed(2) + "/s"], ["Crit", `${pct(st.crit)} · ${st.critX.toFixed(1)}×`],
     ["Pierce", pct(st.pierce)], ["Cleave", st.targets ? `${st.targets} · ${pct(st.cleave)}` : "—"],
     ["Clear", isNaN(clearSec) ? "—" : isFinite(clearSec) ? clearSec.toFixed(1) + " s" : "stalls"],
   ];
@@ -894,10 +895,10 @@ function plate() {
   nb.hidden = building || s.phase !== "fight";
   nb.dataset.act = naming ? "" : s.name ? "reforge" : "name";
   nb.textContent = naming ? "Naming…" : s.name ? `Reforge · ${fmt(rc)}` : "Name";
-  nb.disabled = naming || (s.name && s.scrap < rc);
+  nb.disabled = naming || (s.name && s.scrap.lt(rc));
   nb.title = s.name ? "Roll a modifier for the name: Rough, Light, Heavy, Keen, Balanced, Tuned or Exemplary. Better ones are rarer." : "Ask the local model to name this weapon";
   const rw = $("reworkBtn");
-  if (rw) { rw.hidden = !s.patents?.rework || s.phase !== "fight"; rw.textContent = `Rework · ${fmt(C.reworkCost(s))}`; rw.disabled = s.scrap < C.reworkCost(s); }
+  if (rw) { rw.hidden = !s.patents?.rework || s.phase !== "fight"; rw.textContent = `Rework · ${fmt(C.reworkCost(s))}`; rw.disabled = s.scrap.lt(C.reworkCost(s)); }
   if (building) $("nameNote").textContent = "";
 }
 async function askModel(body) {
@@ -909,7 +910,7 @@ async function askModel(body) {
     return await r.json();
   } finally { clearTimeout(timer); }
 }
-const brief = (w, stt) => ({ head: C.headOf(w).id, modules: w.build.filter((m) => !C.HEADS[m.id]).map((m) => m.id), wave: w.best, stats: { dmg: stt.dmg, rate: stt.rate, crit: stt.crit } });
+const brief = (w, stt) => ({ head: C.headOf(w).id, modules: w.build.filter((m) => !C.HEADS[m.id]).map((m) => m.id), wave: w.best, stats: { dmg: C.dmgBig(stt).toNumber(), rate: stt.rate, crit: stt.crit } });
 async function nameWeapon() {
   if (naming || !C.headOf(s) || s.name) return;
   naming = true; plate(); $("nameNote").textContent = "Asking the local model…";
