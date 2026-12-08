@@ -17,7 +17,12 @@ import mech8
 from mech8 import dot
 L, D, J = "shellL", "chrome", "chrome"
 mech8.J = J
-from mech6 import V, ball, ring, rod, plate, helm, sculpt, cut, HIP, KNEE, ANKLE, SHOULDER, ELBOW, WRIST, WAIST, NECK, HEAD
+from mech6 import V, ball, ring, rod, plate, helm, sculpt, cut, SHOULDER, ELBOW, WRIST, WAIST, NECK, HEAD
+# legs per the user's sketch: thigh tops high and wide under the hips, tapering hard so the knees nearly meet
+HIP = lambda s: V(s * 0.84, 0.08, 7.75)
+KNEE = lambda s: V(s * 0.37, -0.04, 4.45)
+ANKLE = lambda s: V(s * 0.33, 0.16, 1.35)
+CHEST_DROP = 0.35   # the chest, arms and head sit this much lower: a shorter torso
 
 def slice_(ob, p, n):
     """Remove everything on the +n side of the plane through p."""
@@ -59,19 +64,19 @@ def grooves(rows, bumps, pts, **k):
 def torso():
     C, CB, Pv, PB = M.CHEST, M.CHEST_BUMPS, M.PELVIS, M.PELVIS_BUMPS
     pel = sculpt(Pv, PB, "glassS")
-    for s in (-1, 1): cut(pel, V(s * 0.96, 0.08, 7.35), 0.78, (1.15, 1.25, 1.1))
+    for s in (-1, 1): cut(pel, V(s * 1.02, 0.08, 7.55), 0.8, (1.15, 1.25, 1.2))
     slice_(pel, V(0, 0, 9.95), (0, 0, 1))                          # pelvis ends well below the chest
     ch = sculpt(C, CB, "glassS")
     for s in (-1, 1):
         cut(ch, SHOULDER(s), 0.36)
         slice_(ch, V(0, 0, 10.45), (s * 0.22, 0, -1))              # chest bottom cut to a point at the centre
     # waist: a dark segmented column with gaps between its rings
-    rod(V(0, 0.05, 9.7), V(0, 0.02, 10.75), 0.34, J)
-    for i, z in enumerate((9.98, 10.18, 10.38)):
+    rod(V(0, 0.05, 9.7), V(0, 0.02, 10.25), 0.34, J)
+    for i, z in enumerate((9.99, 10.14)):
         r = 0.5 + 0.03 * i
         bpy.ops.mesh.primitive_cylinder_add(vertices=40, radius=1, depth=0.12, location=(0, 0.03, z)); o = bpy.context.object
         o.scale = (r * 1.12, r * 0.8, 1); smooth(link(o, D), 0.03)
-    for s in (-1, 1): rod(V(s * 0.38, 0.25, 9.75), V(s * 0.42, 0.25, 10.6), 0.035, "metal")   # side pistons
+    for s in (-1, 1): rod(V(s * 0.38, 0.25, 9.75), V(s * 0.42, 0.25, 10.2), 0.035, "metal")   # side pistons
     # neck
     ball(NECK, 0.2, J); rod(NECK, HEAD + V(0, 0.04, -0.6), 0.15, J); ball(HEAD + V(0, 0.04, -0.62), 0.2, J)
     # dark centre panel, now with angled edges
@@ -102,9 +107,9 @@ def torso():
 def leg(s):
     h, k, a = HIP(s), KNEE(s), ANKLE(s)
     X = lambda z: h.x + (k.x - h.x) * (h.z - z) / (h.z - k.z)
-    TR = [(z, rx, ry, dy, X(z)) for z, rx, ry, dy in [(4.6, 0.31, 0.34, -0.01), (5.4, 0.45, 0.49, 0.02), (6.2, 0.58, 0.62, 0.07),
-          (7.0, 0.63, 0.68, 0.1), (7.55, 0.58, 0.62, 0.08), (7.82, 0.42, 0.46, 0.04), (7.95, 0.2, 0.22, 0.02)]]
-    TB = [(-s * 90, 0, 7.55, 0.2, 38, 0.32), (s * 90, 0, 6.9, 0.05, 40, 0.6), (180, 0, 7.0, 0.04, 50, 0.5)]
+    TR = [(z, rx, ry, dy, X(z)) for z, rx, ry, dy in [(4.6, 0.3, 0.33, -0.01), (5.4, 0.42, 0.46, 0.02), (6.3, 0.55, 0.6, 0.07),
+          (7.2, 0.64, 0.68, 0.1), (7.85, 0.64, 0.66, 0.09), (8.2, 0.52, 0.54, 0.05), (8.38, 0.22, 0.24, 0.02)]]
+    TB = [(-s * 90, 0, 7.9, 0.06, 38, 0.32), (s * 90, 0, 6.9, 0.05, 40, 0.6), (180, 0, 7.0, 0.04, 50, 0.5)]
     th = sculpt(TR, TB, L)
     slice_(th, V(X(5.0), -0.4, 4.85), (0, 0.45, -1))           # thigh ends lower at the front, over the knee
     # hip pivot showing in the gap at the top of the thigh
@@ -420,6 +425,7 @@ def pose(P):
         par, piv, _, _ = SEGS[k]
         r = Euler([math.radians(a) for a in P.get(k, (0, 0, 0))], 'XYZ').to_matrix().to_4x4()
         loc = Matrix.Translation(piv) @ r @ Matrix.Translation(-piv)
+        if k == "chest": loc = Matrix.Translation((0, 0, -CHEST_DROP)) @ loc
         W[k] = (world(par) if par else Matrix.Identity(4)) @ loc; return W[k]
     for n, k in owner.items():
         bpy.data.objects[n].matrix_world = world(k) @ rest[n]
@@ -451,7 +457,7 @@ if __name__ == "__main__":
     sc = fly.reset(); fly.materials(); fly.COL = sc.collection
     build()
     import os
-    if os.environ.get("POSE"): pose(POSES[os.environ["POSE"]])
+    pose(POSES[os.environ["POSE"]] if os.environ.get("POSE") else {})
     box = {"": (V(-2, -1, 0), V(2, 1, 15.3), 16), "close": (V(-1.5, -1, 7.0), V(1.5, 1, 12.0), 6), "legs": (V(-1.5, -1, 0.5), V(1.5, 1, 7.5), 7.5)}[close]
     lo, hi, d = box
     fly.studio(sc, target=(lo + hi) / 2, dist=d * 3.6, lens=90, yaw=yaw, pitch=5, floor_z=0.0)
