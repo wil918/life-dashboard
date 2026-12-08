@@ -77,10 +77,13 @@ def take_ring_lock():
 
 def wake_display():
     """Turn the display on (and so the monitor and its speakers) and keep it on while ringing."""
+    quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        subprocess.Popen(["caffeinate", "-d", "-u", "-w", str(os.getpid())], stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except OSError as err:
+        # -u declares user activity, which is what turns a sleeping display back on; it is
+        # short-lived, so a second caffeinate holds the display on until this alarm ends
+        subprocess.run(["caffeinate", "-u", "-t", "3"], timeout=10, **quiet)
+        subprocess.Popen(["caffeinate", "-d", "-i", "-w", str(os.getpid())], **quiet)
+    except (OSError, subprocess.SubprocessError) as err:
         log(f"could not wake the display: {err}")
     time.sleep(MONITOR_WAKE_SECS)
 
@@ -133,14 +136,19 @@ def ring_spotify(uri):
     delay 4
   end if
   tell application "Spotify"
-    set sound volume to 25
+    set sound volume to 100
     play track (item 1 of argv)
   end tell
 end run""", uri)
     end = time.time() + RING_SECS
-    for v in range(30, 81, 5):   # rise gently over about two minutes
-        time.sleep(10)
-        set_spotify_volume(v)
+    time.sleep(3)
+    set_spotify_volume(100)   # Spotify can reset its volume as playback starts
+    state = osa('tell application "Spotify" to return (player state as string) & " | " & (name of current track) & " | vol " & (sound volume as string)')
+    log("spotify: " + (state or "no answer"))
+    if not state.startswith("playing"):
+        osa('tell application "Spotify" to play')
+        set_spotify_volume(100)
+        log("spotify was not playing, pressed play again")
     wait_until(end)
     osa('if application "Spotify" is running then tell application "Spotify" to pause')
 

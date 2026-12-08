@@ -16,6 +16,7 @@ class SleepTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         self.calls, self.spawned, self.killed = [], [], []
+        self.wakes, self.cancelled = [], []
         ok = mock.Mock(returncode=0, stdout="ok", stderr="")
         patches = [
             mock.patch.object(sleepsvc, "CONFIG", os.path.join(self.dir, "sleep.json")),
@@ -26,6 +27,8 @@ class SleepTest(unittest.TestCase):
             mock.patch.object(sleepsvc, "_alive", side_effect=lambda pid: pid not in self.killed),
             mock.patch.object(sleepsvc, "_kill", side_effect=lambda pid: self.killed.append(pid)),
             mock.patch.object(sleepsvc, "_oembed_title", return_value="Night"),
+            mock.patch.object(sleepsvc.wake, "schedule", side_effect=lambda at: self.wakes.append(at) or at - 60),
+            mock.patch.object(sleepsvc.wake, "cancel", side_effect=lambda w: self.cancelled.append(w)),
         ]
         for p in patches:
             p.start()
@@ -122,6 +125,13 @@ class SleepTest(unittest.TestCase):
         self.assertEqual(self.post("alarm", {"alarms": [{"in_hours": 30}]})[0], 400)
         self.assertEqual(self.post("alarm", {"alarms": [{"time": "07:00"}] * 9})[0], 400)
 
+    def test_alarms_schedule_a_mac_wake_and_cancel_it(self):
+        st, body = self.post("alarm", {"alarms": [{"time": "07:30"}, {"in_hours": 8}]})
+        self.assertEqual(len(self.wakes), 2)
+        self.assertTrue(all(a["wakes_mac"] for a in body["alarms"]))
+        self.post("alarm/stop", {"id": body["alarms"][0]["id"]})
+        self.assertEqual(self.cancelled, [body["alarms"][0]["at"] - 60])
+
     def test_test_alarm_rings_once_shortly(self):
         st, body = self.post("alarm/test", {})
         self.assertEqual(st, 200)
@@ -176,6 +186,20 @@ class SleepTest(unittest.TestCase):
 
 
 class VolumeTest(unittest.TestCase):
+    def test_wake_helper(self):
+        import wake
+        calls = []
+        with mock.patch.object(wake, "_run", lambda argv: calls.append(argv) or 0):
+            at = time.time() + 3600
+            self.assertEqual(wake.schedule(at), at - 60)
+            self.assertEqual(calls[-1][:5], ["sudo", "-n", "/usr/bin/pmset", "schedule", "wake"])
+            self.assertIsNone(wake.schedule(time.time() + 30))   # too soon to bother
+            wake.cancel(at - 60)
+            self.assertEqual(calls[-1][3:6], ["schedule", "cancel", "wake"])
+        with mock.patch.object(wake, "_run", lambda argv: 1):
+            self.assertIsNone(wake.schedule(time.time() + 3600))
+            self.assertFalse(wake.ready())
+
     def test_old_settings_move_to_full_volume_once(self):
         d = tempfile.mkdtemp()
         with mock.patch.object(sleepsvc, "CONFIG", os.path.join(d, "s.json")):
@@ -247,6 +271,19 @@ class RunnerTest(unittest.TestCase):
             runner.alarm(time.time(), "-", 100, ring=lambda: rings.append(1), repeat=False)
             self.assertEqual(rings, [1])
             self.assertFalse(os.path.exists(lock))   # released when done
+
+    def test_spotify_alarm_goes_straight_to_full_volume(self):
+        import runner
+        scripts = []
+        with mock.patch.object(runner, "osa", lambda sc, *a: scripts.append((sc, a)) or "playing | Greed | vol 100"), \
+             mock.patch.object(runner, "wait_until", lambda t: None), mock.patch.object(runner.time, "sleep", lambda s: None), \
+             mock.patch.object(runner, "log", lambda m: None):
+            runner.ring_spotify("spotify:playlist:x")
+        first = scripts[0][0]
+        self.assertIn("set sound volume to 100", first)
+        self.assertNotIn("to 25", first)
+        vols = [a[0] for sc, a in scripts if a and sc.startswith("on run argv") and "sound volume" in sc and a != ("spotify:playlist:x",)]
+        self.assertTrue(vols and all(v == 100 for v in vols))
 
 
 if __name__ == "__main__":
