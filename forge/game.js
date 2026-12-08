@@ -57,7 +57,7 @@ function startWave() {
 function wonExtras() {
   const out = [], rb = C.rushBonus(s, fight);
   if (rb) { s.scrap += rb; out.push(`Rush cleared: +${fmt(rb)} scrap`); }
-  for (const u of C.clearedWaves(s, 1)) out.push(u.k === "ready" ? `${C.PARTS[u.id].label} is ready to evolve` : `${C.PARTS[u.id].label} mastery ${u.level}: ${Math.round(C.masteryShare(u.level) * 100)}% of the ${C.EVOLVE[u.id].label} for every ${C.PARTS[u.id].label.toLowerCase()}`);
+  for (const u of C.clearedWaves(s, 1, s.push && fight && fight.n >= s.best ? 1 : 0)) out.push(u.k === "ready" ? `${C.PARTS[u.id].label} is ready to evolve` : `${C.PARTS[u.id].label} mastery ${u.level}: ${Math.round(C.masteryShare(u.level) * 100)}% of the ${C.EVOLVE[u.id].label} for every ${C.PARTS[u.id].label.toLowerCase()}`);
   return out;
 }
 function onWon() {

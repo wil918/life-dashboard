@@ -307,7 +307,7 @@ console.log("overclocks ok");
   assert.deepEqual(C.clearedWaves(s, 1), [{ k: "ready", id: "flywheel" }]);
   const before = C.stats(s).rate;
   assert.ok(C.evolve(s, 1)); assert.ok(C.stats(s).rate > before * 1.14, "a gyroscope spins faster");
-  const ups = C.clearedWaves(s, 100); assert.deepEqual(ups, [{ k: "mastery", id: "flywheel", level: 1 }]);
+  const ups = C.clearedWaves(s, 500, 500); assert.deepEqual(C.clearedWaves(s, 1000, 0), []); assert.deepEqual(ups, [{ k: "mastery", id: "flywheel", level: 1 }]);
   assert.equal(C.masteryOf(s, "flywheel"), 1); assert.equal(C.masteryLevel(C.masteryNeed(5)), 5);
   assert.ok(C.attuneNeed(s, "flywheel") < 60);
   s.best = 30; assert.ok(C.retire(s)); // the evolution goes, the mastery stays

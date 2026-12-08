@@ -821,12 +821,16 @@ function strike(f, st, rand, power = 1, w = st) {
   if (!alt && (st.alt?.allShot || (crit && st.alt?.critShot))) strike(f, st, rand, 1, st.alt); // Gunblade: a crit cut (or any, overheated) fires a shot at once
 }
 
+export const STRIKE_CAP = 60;
 // Advance a fight. Returns "won", "lost" or null while it runs.
 export function step(f, st, dt, rand = Math.random) {
   if (!f.foes.length) return "won";
   f.t -= dt; f.cd -= dt;
-  while (f.cd <= 0 && f.foes.length) { strike(f, st, rand); f.cd += 1 / st.rate; }
-  if (st.alt) { f.cd2 = (f.cd2 ?? 0.25) - dt; while (f.cd2 <= 0 && f.foes.length) { strike(f, st, rand, 1, st.alt); f.cd2 += 1 / st.alt.rate; } }
+  // Past STRIKE_CAP strikes a second, strikes are grouped: fewer, each carrying several hits' damage.
+  // The same damage per second, without thousands of strikes a frame at very high rates.
+  const per = (w) => Math.max(1, w.rate / STRIKE_CAP);
+  while (f.cd <= 0 && f.foes.length) { strike(f, st, rand, per(st)); f.cd += per(st) / st.rate; }
+  if (st.alt) { f.cd2 = (f.cd2 ?? 0.25) - dt; while (f.cd2 <= 0 && f.foes.length) { strike(f, st, rand, per(st.alt), st.alt); f.cd2 += per(st.alt) / st.alt.rate; } }
   if (st.ghost) { f.cd3 = (f.cd3 ?? 0.6) - dt; while (f.cd3 <= 0 && f.foes.length) { strike(f, st, rand, 1, st.ghost); f.cd3 += 1 / st.ghost.rate; } } // Ottilie's echo
   if (st.pulse) { f.pt = (f.pt ?? st.pulse.every) - dt; if (f.pt <= 0 && f.foes.length) { strike(f, st, rand, st.pulse.power); f.pt += st.pulse.every; f.events.push({ k: "pulse" }); } } // a cell bank lets go
   if (!f.foes.length) return "won";
@@ -1045,8 +1049,10 @@ export const EVOLVE = {
   servo:     { label: "Servo hand",     note: "abilities recharge 25% faster" },
 };
 export const EVOLVE_AT = 100;
-export const masteryNeed = (L) => 200 * (Math.pow(1.5, L) - 1); // mastery points for level L
-export const masteryLevel = (pts) => (pts > 0 ? Math.floor(Math.log(pts / 200 + 1) / Math.log(1.5) + 1e-9) : 0);
+// Mastery points come only from new waves (past the run's best), not from farming or time away.
+export const MASTERY_BASE = 500, MASTERY_GROW = 1.6;
+export const masteryNeed = (L) => MASTERY_BASE * (Math.pow(MASTERY_GROW, L) - 1) / (MASTERY_GROW - 1); // points for level L: 500, 1300, 2580, ...
+export const masteryLevel = (pts) => (pts > 0 ? Math.floor(Math.log(pts * (MASTERY_GROW - 1) / MASTERY_BASE + 1) / Math.log(MASTERY_GROW) + 1e-9) : 0);
 export const masteryShare = (L) => 1 - Math.pow(0.8, L);
 export const masteryOf = (s, id) => masteryLevel(s.mastery?.[id] || 0);
 export const attuneNeed = (s, id) => Math.round(20 + 40 * Math.pow(0.95, masteryOf(s, id)));
@@ -1083,7 +1089,7 @@ export function evoShares(s) {
 }
 // Waves cleared: Mk V modules attune, evolved ones grow their type's mastery.
 // Returns the mastery levels gained and the modules that just became ready to evolve.
-export function clearedWaves(s, k = 1) {
+export function clearedWaves(s, k = 1, fresh = 0) {
   if (!(k > 0)) return [];
   const ups = [], evo = {};
   for (const m of s.build) {
@@ -1094,7 +1100,8 @@ export function clearedWaves(s, k = 1) {
   s.mastery ||= {};
   for (const [id, c] of Object.entries(evo)) {
     const was = masteryOf(s, id);
-    s.mastery[id] = (s.mastery[id] || 0) + k * (1 + 0.5 * (c - 1));
+    if (!fresh) continue;
+    s.mastery[id] = (s.mastery[id] || 0) + fresh * (1 + 0.5 * (c - 1));
     const now = masteryOf(s, id);
     if (now > was) ups.push({ k: "mastery", id, level: now });
   }

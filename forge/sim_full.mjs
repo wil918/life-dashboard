@@ -1,0 +1,74 @@
+// A full-strategy player over weeks: retires, closes the workshop, hires Patrons, evolves
+// modules, collects overclocks. Each day: two 1.5 h sessions, 6 h and then 15 h away.
+// Reports each close and each day, plus the fastest attack rate seen (a load check).
+// node forge/sim_full.mjs [days]
+import * as C from "./core.js";
+const DAYS = +process.argv[2] || 21, SESSION = 1.5 * 3600, AWAY = [6 * 3600, 15 * 3600];
+const PARTS = ["standard", "flywheel", "capacitor", "lens", "prism", "ratchet", "coil", "ballast", "magnet", "flywheel", "capacitor", "lens", "prism", "coil"];
+const s = C.newState();
+let t = 0, sinceBest = 0, lastBest = 0, retires = 0, runBests = [], maxRate = 0, log = [], closeLog = [], broke = null;
+const H = () => (t / 3600).toFixed(1);
+const build = () => {
+  C.add(s, "blade");
+  for (const id of PARTS) if (C.slotsOf(s) > s.build.length) C.add(s, id);
+  const lv = C.startLevel(s); for (const m of s.build) m.lvl = Math.max(m.lvl, lv);
+  if (C.pl(s, "hedda")) s.build.forEach((m, i) => { if (m.id === "lens") C.graft(s, i, "prism"); }); // a lens that is also a prism
+  s.phase = "fight"; s.wave = s.best = C.startWave(s); sinceBest = 0; lastBest = s.best; C.noteWave(s);
+};
+const perks = () => { for (let k = 0; k < 300; k++) {
+  const open = Object.keys(C.TREE).filter((id) => (s.perks[id] || 0) < C.TREE[id].max && C.nodeOpen(s, id)).map((id) => [C.TREE[id].cost(s.perks[id] || 0) * (id === "edge" ? 1.5 : 1), id]).sort((a, b) => a[0] - b[0]);
+  if (!open.length || !C.buyPerk(s, open[0][1])) break; } };
+const PATRON_PLAN = ["kestrel", "oskar", "ottilie", "ludo", "bram", "isak", "hedda", "morrow"];
+const patents = () => {
+  for (const id of ["joint", "start", "rework", "joint", "start", "joint", "start"]) { const n = s.patents[id] || 0, P = C.PATENTS[id]; if (n < P.max && s.patentBank >= P.cost(n)) C.buyPatent(s, id); }
+  for (let k = 0; k < 500; k++) { // Twin while it is cheap, then Patrons, cheapest level first
+    const tw = C.PATENTS.twin.cost(s.patents.twin || 0);
+    if (tw <= Math.max(2, 0.25 * s.patentBank) && s.patentBank >= tw) { C.buyPatent(s, "twin"); continue; }
+    const pick = PATRON_PLAN.map((id) => [C.patronCost(id, C.pl(s, id)) * (id === "hedda" || id === "morrow" ? 1.5 : 1), id]).sort((a, b) => a[0] - b[0])[0];
+    if (!C.buyPatron(s, pick[1])) break;
+  }
+  if (C.pactsOpen(s)) C.signPact(s, "hard"); // one Pact: harder foes, more Patents
+};
+const spend = () => { for (let k = 0; k < 800; k++) {
+  const e = s.build.findIndex((_, i) => !C.canEvolve(s, i)); if (e >= 0) { C.evolve(s, e); continue; }
+  const i = s.build.findIndex((_, i) => !C.canMilestone(s, i)); if (i >= 0) { C.buyMilestone(s, i); continue; }
+  if (s.grade < C.GRADE_MAX && C.enhanceCost(s.grade) < 0.2 * s.scrap) { C.enhance(s); continue; }
+  const j = s.build.map((m, i) => [C.upCost(m), i]).sort((a, b) => a[0] - b[0])[0][1]; if (!C.upgrade(s, j)) break; } };
+const fight = (n, st) => {
+  const f = C.newFight(n, C.fightOpts(s, st)); let el = 0, r;
+  if (!isFinite(f.foes[0]?.hp)) { broke ||= `foe health overflows at wave ${n} (${H()} h)`; return ["lost", 30, 0, f]; }
+  do { r = C.step(f, st, 0.1); el += 0.1; f.events.length = 0; } while (!r);
+  return [r, el + 1.5, f.gained + C.rushBonus(s, f), f];
+};
+const retire = () => { runBests.push(s.best); C.retire(s); retires++; perks(); build(); };
+const close = () => {
+  const g = C.closeWorkshop(s);
+  closeLog.push(`  close #${s.closes} at ${H()} h (day ${Math.floor(t / 86400) + 1}): workshop best ${Math.max(...runBests, 0)}, +${g} Patents (ever ${s.patentsEver}), ${retires} runs`);
+  runBests = []; patents(); perks(); build();
+};
+build();
+for (let day = 0; day < DAYS && !broke; day++) {
+  for (const away of AWAY) {
+    const end = t + SESSION;
+    while (t < end && !broke) {
+      const st = C.stats(s); maxRate = Math.max(maxRate, st.rate);
+
+      const [r, el, g, f] = fight(s.wave, st); t += el; s.scrap += g;
+      if (r === "won") { C.clearedWaves(s, 1, f.n >= s.best ? 1 : 0); C.ocDrop(s, f.n); s.wave++; C.noteWave(s); }
+      else { s.wave = Math.max(1, s.wave - 1); const [, e2, g2] = fight(s.wave, st); t += e2 * 5; s.scrap += g2 * 5; C.clearedWaves(s, 5); sinceBest += e2 * 5; }
+      sinceBest += el; if (s.best > lastBest) { lastBest = s.best; sinceBest = 0; }
+      spend();
+      if (end - t > 1200 && sinceBest > 15 * 60 && s.best >= C.RETIRE_WAVE) {
+        // close when this run did not beat the workshop's earlier runs by 5%, else retire
+        const prev = Math.max(0, ...runBests);
+        if (runBests.length >= 2 && s.best < prev * 1.05 && C.pendingPatents(s) > 0) { runBests.push(s.best); close(); }
+        else retire();
+      }
+    }
+    if (broke) break;
+    s.seen = 0; C.offline(s, away); t += away; spend();
+  }
+  log.push(`day ${day + 1}: all-time best ${s.bestEver}, closes ${s.closes}, Patents ever ${s.patentsEver || 0}, grade +${s.peak}, fastest rate ${Math.round(maxRate)}/s, mastery ${Object.entries(s.mastery).map(([k, v]) => k + " " + C.masteryLevel(v)).join(", ") || "none"}`);
+}
+console.log(closeLog.join("\n")); console.log(log.join("\n"));
+if (broke) console.log("stopped: " + broke);
