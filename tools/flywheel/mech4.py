@@ -13,10 +13,10 @@ import mech as MC
 from mech2 import V, rod, ball, ring, plate, helm, held
 from mech3 import loft, limb, suit
 
-TORSO = [  # z, half width, half depth, back shift: crotch to neck
-    (9.05, 0.3, 0.3, 0.02), (9.35, 0.75, 0.5, 0.03), (9.75, 1.0, 0.62, 0.04), (10.2, 0.9, 0.58, 0.03),
-    (10.75, 0.72, 0.5, 0.0), (11.3, 0.86, 0.58, -0.03), (11.85, 1.02, 0.68, -0.06), (12.35, 1.06, 0.66, -0.04),
-    (12.8, 0.98, 0.52, 0.02), (13.15, 0.55, 0.36, 0.04), (13.35, 0.28, 0.26, 0.03)]
+TORSO = [  # z, half width, half depth, back shift (+ = behind): an S-curve from the side
+    (9.0, 0.32, 0.34, 0.08), (9.3, 0.74, 0.62, 0.12), (9.7, 0.98, 0.74, 0.14), (10.15, 0.9, 0.66, 0.1),
+    (10.7, 0.7, 0.56, 0.02), (11.2, 0.8, 0.64, -0.06), (11.7, 0.96, 0.78, -0.13), (12.2, 1.0, 0.8, -0.12),
+    (12.6, 0.98, 0.66, -0.02), (12.95, 0.62, 0.42, 0.04), (13.2, 0.3, 0.3, 0.02)]
 
 def mats():
     suit()
@@ -29,35 +29,35 @@ def torso():
     loft([(V(0, dy, z), (0, 0, 1), (1, 0, 0), rx, ry) for z, rx, ry, dy in TORSO], "shellB")
     f = V(0, -1, 0)
     # a dark centre panel from the sternum down to the crotch, two thin lights along it
-    plate(V(0, -0.62, 12.0), V(0, -0.36, 9.1), 0.62, 0.2, f, V(1, 0, 0), th=0.04, off=0.02, m="suit", tip=0.1, cham=0.5)
-    for s in (-1, 1): plate(V(s * 0.22, -0.66, 11.5), V(s * 0.16, -0.58, 10.3), 0.03, 0.03, f, V(1, 0, 0), th=0.02, off=0.03, m="light", cham=0, bevel=0)
-    ring(V(0, -0.7, 11.15), 0.1, 0.012, (0, -1, 0)); ball(V(0, -0.72, 11.15), 0.04, "light")
+    plate(V(0, -0.86, 11.9), V(0, -0.38, 9.2), 0.62, 0.2, f, V(1, 0, 0), th=0.04, off=0.02, m="suit", tip=0.1, cham=0.5)
+    for s in (-1, 1): plate(V(s * 0.22, -0.84, 11.5), V(s * 0.16, -0.62, 10.3), 0.03, 0.03, f, V(1, 0, 0), th=0.02, off=0.03, m="light", cham=0, bevel=0)
+    ring(V(0, -0.78, 11.1), 0.1, 0.012, (0, -1, 0)); ball(V(0, -0.8, 11.1), 0.04, "light")
     # white chest plates swept up to the shoulders, a collar
     for s in (-1, 1):
-        plate(V(s * 0.3, -0.7, 11.75), V(s * 0.95, -0.45, 12.7), 0.5, 0.55, V(s * 0.35, -1, 0.3), V(0, 0, 1), th=0.05, off=0.02, m="panel", cham=0.5)
+        plate(V(s * 0.3, -0.9, 11.75), V(s * 0.95, -0.6, 12.65), 0.5, 0.55, V(s * 0.35, -1, 0.3), V(0, 0, 1), th=0.05, off=0.02, m="panel", cham=0.5)
         plate(V(s * 0.85, -0.2, 10.1), V(s * 1.0, -0.1, 9.45), 0.5, 0.35, V(s, -0.3, 0), V(0, 1, 0), th=0.04, off=0.05, m="panel", cham=0.5)   # hip flank
     plate(V(0, -0.42, 12.85), V(0, -0.25, 13.2), 0.8, 0.42, V(0, -1, 0.7), V(1, 0, 0), th=0.04, off=0.0, m="suit", cham=0.5)
     # back: dark spine pack, lights, the wing mount on the left
-    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0.65, 11.9)); bp = bpy.context.object; bp.scale = (0.75, 0.3, 1.3); smooth(link(bp, "suit"), 0.06)
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0.62, 11.9)); bp = bpy.context.object; bp.scale = (0.75, 0.3, 1.3); smooth(link(bp, "suit"), 0.06)
     return V(-1.28, 0.02, 12.85), V(1.28, 0.02, 12.85)
 
 def leg(s):
-    hip = V(s * 0.74, 0.04, 9.7); knee = V(s * 0.5, -0.12, 5.4); ankle = V(s * 0.42, 0.12, 1.4)
-    ball(V(s * 0.98, 0.02, 9.55), 0.36, "suit", (0.8, 1.2, 1.2))                  # dark hip joint pod
+    hip = V(s * 0.62, 0.1, 9.7); knee = V(s * 0.46, -0.08, 5.4); ankle = V(s * 0.4, 0.22, 1.4)
+    ball(V(s * 0.92, 0.1, 9.6), 0.32, "suit", (0.7, 1.2, 1.2))                  # dark hip joint pod
     # the thigh: one big shape, full at the top, tapering to the knee
-    limb(hip + V(0, 0, 0.25), knee, [(0, 0.55, 0.5, 0.04), (0.07, 0.76, 0.62, 0.05), (0.3, 0.74, 0.6, 0.05),
-                                    (0.65, 0.6, 0.5, 0.03), (0.9, 0.48, 0.42, 0.01), (1.0, 0.42, 0.4, 0)], m="shellA", side=(1, 0, 0))
-    plate(hip + V(s * 0.05, -0.55, -2.6), knee + V(0, -0.38, 0.4), 0.42, 0.26, V(0, -1, 0), V(1, 0, 0), th=0.04, off=0.0, m="suit", cham=0.5)  # dark recess above the knee
+    limb(hip + V(0, 0, 0.25), knee, [(0, 0.5, 0.56, 0.06), (0.07, 0.66, 0.74, 0.08), (0.3, 0.66, 0.7, 0.0),
+                                    (0.6, 0.56, 0.6, -0.05), (0.88, 0.44, 0.46, -0.02), (1.0, 0.4, 0.4, 0)], m="shellA", side=(1, 0, 0))
+    plate(hip + V(s * 0.05, -0.72, -2.6), knee + V(0, -0.38, 0.4), 0.42, 0.26, V(0, -1, 0), V(1, 0, 0), th=0.04, off=0.0, m="suit", cham=0.5)  # dark recess above the knee
     f = V(0, -1, 0)
-    plate(hip + V(s * 0.05, -0.66, -1.0), hip + V(s * 0.1, -0.64, -1.6), 0.03, 0.03, f, V(1, 0, 0), th=0.02, m="light", cham=0, bevel=0)
-    ring(hip + V(s * 0.18, -0.63, -1.95), 0.08, 0.01, (0, -1, 0))
-    plate(hip + V(s * 0.55, 0.0, -0.9), knee + V(s * 0.4, 0, 1.4), 0.55, 0.3, V(s, 0, 0), V(0, 1, 0), th=0.04, off=0.02, m="panel2", cham=0.5)  # outer seam panel
+    plate(hip + V(s * 0.05, -0.74, -1.0), hip + V(s * 0.1, -0.78, -1.6), 0.03, 0.03, f, V(1, 0, 0), th=0.02, m="light", cham=0, bevel=0)
+    ring(hip + V(s * 0.18, -0.8, -1.95), 0.08, 0.01, (0, -1, 0))
+    plate(hip + V(s * 0.5, 0.0, -0.9), knee + V(s * 0.38, 0, 1.4), 0.55, 0.3, V(s, 0, 0), V(0, 1, 0), th=0.04, off=0.02, m="panel2", cham=0.5)  # outer seam panel
     # knee: a dark recess, a white cap
     ball(knee, 0.4, "suit", (1, 1, 0.75))
     plate(knee + V(0, -0.38, 0.3), knee + V(0, -0.42, -0.5), 0.5, 0.32, f, V(1, 0, 0), th=0.06, off=0.0, tip=0.12, cham=0.5)
     # shin: slim, a dark front strip, a red-free blue light
-    limb(knee, ankle, [(0, 0.4, 0.4, 0), (0.15, 0.42, 0.46, 0.06), (0.4, 0.38, 0.42, 0.06), (0.8, 0.27, 0.28, 0.02), (1.0, 0.2, 0.2, 0)], m="shellA", side=(1, 0, 0))
-    plate(knee + V(0, -0.44, -0.6), ankle + V(0, -0.2, 0.7), 0.22, 0.12, f, V(1, 0, 0), th=0.04, off=0.0, m="suit", cham=0.5)
+    limb(knee, ankle, [(0, 0.38, 0.4, 0), (0.2, 0.38, 0.5, 0.14), (0.42, 0.34, 0.44, 0.12), (0.8, 0.24, 0.26, 0.03), (1.0, 0.19, 0.19, 0)], m="shellA", side=(1, 0, 0))
+    plate(knee + V(0, -0.4, -0.6), ankle + V(0, -0.2, 0.7), 0.22, 0.12, f, V(1, 0, 0), th=0.04, off=0.0, m="suit", cham=0.5)
     plate(knee + V(0, -0.47, -0.9), knee + V(0, -0.45, -1.3), 0.03, 0.03, f, V(1, 0, 0), th=0.02, off=0.02, m="light", cham=0, bevel=0)
     # foot on tiptoe: the toe points down to the floor; flared fins out from the ankle
     toe = ankle + V(0, -0.35, -1.4)
@@ -95,8 +95,8 @@ def build(full=True):
     for s in (-1, 1): leg(s)
     shR, shL = torso()
     hR = arm(shR, -1); arm(shL, 1)
-    rod(V(0, 0.02, 13.2), V(0, 0.02, 14.2), 0.15, "suit")
-    helm(V(0, 0, 14.75), 0.95)
+    rod(V(0, 0.0, 13.1), V(0, -0.06, 13.8), 0.17, "suit")
+    helm(V(0, -0.08, 14.4), 1.02)
     if full:
         wings_left(V(0.4, 0.75, 12.4))
         held("late_cleaver", hR, (-0.75, -0.4, -0.5), 1.0)
