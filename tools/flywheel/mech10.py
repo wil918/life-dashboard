@@ -413,6 +413,10 @@ def head(c, k=0.86):
     narrow face with a pointed chin, large eyes at the middle. White shell split by a faceplate seam,
     dark glass eye lenses with lit irises, sensor discs for ears, a frosted window over the back of the skull."""
     c = Vector(c)
+    import os
+    if os.environ.get("HEADBASE", "1") == "1":
+        import headsculpt
+        return headsculpt.head_sculpt(c)
     # side profile traced from the user's photo (eye line and chin bottom matched, same scale both ways):
     # brow, a straight nose bridge, the mouth area set forward, a small dip, a rounded chin, then a near-level
     # jaw underside back to the throat. Each ring's front = dy - ry, back = dy + ry.
