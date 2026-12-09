@@ -16,9 +16,9 @@ const spend = () => {
   }
 };
 while (t < 3600 * 3 && n <= 120) {
-  const [r, el, g] = fight(n); t += el; s.scrap += g;
+  const [r, el, g] = fight(n); t += el; s.scrap = C.scrapOf(s).add(g);
   if (r === "won") { n++; if ([10, 25, 50, 75, 100].includes(n - 1)) out.push(`wave ${n - 1} at ${(t / 60).toFixed(1)} min (lvls ${s.build.map((m) => m.lvl + (m.ms ? "+" + m.ms : "")).join(",")})`); }
-  else { const [, el2, g2] = fight(Math.max(1, n - 1)); t += el2 * 4; s.scrap += g2 * 4; }
+  else { const [, el2, g2] = fight(Math.max(1, n - 1)); t += el2 * 4; s.scrap = C.scrapOf(s).add(C.Big.of(g2).mul(4)); }
   spend();
 }
 console.log(MS ? "with milestones" : "no milestones"); console.log(out.join("\n"));

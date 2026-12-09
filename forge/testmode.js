@@ -37,8 +37,8 @@ export function mountTest(api) {
       <label>Module level <input type="number" id="tLvl" min="0" step="1"></label>
       <label>Overclocks each <input type="number" id="tOc" min="0" step="1"></label>
     </div>
-    <div class="row"><button class="btn" id="tApply">Apply</button><button class="btn" id="tUnlock" title="Every prestige node at its top rank, hybrids included">Unlock everything</button><button class="btn" id="tRich" title="Scrap and build points to spare">Free scrap and points</button></div>
-    <div class="row"><button class="btn" id="tPat">+20 Patents</button><button class="btn" id="tAttune" title="Every module at Mk V and attuned, ready to evolve">Ready to evolve</button><button class="btn" id="tMastery" title="Every type at mastery 5">Mastery 5 for all</button></div>
+    <div class="row"><button class="btn" id="tApply">Apply</button><button class="btn" id="tUnlock" title="Every prestige node at its top rank, hybrids included">Unlock everything</button><button class="btn" id="tRich" title="10^600 scrap and build points to spare">Free scrap and points</button></div>
+    <div class="row"><button class="btn" id="tPat">+20 Patents</button><button class="btn" id="tAttune" title="Every module at Mk V and attuned, ready to evolve">Ready to evolve</button><button class="btn" id="tMastery" title="Every type at mastery 5">Mastery 5 for all</button><button class="btn" id="tEvo" title="Evolve (or un-evolve) every module that has an evolution">Toggle evolved</button></div>
     <h4>Play</h4>
     <div class="row">
       <label>Speed <select id="tSpeed">${[1, 2, 4, 10].map((x) => `<option value="${x}">${x}×</option>`).join("")}</select></label>
@@ -55,7 +55,7 @@ export function mountTest(api) {
   const setOc = (n) => { for (const m of s.build) { if (n > 0) s.oc[m.id] = n; else delete s.oc[m.id]; s.ocSeen[C.ocFamily(m.id)] = true; } };
   const setWave = (w) => { s.wave = Math.max(1, w | 0); s.best = Math.max(s.best, s.wave); s.bossBest = Math.max(s.bossBest || 0, s.wave); };
   const unlock = () => { for (const [k, n] of Object.entries(C.TREE)) s.perks[k] = n.max === 99 ? Math.max(s.perks[k] || 0, 10) : n.max; s.marks = Math.max(s.marks, 1e6); s.marksEver = Math.max(s.marksEver || 0, 1e6); };
-  const rich = () => { s.scrap = Math.max(s.scrap, 1e40); s.points = Math.max(s.points, 999); };
+  const rich = () => { s.scrap = s.scrap.max(C.Big.fromLog(600)); s.points = Math.max(s.points, 999); };
   const done = () => { restat(); save(); fill(); };
   el.addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
@@ -65,14 +65,15 @@ export function mountTest(api) {
       unlock(); rich();
       Object.assign(s, { closes: 0, patentsEver: 0, patents: {}, patentBank: 0, patrons: {}, patronSpent: 0, pacts: {}, mastery: {} }, S.ws ? JSON.parse(JSON.stringify(S.ws)) : {});
       if (!s.build.length) { s.points = 999; for (const id of STARTER) C.add(s, id); }
-      setLevels(S.lvl); setOc(S.oc); s.grade = s.peak = S.grade; s.scrap = Math.max(s.scrap, S.scrap); setWave(S.wave); s.wave = S.wave;
-      if (S.ws?.patrons?.ottilie && !s.rack[0]?.dmg) { const st = C.stats(s); s.rack.unshift({ name: "Test echo", kind: "Sword", parts: [], grade: s.grade, best: s.wave, at: Date.now(), dmg: st.dmg * 0.6, rate: st.rate, crit: st.crit, critX: st.critX }); }
+      setLevels(S.lvl); setOc(S.oc); s.grade = s.peak = S.grade; s.scrap = s.scrap.max(C.Big.of(S.scrap)); setWave(S.wave); s.wave = S.wave;
+      if (S.ws?.patrons?.ottilie && !s.rack[0]?.dmg) { const st = C.stats(s); s.rack.unshift({ name: "Test echo", kind: "Sword", parts: [], grade: s.grade, best: s.wave, at: Date.now(), dmg: st.dmg * 0.6, dmgExp: st.dmgExp, rate: st.rate, crit: st.crit, critX: st.critX }); }
       toFight(); done(); return;
     }
     if (b.id === "tPat") { s.patentBank += 20; done(); }
     if (b.id === "tAttune") { for (const m of s.build) if (C.EVOLVE[m.id]) { m.lvl = Math.max(m.lvl, C.EVOLVE_AT); m.ms = Math.max(m.ms || 0, C.milestonesOpen(m.lvl)); m.att = Math.max(m.att || 0, C.attuneNeed(s, m.id)); } done(); }
     if (b.id === "tMastery") { for (const id in C.EVOLVE) s.mastery[id] = Math.max(s.mastery[id] || 0, C.masteryNeed(5)); done(); }
     if (b.id === "tApply") { setWave(+$("tWave").value); s.grade = Math.max(0, +$("tGrade").value | 0); s.peak = Math.max(s.peak, s.grade); setLevels(Math.max(0, +$("tLvl").value | 0)); setOc(Math.max(0, +$("tOc").value | 0)); if (s.phase === "fight") toFight(); done(); }
+    if (b.id === "tEvo") { const on = !s.build.some((m) => m.evo); for (const m of s.build) if (C.EVOLVE[m.id]) m.evo = on; done(); }
     if (b.id === "tUnlock") { unlock(); done(); }
     if (b.id === "tRich") { rich(); done(); }
     if (b.id === "tBench") { toBench(); done(); }

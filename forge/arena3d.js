@@ -35,7 +35,24 @@ const MAT = {
   graphite: new THREE.MeshStandardMaterial({ color: 0x1f2125, roughness: 0.32, metalness: 0.1 }),
   graphite2: new THREE.MeshStandardMaterial({ color: 0x33363b, roughness: 0.38, metalness: 0.1 }),
   clear: new THREE.MeshPhysicalMaterial({ color: 0xf2f6ff, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.22, depthWrite: false, clearcoat: 1 }),
+  // ×100: the clear windows fill with light
+  core: new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(2.2), toneMapped: false, transparent: true, opacity: 0.55, depthWrite: false }),
 };
+// Overclock looks by stack count: ×1 graphite skin and two bands, ×5 paired bands, ×10 light seams
+// along the module, ×25 a floating halo, ×100 a glowing core and crossed halos with motes, ×1000 a hologram.
+export const OC_TIERS = [1, 5, 10, 25, 100, 1000];
+// Skins: graphite by default, white once overclocked, frosted glass while evolved, and at ×1000 the
+// whole part turns to light, a hologram.
+const SKIN = {
+  base: { panel: MAT.graphite, panel2: MAT.graphite2, frost: MAT.frost },
+  oc: { panel: new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.18, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08 }),
+    panel2: new THREE.MeshPhysicalMaterial({ color: 0xeef1f6, roughness: 0.22, metalness: 0, clearcoat: 0.8 }), frost: MAT.clear },
+  evo: { panel: new THREE.MeshPhysicalMaterial({ color: 0xf4f7fb, roughness: 0.42, metalness: 0, transmission: 0.85, thickness: 0.35, ior: 1.4, transparent: true }),
+    panel2: new THREE.MeshPhysicalMaterial({ color: 0xe6ecf5, roughness: 0.5, metalness: 0, transmission: 0.7, thickness: 0.3, ior: 1.4, transparent: true }), frost: MAT.clear },
+};
+const HOLO = new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(0.45), toneMapped: false, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+const HOLO_EDGE = new THREE.LineBasicMaterial({ color: BLUE.clone().multiplyScalar(1.1), toneMapped: false, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
+const ocTier = (n) => OC_TIERS.filter((x) => (n || 0) >= x).length;
 
 // ---------- the real models (phase 4) ----------
 // models/modules.glb holds every module at every Mark ("<id>_<mk>"), each with named socket
@@ -74,27 +91,50 @@ function modelExt(id, mk) {
   for (const k of ["top", "bottom", "near", "far"]) if (S[k]) sock[k] = f(S[k]);
   return { b: src.userData.box.clone().translate(off).applyMatrix4(new THREE.Matrix4().makeScale(K, K, K)), len: (en.x - st.x) * K, x0: -st.x * K, sock, model: true };
 }
-const skin = (o, light, oc) => o.traverse((m) => {
-  if (!m.isMesh) return;
-  const n = (m.material?.name || "").split(".")[0];
-  let mat = n === "light" ? light : n === "clayd" ? MAT.dark : MAT[n] || MAT.panel;
-  if (oc) mat = n === "panel" ? MAT.graphite : n === "panel2" ? MAT.graphite2 : n === "frost" ? MAT.clear : mat;
-  m.material = mat; m.castShadow = mat !== MAT.frost && mat !== MAT.clear && mat !== light; m.receiveShadow = true;
-});
+const skin = (o, light, oc, evo) => {
+  const sk = evo ? SKIN.evo : oc ? SKIN.oc : SKIN.base, edges = [];
+  o.traverse((m) => {
+    if (!m.isMesh) return;
+    const n = (m.material?.name || "").split(".")[0];
+    let mat = n === "light" ? light : n === "clayd" ? MAT.dark : MAT[n] || MAT.panel;
+    mat = n === "panel" || !MAT[n] && n !== "light" && n !== "clayd" ? sk.panel : n === "panel2" ? sk.panel2 : n === "frost" ? (oc >= 5 ? MAT.core : sk.frost) : mat;
+    if (oc >= 6 && mat !== light) { mat = HOLO; edges.push(m); } // ×1000: all light
+    m.material = mat; m.castShadow = mat !== MAT.frost && mat !== MAT.clear && mat !== light && mat !== HOLO && mat !== MAT.core; m.receiveShadow = mat !== HOLO;
+  });
+  for (const m of edges) m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 30), HOLO_EDGE));
+};
 // The overclock bands, where the Blender skin puts them on each core (radius, x from the centre); others get two at 20/80%.
 const BANDS = { flywheel: [1.0, [-0.36, 0.36]], coil: [0.7, [-0.62, 0.62]], ratchet: [0.62, [-0.5, 0.5]], ballast: [0.68, [-0.55, 0.55]],
   capacitor: [0.4, [-0.5, 0.5]], lens: [0.4, [-0.3, 0.1]], prism: [0.5, [-0.45, 0.45]], magnet: [0.42, [-0.3, 0.3]] };
-function realPart(id, mk, ext, light, oc) {
+function realPart(id, mk, ext, light, ocN, evo) {
   const src = MODELS.get(`${id}_${mk}`);
   if (!src || !ext.model) return null;
-  const g = new THREE.Group(), m = src.clone(true);
-  skin(m, light, oc);
+  const tier = ocTier(ocN), g = new THREE.Group(), m = src.clone(true);
+  skin(m, light, tier, evo);
   m.scale.setScalar(K); m.position.x = ext.x0;
   g.add(m);
-  if (oc) {
-    const B = BANDS[id];
-    if (B) for (const x of B[1]) g.add(ring(B[0] * K, 0.034, light, ext.x0 + x * K, 0, 0, "x"));
-    else { const r = Math.min(ext.b.max.y, -ext.b.min.y, ext.b.max.z, -ext.b.min.z) * 0.9 + 0.02; for (const f of [0.2, 0.8]) g.add(ring(r, 0.03, light, ext.len * f, 0, 0, "x")); }
+  if (!tier) return g;
+  const B = BANDS[id], rOut = Math.min(ext.b.max.y, -ext.b.min.y, ext.b.max.z, -ext.b.min.z) * 0.9 + 0.02;
+  const r = B ? B[0] * K : rOut, xs = B ? B[1].map((x) => ext.x0 + x * K) : [0.2, 0.8].map((f) => ext.len * f);
+  for (const x of xs) {
+    g.add(ring(r, 0.034, light, x, 0, 0, "x"));
+    if (tier >= 2) for (const d of [-0.11, 0.11]) g.add(ring(r * 0.98, 0.016, light, x + d, 0, 0, "x")); // ×5: each band gets a pair of thin ones
+  }
+  const cx = ext.b.getCenter(new THREE.Vector3()).x, sx = ext.b.max.x - ext.b.min.x, R = Math.max(r, rOut);
+  if (tier >= 3) for (let k = 0; k < 4; k++) { // ×10: light seams running the length of the module
+    const a = Math.PI / 4 + k * Math.PI / 2, seam = box(sx * 0.62, 0.028, 0.028, light, cx, Math.cos(a) * R * 1.01, Math.sin(a) * R * 1.01, 0.01);
+    seam.castShadow = false; g.add(seam);
+  }
+  if (tier >= 4) { // ×25: a halo floating round it, turning
+    const h = new THREE.Group(); h.position.x = cx; h.userData.halo = 0.9;
+    const hr = ring(R * 1.5, 0.022, light, 0, 0, 0, "x"); hr.castShadow = false; h.add(hr); h.rotation.z = 0.35; g.add(h);
+  }
+  if (tier >= 5) { // ×100: a second, crossed halo and motes of light circling
+    const h = new THREE.Group(); h.position.x = cx; h.userData.halo = -1.3;
+    const hr = ring(R * 1.7, 0.018, light, 0, 0, 0, "y"); hr.castShadow = false; h.add(hr); g.add(h);
+    const motes = new THREE.Group(); motes.position.x = cx; motes.userData.halo = 2.2;
+    for (let k = 0; k < 5; k++) { const a = k * Math.PI * 2 / 5, d = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), light); d.position.set(0, Math.cos(a) * R * 1.85, Math.sin(a) * R * 1.85); motes.add(d); }
+    g.add(motes);
   }
   return g;
 }
@@ -109,10 +149,10 @@ function pickJoint(prev, next, i) {
   return HEAVY.has(prev) || HEAVY.has(next) ? "cable" : "bellows";
 }
 // A joint sized to the thinner of the two parts it joins (the kit is built at radius 0.3).
-function realJoint(kind, r, light) {
+function realJoint(kind, r, light, holo) {
   const src = JOINTS.get(kind);
   if (!src) return null;
-  const g = src.clone(true); skin(g, light, false);
+  const g = src.clone(true); skin(g, light, holo ? 6 : 0); // a joint next to a ×1000 part is light too
   const s = Math.max(0.6, Math.min(1.6, r / 0.3));
   g.scale.set(K, s * K, s * K);
   return { g, len: (src.userData.len ?? 0.4) * K };
@@ -511,6 +551,10 @@ export function createArena(canvas) {
   // weapon
   const light = new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(2.6), toneMapped: false });
   const glow = new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(8), toneMapped: false }); // the models' lights: bright enough to bloom, pulsing with each hit
+  // One light per overclock tier: ×100 burns as bright as the lights always have; each tier below
+  // it is dimmer (less bloom), so the glow builds up stack by stack. Index 0: not overclocked.
+  const GLOW_T = [0.32, 0.42, 0.55, 0.7, 0.85, 1, 1]; // ×100 and ×1000 share the full glow
+  const glows = GLOW_T.map((k, i) => (k === 1 ? glow : new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(8 * k), toneMapped: false })));
   const markMat = new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(1.4), toneMapped: false, transparent: true, opacity: 0.55, depthWrite: false });
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body); scene.add(root);
@@ -623,7 +667,7 @@ export function createArena(canvas) {
       const vid = hyb && i === hi ? hyb : m.id, ext = extOf(vid, markOf(m.lvl || 0)); // two fused heads draw as one hybrid head
       let jl = 0.46;
       if (m.k === "end" && m.p >= 0) {
-        const rj = ext.model && par.model ? realJoint(pickJoint(build[m.p].id, m.id, i), Math.min(radiusOf(par.b), radiusOf(ext.b)) * 0.8, glow) : null;
+        const rj = ext.model && par.model ? realJoint(pickJoint(build[m.p].id, m.id, i), Math.min(radiusOf(par.b), radiusOf(ext.b)) * 0.8, glows[0], ocTier(oc?.[m.id]) >= 6 || ocTier(oc?.[build[m.p].id]) >= 6) : null;
         if (rj) { rj.g.position.x = par.len; par.holder.add(rj.g); jl = rj.len; }
         else { const b = bellows(); b.g.position.x = par.len; b.g.scale.set(1, THICK, THICK); par.holder.add(b.g); }
         if (lit.has(i)) par.holder.add(ring(Math.max(0.3, Math.min(radiusOf(par.b), radiusOf(ext.b))), 0.03, light, par.len + jl / 2)); // a lit band: a link runs through this joint
@@ -638,7 +682,7 @@ export function createArena(canvas) {
       let mount = holder;
       if (m.k === "field") { mount = new THREE.Group(); holder.add(mount); floats.push(mount); }
       par.holder.add(holder);
-      const p = makePart(m.id), real = realPart(vid, markOf(m.lvl || 0), ext, glow, oc[m.id] > 0);
+      const p = makePart(m.id), real = realPart(vid, markOf(m.lvl || 0), ext, glows[ocTier(oc[m.id]) >= 6 ? 2 : ocTier(oc[m.id])], oc[m.id] || 0, !!m.evo);
       if (real) {
         mount.add(real); disposeTree(p.g);
         real.traverse((c) => {
@@ -693,7 +737,8 @@ export function createArena(canvas) {
         all.union(wb);
       }
     }
-    parts = { spins, rotors, floats, tip, tip2, size: all.getSize(new THREE.Vector3()), center: all.getCenter(new THREE.Vector3()) };
+    const halos = []; body.traverse((c) => { if (c.userData.halo) halos.push(c); });
+    parts = { spins, rotors, floats, halos, tip, tip2, size: all.getSize(new THREE.Vector3()), center: all.getCenter(new THREE.Vector3()) };
   }
 
   // turning the weapon at the bench, and picking sockets
@@ -786,7 +831,7 @@ export function createArena(canvas) {
   // One frame. o: { phase, L, peak, ghost, view, dt, t, swing, swingDur, tracer, glow, grade, melee }
   function frame(o) {
     const held = o.phase === "build" ? o.held : null;
-    const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k, markOf(m.lvl || 0), (o.oc || {})[m.id] > 0, m.r || 0]), Math.min(15, Math.floor(o.peak / 2)), held, o.hl ?? null, MODELS.size]);
+    const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k, markOf(m.lvl || 0), ocTier((o.oc || {})[m.id]), m.r || 0, !!m.evo]), Math.min(15, Math.floor(o.peak / 2)), held, o.hl ?? null, MODELS.size]);
     if (key !== wkey) { wkey = key; if (echo) { root.remove(echo); echo = null; } buildWeapon(o.build, o.peak, held, o.hl ?? null, o.oc); probeDirty = true; }
     const wantEcho = o.phase === "fight" && !!o.echo;
     if (wantEcho && !echo) {
@@ -796,6 +841,8 @@ export function createArena(canvas) {
     } else if (!wantEcho && echo) { root.remove(echo); echo = null; }
     const t = o.t;
     for (const sp of parts.spins) sp.rotation.z -= o.dt * (o.phase === "fight" ? 6 : 1.5);
+    for (const h of parts.halos || []) h.rotation.x += o.dt * h.userData.halo; // overclock halos and motes
+    const ht = performance.now() / 1000; HOLO.opacity = 0.15 + 0.03 * Math.sin(ht * 7.3) + (Math.sin(ht * 23.1) > 0.97 ? -0.07 : 0); // a hologram's flicker
     // the moving parts: the flywheel runs with the weapon's rate, the ratchet clicks round a tooth a
     // strike, the barrels spool up while firing and run down after
     const fight = o.phase === "fight", rate = Math.max(0.2, o.rate || 1);
@@ -819,6 +866,7 @@ export function createArena(canvas) {
     if (!fight) ratchetGo = 0;
     const abOn = o.phase === "fight" && o.ab?.on > 0;
     glow.color.copy(BLUE).multiplyScalar(6.5 + o.glow * 4 + Math.min(2, o.grade * 0.07) + (abOn ? 5 + 2 * Math.sin(t * 20) : 0)); // an ability running: the weapon's lights burn hotter
+    glows.forEach((g, i) => { if (g !== glow) g.color.copy(glow.color).multiplyScalar(GLOW_T[i]); });
     if (rails) { // the railspear: rails slide out and forward, the tip moves up between them, the field lights
       const want = o.ab?.form === "rail" ? 1 : 0; rails.k += (want - rails.k) * Math.min(1, o.dt * 6);
       const k = rails.k;
