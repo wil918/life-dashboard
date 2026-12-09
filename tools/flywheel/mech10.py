@@ -350,21 +350,28 @@ def muscles(s):
     M.limb(a_, b_, [(0, 0.05, 0.05, 0), (0.15, 0.1, 0.08, 0), (0.55, 0.13, 0.1, 0), (0.9, 0.08, 0.07, 0), (1, 0.04, 0.04, 0)], m="frostS", side=(0, -1, 0))
     rod(a_ + (b_ - a_) * 0.35, a_ + (b_ - a_) * 0.75, 0.03, "chrome")
     for e in (a_, b_): ball(e, 0.06, "chrome")
-    # sartorius: a cable from the inside of the knee up across the front of the thigh, standing off it, into a chrome
-    # plate that merges into the outer thigh and ends in a spearhead near the top of the thigh
-    cen = lambda z: s * lerp(z, 7.45, 8.25, 42, 84)
-    hw = lambda z: 8 + 5 * (z - 7.45) / 0.45 if z < 7.9 else 13 * (8.25 - z) / 0.35
-    band(TR, TB, lambda z: cen(z) - hw(z), lambda z: cen(z) + hw(z), 7.45, 8.25, "chrome", off=0.03, th=0.04)
-    pts = [at(TR, TB, s * 42, 7.5, 0.06)[0]]
-    for a, z, off in ((s * 24, 7.0, 0.2), (-s * 18, 6.05, 0.18), (-s * 66, 5.0, 0.1)):
+    # sartorius: from the hip bone, standing up and out, across the front of the thigh to the inside of the knee
+    top, _ = at(Pv, PB, s * 50, 9.05, 0.12)
+    pts = [top]
+    for a, z, off in ((s * 48, 8.25, 0.22), (s * 18, 7.1, 0.2), (-s * 25, 5.95, 0.16), (-s * 70, 5.0, 0.1)):
         pts.append(at(TR, TB, a, z, off)[0])
     pts.append(k + V(-s * 0.33, 0.02, -0.05))
     fly.cable(pts, 0.05, "cablek")
     for p_, d_ in ((pts[0], pts[1] - pts[0]), (pts[-1], pts[-2] - pts[-1])):
         rod(p_, p_ + d_.normalized() * 0.14, 0.072, "chrome")
-    for i, (a, z) in enumerate(((s * 24, 7.0), (-s * 18, 6.05))):    # standoffs holding it off the thigh
-        p, n = at(TR, TB, a, z, 0.0); q = pts[1 + i]
-        rod(p, q, 0.018, "chrome"); ring(q, 0.07, 0.016, q - pts[i], m="chrome")
+    for i, (a, z) in enumerate(((s * 18, 7.1), (-s * 25, 5.95))):    # standoffs holding it off the thigh
+        p, n = at(TR, TB, a, z, 0.0); q = pts[2 + i]
+        rod(p, q, 0.018, "chrome"); ring(q, 0.07, 0.016, q - pts[1 + i], m="chrome")
+    # a chrome plate leaves the cable at its side, sweeps up and out onto the outer thigh, wraps a little round
+    # the back of it, and ends in a spearhead at the top of the thigh (user's sketch)
+    def pw(tab, z):
+        for (z0, v0), (z1, v1) in zip(tab, tab[1:]):
+            if z0 <= z <= z1: return v0 + (v1 - v0) * (z - z0) / (z1 - z0)
+        return tab[0][1] if z < tab[0][0] else tab[-1][1]
+    C_ = [(6.85, 10), (7.1, 38), (7.4, 68), (7.8, 92), (8.3, 102)]
+    H_ = [(6.85, 0), (7.1, 8), (7.45, 16), (7.75, 14), (8.3, 0)]
+    O_ = [(6.85, 0.19), (7.05, 0.1), (7.35, 0.04), (8.3, 0.04)]
+    band(TR, TB, lambda z: s * (pw(C_, z) - pw(H_, z)), lambda z: s * (pw(C_, z) + pw(H_, z)), 6.85, 8.3, "chrome", off=lambda z: pw(O_, z), th=0.035)
 
 def band(rows, bumps, lo, hi, z0, z1, m, off=0.045, th=0.05):
     """A plate between two edges that vary with height: lo(z), hi(z) in degrees."""
@@ -373,7 +380,8 @@ def band(rows, bumps, lo, hi, z0, z1, m, off=0.045, th=0.05):
     nz = int((z1 - z0) / 0.03); na = 24
     for i in range(nz + 1):
         z = z0 + (z1 - z0) * i / nz; a0, a1 = lo(z), hi(z)
-        g.append([bm.verts.new(surf(rows, bumps, z, a0 + (a1 - a0) * j / na, off)) for j in range(na + 1)])
+        o_ = off(z) if callable(off) else off
+        g.append([bm.verts.new(surf(rows, bumps, z, a0 + (a1 - a0) * j / na, o_)) for j in range(na + 1)])
     for A, B in zip(g, g[1:]):
         for j in range(na): bm.faces.new((A[j], A[j + 1], B[j + 1], B[j]))
     bm.to_mesh(me); bm.free()

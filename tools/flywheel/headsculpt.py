@@ -13,7 +13,7 @@ BASE = os.path.join(os.path.dirname(__file__), "headbase.glb")
 S = 1.0                     # sculpt units to figure units
 EYE_Z = 2.347               # sculpt landmarks (sculpt faces +x, z up)
 EYE = Vector((0.575, 0.239, 2.347)); EYE_R = 0.114
-DROP = 0.22                 # how much lower the head sits than the old one (shorter neck)
+DROP = 0.0                  # how much lower the head sits than the old one (shorter neck)
 Z_CUT = 1.42                # sculpt height where the white neck hands over to the frosted one
 AX = 0.15                   # x of the vertical axis used to place seams by (angle, z)
 
@@ -56,17 +56,20 @@ def head_sculpt(c, neck_base=V(0, 0.02, 12.75), neck_y=0.02):
         o, dd = W(Vector((AX, 0, z)) + d * 3), (M.to_3x3() @ -d).normalized()
         return full.ray_cast(o, dd)[0]
     rings = []
-    # from the hand-over height (full sculpt thickness, so it meets the white neck flush) down into the chest,
-    # tapering to the slimmer neck the body had before
-    z_bot = EYE_Z + (12.5 - eye_w) / S; n = 10
-    for i in range(n + 1):
-        t = i / n; z = Z_CUT + (z_bot - Z_CUT) * t; k_ = 1.0 - 0.17 * t * t
+    # from just above the hand-over (overlapping the white neck so they read as one form) down to the base of the
+    # neck, at the sculpt's own thickness; then flaring by hand into the trapezius and down to the sternum
+    zs = [1.56 - (1.56 - 1.05) * t / 8 for t in range(9)]          # up to just under the jaw, sleeving the white neck
+    for z in zs:
         f, b_, sd = ray(0, z), ray(180, z), ray(90, z)
-        cen = (f + b_) / 2; rings.append((cen, (0, 0, 1), (1, 0, 0), abs(sd.x - c.x) * k_, (b_ - f).length / 2 * k_))
+        cen = (f + b_) / 2; rings.append((cen, (0, 0, 1), (1, 0, 0), abs(sd.x - c.x) * 1.03, (b_ - f).length / 2 * 1.03))
+    base = rings[-1][0]
+    for zw, rx, ry, dy in ((12.72, 0.42, 0.43, 0.01), (12.62, 0.62, 0.45, 0.02), (12.54, 0.86, 0.47, 0.03), (12.47, 1.0, 0.48, 0.04), (12.4, 1.0, 0.45, 0.04)):
+        rings.append((V(c.x, base.y + dy, zw), (0, 0, 1), (1, 0, 0), rx, ry))
     rings.reverse()
     import mech3
     neck = mech3.loft(rings, "frostS"); neck.name = "neckS"
-    _split(src.data, W((0, 0, Z_CUT)), (0, 0, 1), True, False)   # keep the sculpt's own neck down to the hand-over
+    # the white ends on a line parallel to the jaw (low at the throat, higher at the nape), inside the frosted sleeve
+    _split(src.data, W((0.25, 0, 1.4)), (M.to_3x3() @ Vector((0.25, 0, 0.97))).normalized(), True, False)
     head = src; head.name = "head"
     link(head, "whiteS")
     bvh = BVHTree.FromObject(head, bpy.context.evaluated_depsgraph_get())
@@ -119,9 +122,15 @@ def head_sculpt(c, neck_base=V(0, 0.02, 12.75), neck_y=0.02):
     # sternocleidomastoid: from behind the jaw, inside the skull, down outside the frosted neck into the chest
     bn = BVHTree.FromObject(neck, bpy.context.evaluated_depsgraph_get())
     for s in (-1, 1):
-        top = W((0.0, s * 0.27, 1.62)); bot = V(s * 0.08, -0.22, 12.35)     # enters the white neck under the ear
+        # top: a chrome socket set into the skull just behind and below the ear, where the real muscle attaches
+        sock = on(s * 116, 2.0); sn = (sock - on(s * 116, 2.0, -0.2)).normalized()
+        bot = V(s * 0.1, -0.33, 12.5)                                          # into the sternum
         mid_s = Vector((0.2, s * 0.25, 1.3)); d = (M.to_3x3() @ Vector((0.6, s * 0.8, 0))).normalized()
         loc, n, i, dist = bn.ray_cast(W(mid_s) + d * 2, -d)
-        mid = (loc + n * 0.07) if loc else W(mid_s)
-        fly.cable([top, top + (mid - top) * 0.5 + V(0, 0, 0), mid, bot], 0.05, "cablek")
+        mid = (loc + n * 0.06) if loc else W(mid_s)
+        under = W((0.02, s * 0.44, 1.72)) + sn * 0.02                         # past the jaw angle, hugging the neck
+        start = sock + sn * 0.06
+        fly.cable([sock - sn * 0.03, start + sn * 0.02 + V(0, 0, -0.04), under, mid, bot], 0.045, "cablek")
+        ring(sock + sn * 0.005, 0.07, 0.018, sn, m="chrome")                  # flush socket ring
+        rod(sock - sn * 0.01, sock + sn * 0.07, 0.06, "chrome")                # short sleeve the cable leaves from
     return head
