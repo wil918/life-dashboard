@@ -1,7 +1,8 @@
 # Export the mech figure (stand pose by default) as .glb, .usdz and .blend for review in a viewer.
 import sys, os; sys.path.insert(0, "/home/user/fly")
 import bpy
-import fly, mech10
+import fly, importlib
+mech10 = importlib.import_module(os.environ.get("MECH", "mech10"))
 out = sys.argv[1]   # path without extension
 sc = fly.reset(); fly.materials(); fly.COL = sc.collection
 mech10.build()

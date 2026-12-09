@@ -30,6 +30,7 @@ WRIST = lambda s: M.WRIST(s) + V(s * 0.08, 0, 0)
 THIGH_DROP = 0.27   # user's move in Blender (2026-12-09): thighs sit 0.27 lower, 0.006 further in
 TOFF = lambda s: V(-s * 0.006, 0, -THIGH_DROP)
 CHEST_DROP = 0.35   # the chest, arms and head sit this much lower: a shorter torso
+SHELLS = {}   # (part, side) -> the limb's base shell object, for templates and hard-surface passes
 
 def slice_(ob, p, n):
     """Remove everything on the +n side of the plane through p."""
@@ -117,7 +118,7 @@ def leg(s):
     # hip pivot showing in the gap at the top of the thigh (stays at the hip)
     rod(V(X(7.6) - s * 0.1, 0.08, 7.6), V(X(7.6) + s * 0.62, 0.08, 7.6), 0.16, D)
     before = set(bpy.data.objects)
-    th = sculpt(TR, TB, L)
+    th = sculpt(TR, TB, L); SHELLS[("thigh", s)] = th
     slice_(th, V(X(5.0), -0.4, 4.85), (0, 0.45, -1))           # thigh ends lower at the front, over the knee
     # lines: a diagonal from the inner top down across the front, a long side line, the twist cut
     groove(TR, TB, [(-s * 70, 7.45), (-s * 20, 6.7), (s * 40, 6.45), (s * 80, 6.5)])
@@ -140,7 +141,7 @@ def leg(s):
     SR = [(zb + Ln * (1 - t), rx, ry, dy + Y(zb + Ln * (1 - t)), XS(zb + Ln * (1 - t))) for t, rx, ry, dy in
           [(1.0, 0.16, 0.17, 0), (0.85, 0.18, 0.19, 0.01), (0.62, 0.23, 0.27, 0.04), (0.42, 0.3, 0.38, 0.11), (0.24, 0.33, 0.45, 0.15), (0.08, 0.31, 0.38, 0.07), (0.0, 0.29, 0.32, 0.01)]]
     CB = [(s * 150, 0, zk - Ln * 0.3, 0.05, 22, 0.35), (-s * 150, 0, zk - Ln * 0.26, 0.06, 22, 0.35)]   # the calf's two heads, inner one higher
-    sh = sculpt(SR, CB, L)
+    sh = sculpt(SR, CB, L); SHELLS[("calf", s)] = sh
     slice_(sh, V(XS(zk), Y(zk), zk - 0.15), (0, 0.55, 1))
     slice_(sh, V(XS(zb), Y(zb), zb + 0.4), (0, -0.5, -1))
     groove(SR, [], [(-40, zk - 0.35), (0, zk - 0.85), (40, zk - 0.35)])
@@ -151,7 +152,7 @@ def leg(s):
     rod(V(a.x, a.y, a.z + 0.55), V(a.x, a.y, a.z), 0.1, J)
     ball(a, 0.19, J)
     toe = a + V(0, -0.32, -1.35)
-    ft = M.limb(a - V(0, 0, 0.12), toe, [(0, 0.22, 0.24, 0), (0.55, 0.18, 0.16, 0), (1.0, 0.05, 0.05, 0)], m=L, side=(1, 0, 0))
+    ft = M.limb(a - V(0, 0, 0.12), toe, [(0, 0.22, 0.24, 0), (0.55, 0.18, 0.16, 0), (1.0, 0.05, 0.05, 0)], m=L, side=(1, 0, 0)); SHELLS[("foot", s)] = ft
     plate(a + V(0, 0.14, 0.0), a + V(0, 0.3, -1.0), 0.22, 0.06, V(0, 1, 0), V(1, 0, 0), th=0.05, m=D, tip=0.06, cham=0.5)
     for q in (-1, 1):
         plate(a + V(q * 0.16, 0.08, 0.15), a + V(q * 1.08, 0.55, 0.98), 0.42, 0.1, V(q * 0.45, -0.95, 0), V(0, 0, 1), th=0.04, m=L, tip=0.12, cham=0.5)   # swept back
@@ -170,7 +171,7 @@ def arm(s):
         return out
     UA = vrows(sh + V(0, 0, -0.15), el + V(0, 0, 0.05), [(0, 0.27, 0.27), (0.5, 0.25, 0.25), (1, 0.2, 0.2)])
     FA = vrows(el + V(0, 0, -0.05), wr + V(0, 0, 0.1), [(0, 0.19, 0.19), (0.25, 0.23, 0.22), (1, 0.15, 0.14)])
-    ua = sculpt(UA, [], L); fa = sculpt(FA, [], L)
+    ua = sculpt(UA, [], L); fa = sculpt(FA, [], L); SHELLS[("upperarm", s)] = ua; SHELLS[("forearm", s)] = fa
     slice_(ua, el + V(0, 0, 0.22), (0, -0.6, -1))       # upper arm ends higher at the front
     slice_(fa, el + V(0, 0, -0.2), (0, -0.6, 1))        # forearm starts lower at the front
     # elbow hinge: an axle and side plates in the gap
