@@ -223,3 +223,5 @@ h1, h2, h3, p { margin: 0; }
 .buyn button { font: inherit; font-size: 11px; padding: 3px 9px; background: none; border: 0; border-left: 1px solid var(--line); color: var(--muted); cursor: pointer; }
 .buyn button:first-child { border-left: 0; }
 .buyn button.on { background: var(--fg); color: var(--panel-hi, #fff); }
+.sz { display: inline-block; min-width: 1.6em; margin-right: 6px; padding: 0 3px; border: 1px solid var(--line); border-radius: 2px; font-size: 10px; line-height: 1.5; letter-spacing: .06em; text-align: center; color: var(--muted); font-weight: 500; }
+.size-row { justify-content: flex-start; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 10px; }

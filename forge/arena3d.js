@@ -14,7 +14,7 @@ import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { BokehPass } from "three/addons/postprocessing/BokehPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { openSockets, mainChain, HEADS, synergies, baseOf, markOf, physics, fusionOf } from "./core.js";
+import { openSockets, mainChain, HEADS, synergies, baseOf, markOf, physics, fusionOf, SIZES, sizeOf } from "./core.js";
 
 const BG = 0xeff0f2;
 const BLUE = new THREE.Color(0x4d74ff);
@@ -106,16 +106,16 @@ const skin = (o, light, oc, evo) => {
 // The overclock bands, where the Blender skin puts them on each core (radius, x from the centre); others get two at 20/80%.
 const BANDS = { flywheel: [1.0, [-0.36, 0.36]], coil: [0.7, [-0.62, 0.62]], ratchet: [0.62, [-0.5, 0.5]], ballast: [0.68, [-0.55, 0.55]],
   capacitor: [0.4, [-0.5, 0.5]], lens: [0.4, [-0.3, 0.1]], prism: [0.5, [-0.45, 0.45]], magnet: [0.42, [-0.3, 0.3]] };
-function realPart(id, mk, ext, light, ocN, evo) {
+function realPart(id, mk, ext, light, ocN, evo, f = 1) { // f: the module's size scale (ext is already scaled)
   const src = MODELS.get(`${id}_${mk}`);
   if (!src || !ext.model) return null;
   const tier = ocTier(ocN), g = new THREE.Group(), m = src.clone(true);
   skin(m, light, tier, evo);
-  m.scale.setScalar(K); m.position.x = ext.x0;
+  m.scale.setScalar(K * f); m.position.x = ext.x0;
   g.add(m);
   if (!tier) return g;
   const B = BANDS[id], rOut = Math.min(ext.b.max.y, -ext.b.min.y, ext.b.max.z, -ext.b.min.z) * 0.9 + 0.02;
-  const r = B ? B[0] * K : rOut, xs = B ? B[1].map((x) => ext.x0 + x * K) : [0.2, 0.8].map((f) => ext.len * f);
+  const r = B ? B[0] * K * f : rOut, xs = B ? B[1].map((x) => ext.x0 + x * K * f) : [0.2, 0.8].map((u) => ext.len * u);
   for (const x of xs) {
     g.add(ring(r, 0.034, light, x, 0, 0, "x"));
     if (tier >= 2) for (const d of [-0.11, 0.11]) g.add(ring(r * 0.98, 0.016, light, x + d, 0, 0, "x")); // ×5: each band gets a pair of thin ones
@@ -149,13 +149,13 @@ function pickJoint(prev, next, i) {
   return HEAVY.has(prev) || HEAVY.has(next) ? "cable" : "bellows";
 }
 // A joint sized to the thinner of the two parts it joins (the kit is built at radius 0.3).
-function realJoint(kind, r, light, holo) {
+function realJoint(kind, r, light, holo, f = 1) { // f: the smaller size scale of the two parts it joins
   const src = JOINTS.get(kind);
   if (!src) return null;
   const g = src.clone(true); skin(g, light, holo ? 6 : 0); // a joint next to a ×1000 part is light too
-  const s = Math.max(0.6, Math.min(1.6, r / 0.3));
-  g.scale.set(K, s * K, s * K);
-  return { g, len: (src.userData.len ?? 0.4) * K };
+  const s = Math.max(0.6, Math.min(1.6 * f, r / 0.3));
+  g.scale.set(K * f, s * K, s * K);
+  return { g, len: (src.userData.len ?? 0.4) * K * f };
 }
 const radiusOf = (b) => Math.max(0.12, Math.min(b.max.y, -b.min.y, b.max.z, -b.min.z));
 
@@ -597,14 +597,21 @@ export function createArena(canvas) {
     }
     return extCache.get(id);
   }
-  const BUTT = { len: 0, b: new THREE.Box3(new THREE.Vector3(-0.36, -0.36, -0.36), new THREE.Vector3(0, 0.36, 0.36)) };
-  const GAP = 0.28, FIELD = 0.75, BEND = 0.012;
+  // A module at its size: the same model scaled about its start socket, sockets and all.
+  function sizedExt(ext, f) {
+    if (f === 1) return ext;
+    const sock = {};
+    for (const k in ext.sock || {}) sock[k] = ext.sock[k].clone().multiplyScalar(f);
+    return { ...ext, b: ext.b.clone().applyMatrix4(new THREE.Matrix4().makeScale(f, f, f)), len: ext.len * f, x0: (ext.x0 || 0) * f, sock };
+  }
+  const BUTT = { len: 0, f: 1, b: new THREE.Box3(new THREE.Vector3(-0.36, -0.36, -0.36), new THREE.Vector3(0, 0.36, 0.36)) };
+  const GAP0 = 0.28, FIELD0 = 0.75, BEND = 0.012;
   const DIR = { top: [0, 1, 0], bottom: [0, -1, 0], near: [0, 0, 1], far: [0, 0, -1], field: [0, 0.6, 0.8] };
   // Where a child sits in its parent's frame.
   const OPP = { top: "bottom", bottom: "top", near: "far", far: "near" };
-  function seat(par, k, ext, onMain, jl = 0.46, bend = BEND) {
+  function seat(par, k, ext, onMain, jl = 0.46, bend = BEND, f = 1) {
     if (k === "end") return { pos: new THREE.Vector3(par.len + (par === BUTT ? 0 : jl), 0, 0), bend: onMain ? bend : 0 };
-    const ps = par.sock?.[k], cs = ext.sock?.[OPP[k]];
+    const ps = par.sock?.[k], cs = ext.sock?.[OPP[k]], GAP = GAP0 * Math.min(f, par.f || 1), FIELD = FIELD0 * Math.min(f, par.f || 1);
     if (ps && cs && k !== "field") { // socket to socket: the child's facing surface sits GAP out from the parent's
       const [dx, dy, dz] = DIR[k];
       return { pos: new THREE.Vector3(ps.x - cs.x, ps.y + dy * GAP - cs.y, ps.z + dz * GAP - cs.z), bend: 0 };
@@ -617,20 +624,20 @@ export function createArena(canvas) {
     if (k === "field") { pos.y = (pb.max.y + FIELD - cb.min.y) * 0.6; pos.z = (pb.max.z + FIELD - cb.min.z) * 0.8; }
     return { pos, bend: 0 };
   }
-  function neck(holder, par, k, on) { // the physical link from the parent's surface out to the child
-    const [dx, dy, dz] = DIR[k], ps = par.sock?.[k], x = ps ? ps.x : par.len / 2;
+  function neck(holder, par, k, on, f = 1) { // the physical link from the parent's surface out to the child
+    const [dx, dy, dz] = DIR[k], ps = par.sock?.[k], x = ps ? ps.x : par.len / 2, nf = Math.min(f, par.f || 1), GAP = GAP0 * nf;
     const surf = ps ? Math.abs(dy ? ps.y : ps.z) : dy > 0 ? par.b.max.y : dy < 0 ? -par.b.min.y : dz > 0 ? par.b.max.z : -par.b.min.z;
     if (k === "field") { // emitter ring on the parent, field rings towards the floating module
       const e = ring(0.2, 0.03, light, x, par.b.max.y * 0.6, par.b.max.z * 0.8, "z"); e.lookAt(new THREE.Vector3(x, 10, 13)); holder.add(e);
       for (let i = 1; i <= 2; i++) { const r = ring(0.14 + i * 0.05, 0.012, light, x, (par.b.max.y + i * 0.22) * 0.6, (par.b.max.z + i * 0.22) * 0.8, "z"); r.lookAt(new THREE.Vector3(x, 10, 13)); holder.add(r); }
       return;
     }
-    const n = mesh(new THREE.CylinderGeometry(0.08, 0.08, GAP + 0.1, 12), MAT.metal);
-    const c = box(0.3, 0.3, 0.3, MAT.metal, 0, 0, 0, 0.05);
+    const n = mesh(new THREE.CylinderGeometry(0.08 * nf, 0.08 * nf, GAP + 0.1 * nf, 12), MAT.metal);
+    const c = box(0.3 * nf, 0.3 * nf, 0.3 * nf, MAT.metal, 0, 0, 0, 0.05);
     if (dy) { n.position.set(x, dy * (surf + GAP / 2), 0); c.position.set(x, dy * surf, 0); }
     else { n.rotation.x = Math.PI / 2; n.position.set(x, 0, dz * (surf + GAP / 2)); c.position.set(x, 0, dz * surf); }
     holder.add(n, c);
-    if (on) { const r = ring(0.2, 0.03, light, 0, 0, 0, dy ? "y" : "z"); r.position.copy(n.position); holder.add(r); }
+    if (on) { const r = ring(0.2 * nf, 0.03, light, 0, 0, 0, dy ? "y" : "z"); r.position.copy(n.position); holder.add(r); }
   }
 
   // The joints an active link runs through: a child's joint when its parent is in the same link.
@@ -643,7 +650,7 @@ export function createArena(canvas) {
     });
     return out;
   }
-  function buildWeapon(build, peak, held, hl, oc = {}) {
+  function buildWeapon(build, peak, held, hl, oc = {}, heldZ = "M") {
     // A gentle droop: each spine joint tilts up to 6 degrees, more for a heavy, tip-heavy weapon; spears run nearly straight.
     const ph = build.length ? physics(build) : null, hd = build.find((m) => HEADS[m.id]);
     const droop = ph ? -THREE.MathUtils.degToRad(6) * THREE.MathUtils.clamp((ph.balance - 0.3) / 0.5, 0, 1) * Math.min(1, ph.mass / 12) * (hd && baseOf(hd.id) === "point" ? 0.3 : 1) : 0;
@@ -664,15 +671,16 @@ export function createArena(canvas) {
       if (j < 0) break;
       const i = pending.splice(j, 1)[0], m = build[i], par = nodes.get(m.p);
       if (hyb && HEADS[m.id] && HEADS[build[m.p]?.id]) continue; // fused: the second head is part of the hybrid model
-      const vid = hyb && i === hi ? hyb : m.id, ext = extOf(vid, markOf(m.lvl || 0)); // two fused heads draw as one hybrid head
-      let jl = 0.46;
+      const f = SIZES[sizeOf(m)].scale, vid = hyb && i === hi ? hyb : m.id, ext = sizedExt(extOf(vid, markOf(m.lvl || 0)), f); // two fused heads draw as one hybrid head
+      const jf = Math.min(f, par.f || 1);
+      let jl = 0.46 * jf;
       if (m.k === "end" && m.p >= 0) {
-        const rj = ext.model && par.model ? realJoint(pickJoint(build[m.p].id, m.id, i), Math.min(radiusOf(par.b), radiusOf(ext.b)) * 0.8, glows[0], ocTier(oc?.[m.id]) >= 6 || ocTier(oc?.[build[m.p].id]) >= 6) : null;
+        const rj = ext.model && par.model ? realJoint(pickJoint(build[m.p].id, m.id, i), Math.min(radiusOf(par.b), radiusOf(ext.b)) * 0.8, glows[0], ocTier(oc?.[m.id]) >= 6 || ocTier(oc?.[build[m.p].id]) >= 6, jf) : null;
         if (rj) { rj.g.position.x = par.len; par.holder.add(rj.g); jl = rj.len; }
-        else { const b = bellows(); b.g.position.x = par.len; b.g.scale.set(1, THICK, THICK); par.holder.add(b.g); }
-        if (lit.has(i)) par.holder.add(ring(Math.max(0.3, Math.min(radiusOf(par.b), radiusOf(ext.b))), 0.03, light, par.len + jl / 2)); // a lit band: a link runs through this joint
-      } else if (m.k !== "end") neck(par.holder, par, m.k, lit.has(i));
-      const st = seat(par, m.k, ext, main.has(i), jl, ext.model ? droop : BEND);
+        else { const b = bellows(); b.g.position.x = par.len; b.g.scale.set(jf, THICK * jf, THICK * jf); par.holder.add(b.g); }
+        if (lit.has(i)) par.holder.add(ring(Math.max(0.3 * jf, Math.min(radiusOf(par.b), radiusOf(ext.b))), 0.03, light, par.len + jl / 2)); // a lit band: a link runs through this joint
+      } else if (m.k !== "end") neck(par.holder, par, m.k, lit.has(i), f);
+      const st = seat(par, m.k, ext, main.has(i), jl, ext.model ? droop : BEND, f);
       const holder = new THREE.Group(); holder.position.copy(st.pos); holder.rotation.z = st.bend;
       if (m.r && m.k !== "end") { // spun on its socket in 15 degree steps, about the axis out of the parent through the attach point
         const [dx, dy, dz] = DIR[m.k], axis = new THREE.Vector3(dx, dy, dz).normalize(), q = new THREE.Quaternion().setFromAxisAngle(axis, m.r * Math.PI / 12);
@@ -682,7 +690,7 @@ export function createArena(canvas) {
       let mount = holder;
       if (m.k === "field") { mount = new THREE.Group(); holder.add(mount); floats.push(mount); }
       par.holder.add(holder);
-      const p = makePart(m.id), real = realPart(vid, markOf(m.lvl || 0), ext, glows[ocTier(oc[m.id]) >= 6 ? 2 : ocTier(oc[m.id])], oc[m.id] || 0, !!m.evo);
+      const p = makePart(m.id), real = realPart(vid, markOf(m.lvl || 0), ext, glows[ocTier(oc[m.id]) >= 6 ? 2 : ocTier(oc[m.id])], oc[m.id] || 0, !!m.evo, f);
       if (real) {
         mount.add(real); disposeTree(p.g);
         real.traverse((c) => {
@@ -690,12 +698,12 @@ export function createArena(canvas) {
           const rp = c.name.match(/_(rail_up|rail_dn|tip|field)$/); if (rp) (rails ||= { k: 0 })[rp[1]] = c;
         });
       }
-      else { p.g.scale.set(1, THICK, THICK); mount.add(p.g); if (p.spin) spins.push(p.spin); }
+      else { p.g.scale.set(f, THICK * f, THICK * f); mount.add(p.g); if (p.spin) spins.push(p.spin); }
       if (p.float) floats.push(p.float);
-      if (HEADS[m.id] && HEADS[build[m.p]?.id]) { tip2.removeFromParent(); tip2.position.set(p.tip, 0, 0); holder.add(tip2); tip2.userData.on = true; } // a hybrid's second head
+      if (HEADS[m.id] && HEADS[build[m.p]?.id]) { tip2.removeFromParent(); tip2.position.set(p.tip * f, 0, 0); holder.add(tip2); tip2.userData.on = true; } // a hybrid's second head
       else if (HEADS[m.id]) {
-        tip.removeFromParent(); tip.position.set(hyb && ext.model ? ext.len : p.tip, 0, 0); holder.add(tip);
-        if (hyb) { const mz = MUZZLE[hyb]; tip2.removeFromParent(); holder.add(tip2); tip2.position.set(mz ? ext.x0 + mz[0] * K : tip.position.x, mz ? mz[1] * K : 0, 0); } // where the hybrid's gun fires from
+        tip.removeFromParent(); tip.position.set(hyb && ext.model ? ext.len : p.tip * f, 0, 0); holder.add(tip);
+        if (hyb) { const mz = MUZZLE[hyb]; tip2.removeFromParent(); holder.add(tip2); tip2.position.set(mz ? ext.x0 + mz[0] * K * f : tip.position.x, mz ? mz[1] * K * f : 0, 0); } // where the hybrid's gun fires from
         if (fu?.id === "laser") { // the light blade: a light sheath along it, stretched out by Full beam
           const L = ext.len, ey = hyb ? 0 : ext.b.min.y - 0.03, edge = cap(0.045, L * 1.15, light, L * 0.6, ey, 0); edge.castShadow = false; holder.add(edge);
           const halo = cap(0.14, L * 1.2, new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(1.6), toneMapped: false, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }), L * 0.6, ey, 0);
@@ -704,7 +712,7 @@ export function createArena(canvas) {
         const ticks = Math.min(15, Math.floor(peak / 2)); // a light for every two grades ever reached
         if (!real) for (let t = 0; t < ticks; t++) p.g.add(box(0.06, 0.16, 0.03, light, 0.2 + t * 0.12 + (baseOf(m.id) === "blade" ? 0.9 : 0.4), -0.12, m.id === "weight" ? 0.62 : m.id === "cleaver" ? 0.4 : 0.26, 0.01));
       }
-      nodes.set(i, { holder, mount, len: ext.len, b: ext.b, sock: ext.sock, model: !!ext.model });
+      nodes.set(i, { holder, mount, len: ext.len, b: ext.b, sock: ext.sock, model: !!ext.model, f });
     }
     if (hl != null) { // the hovered link: outline the modules it runs through
       const x = synergies(build)[hl];
@@ -720,10 +728,10 @@ export function createArena(canvas) {
     if (!build.length) all.set(new THREE.Vector3(-0.4, -0.4, -0.4), new THREE.Vector3(0.4, 0.4, 0.4));
     // open sockets for the module in hand: a glowing marker where it would sit
     if (held) {
-      const ext = extOf(held, 1);
-      for (const o of openSockets(build, held)) {
+      const hf = SIZES[heldZ]?.scale || 1, ext = sizedExt(extOf(held, 1), hf);
+      for (const o of openSockets(build, held, heldZ)) {
         const par = nodes.get(o.p); if (!par) continue;
-        const st = seat(par, o.k, ext, o.p === -1 || main.has(o.p), 0.46, ext.model ? droop : BEND);
+        const st = seat(par, o.k, ext, o.p === -1 || main.has(o.p), 0.46 * Math.min(hf, par.f || 1), ext.model ? droop : BEND, hf);
         const mat = par.holder.matrixWorld.clone().multiply(new THREE.Matrix4().compose(st.pos, new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, st.bend)), new THREE.Vector3(1, 1, 1)));
         const wb = ext.b.clone().applyMatrix4(mat);
         if (!o.insert && boxes.some((b) => b.intersectsBox(wb))) continue; // it would run into another module
@@ -831,8 +839,9 @@ export function createArena(canvas) {
   // One frame. o: { phase, L, peak, ghost, view, dt, t, swing, swingDur, tracer, glow, grade, melee }
   function frame(o) {
     const held = o.phase === "build" ? o.held : null;
-    const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k, markOf(m.lvl || 0), ocTier((o.oc || {})[m.id]), m.r || 0, !!m.evo]), Math.min(15, Math.floor(o.peak / 2)), held, o.hl ?? null, MODELS.size]);
-    if (key !== wkey) { wkey = key; if (echo) { root.remove(echo); echo = null; } buildWeapon(o.build, o.peak, held, o.hl ?? null, o.oc); probeDirty = true; }
+    const heldZ = held ? o.heldZ || "M" : null;
+    const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k, markOf(m.lvl || 0), ocTier((o.oc || {})[m.id]), m.r || 0, !!m.evo, sizeOf(m)]), Math.min(15, Math.floor(o.peak / 2)), held, heldZ, o.hl ?? null, MODELS.size]);
+    if (key !== wkey) { wkey = key; if (echo) { root.remove(echo); echo = null; } buildWeapon(o.build, o.peak, held, o.hl ?? null, o.oc, heldZ || "M"); probeDirty = true; }
     const wantEcho = o.phase === "fight" && !!o.echo;
     if (wantEcho && !echo) {
       echo = body.clone(true);

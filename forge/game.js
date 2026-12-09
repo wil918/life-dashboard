@@ -99,7 +99,7 @@ if (new URLSearchParams(location.search).get("flat") !== "1") {
   import("./arena3d.js").then((m) => {
     try {
       A3 = m.createArena($("arena3d")); window.forge3d = A3;
-      A3.onSocket = (sock) => { if (held && C.add(s, held, sock)) { held = null; restat(); save(); } };
+      A3.onSocket = (sock) => { if (held && C.add(s, held, sock, heldZ)) { held = null; restat(); save(); } };
       if (W) A3.resize(W, H, dpr); draw(0); refresh();
       const qb = $("quality"), showQ = () => { qb.textContent = A3.quality === "high" ? "High quality" : "Low quality"; qb.setAttribute("aria-pressed", A3.quality === "high"); };
       qb.hidden = false; showQ();
@@ -289,12 +289,12 @@ function hud3d(dt) {
   cx.clearRect(0, 0, W, H);
   cx.font = `500 11px "Helvetica Neue", Helvetica, Arial, sans-serif`; cx.textBaseline = "top"; cx.fillStyle = COL.muted;
   const L = layout(s.build);
-  const o = { L, build: s.build, held, now: performance.now(), peak: s.peak, view, dt, t: t0, swing, swingDur, tracer, glow, rate, shots, alt: st?.alt ? { head: st.alt.head, rate: st.alt.rate, tracer: altTracer, shots: altShots } : null, grade: s.grade, melee: L.head !== "barrel" && !st?.gun, ab: s.ab && C.abilityOf(s) ? { id: C.abilityOf(s).id, on: s.ab.on, form: s.ab.form, burst: abBurst } : null, foes: C.FOES, hl: linkHover, oc: s.oc, echo: !!st?.ghost, echoHit, calm: st?.calm || 0 };
+  const o = { L, build: s.build, held, heldZ, now: performance.now(), peak: s.peak, view, dt, t: t0, swing, swingDur, tracer, glow, rate, shots, alt: st?.alt ? { head: st.alt.head, rate: st.alt.rate, tracer: altTracer, shots: altShots } : null, grade: s.grade, melee: L.head !== "barrel" && !st?.gun, ab: s.ab && C.abilityOf(s) ? { id: C.abilityOf(s).id, on: s.ab.on, form: s.ab.form, burst: abBurst } : null, foes: C.FOES, hl: linkHover, oc: s.oc, echo: !!st?.ghost, echoHit, calm: st?.calm || 0 };
   if (s.phase === "build") {
     const free = C.slotsOf(s) - s.build.length;
     A3.frame({ ...o, phase: "build", ghost: free, view: [] });
     cx.fillText(`THE WORKBENCH  ·  ${s.build.length} OF ${C.slotsOf(s)} SLOTS  ·  ${s.points} POINTS LEFT`, 16, 16);
-    const m = held ? `Click a glowing socket to fit the ${label(held).split(" · ")[0].toLowerCase()}. Click it in the list again to fit it automatically. Esc puts it back.`
+    const m = held ? `Click a glowing socket to fit the ${heldZ === "M" ? "" : C.SIZES[heldZ].label.toLowerCase() + " "}${label(held).split(" · ")[0].toLowerCase()}. Click it in the list again to fit it automatically. Esc puts it back.`
       : !L.head ? "Every weapon needs a head. Pick one from the shop." : "Pick a module from the shop, then click where it goes. Drag to turn the weapon.";
     cx.fillText(m, (W - cx.measureText(m).width) / 2, H - 34);
     return;
@@ -538,6 +538,17 @@ function setPush(on) { s.push = on; $("push").checked = on; if (on) $("banner").
 
 // ---------- workbench ----------
 // How many levels an Upgrade buys: 1, 10, 100 or as many as the scrap allows. Kept between visits.
+// The size the shop sells at (sizes open with the mech stages). Kept between visits.
+let size = (() => { try { return localStorage.getItem("dash.forge.size") || "M"; } catch { return "M"; } })(), heldZ = "M";
+const sizeNow = () => (C.sizeOpen(s, size) ? size : "M");
+const szTag = (m) => (C.sizeOf(m) !== "M" || C.sizesOpen(s).length > 1 ? `<span class="sz" title="${C.SIZES[C.sizeOf(m)].label}">${C.sizeOf(m)}</span>` : "");
+const sizeRow = () => {
+  const open = C.sizesOpen(s);
+  if (open.length < 2) return "";
+  const tip = (z) => { const Z = C.SIZES[z]; return `${Z.label}: stats ×${Z.stat}, mass ×${Z.kg}, points ×${Z.cost}`; };
+  return `<div class="buy-row size-row"><span class="hint">Size</span><span class="buyn">${open.map((z) => `<button class="${z === sizeNow() ? "on" : ""}" data-act="size" data-arg="${z}" title="${tip(z)}">${z}</button>`).join("")}</span>
+    <span class="hint">${esc(tip(sizeNow()))}. A module goes on a part its size or one bigger.</span></div>`;
+};
 let buyN = (() => { const v = localStorage.getItem("dash.forge.buy"); return v === "max" ? Infinity : +v || 1; })();
 function upButton(i, c) {
   if (buyN === 1) return `<button class="btn" data-act="up" data-arg="${i}" ${s.scrap.lt(c) ? "disabled" : ""} title="Upgrade (${i + 1})">Upgrade · ${fmt(c)}</button>`;
@@ -561,11 +572,12 @@ function act(what, arg) {
     case "add":
       // At the bench in 3D: take the module in hand and click a socket on the weapon.
       // Clicking it again in the list fits it wherever it goes by default.
-      if (A3 && s.phase === "build" && held !== arg) { if (!C.canAdd(s, arg)) { held = arg; refresh(); } break; }
+      if (A3 && s.phase === "build" && (held !== arg || heldZ !== sizeNow())) { if (!C.canAdd(s, arg, null, sizeNow())) { held = arg; heldZ = sizeNow(); refresh(); } break; }
       held = null;
-      if (C.add(s, arg)) { if (s.phase === "fight") setPush(true); restat(); save(); } else refresh();
+      if (C.add(s, arg, null, sizeNow())) { if (s.phase === "fight") setPush(true); restat(); save(); } else refresh();
       break;
     case "remove": if (C.remove(s, +arg)) restat(); break;
+    case "size": size = arg; held = null; try { localStorage.setItem("dash.forge.size", arg); } catch {} refresh(); break;
     case "spin": if (C.spin(s, +arg)) save(); break;
     case "up": if (C.upgradeN(s, +arg, buyN)) { setPush(true); restat(); } break;
     case "buyn": buyN = arg === "max" ? Infinity : +arg; try { localStorage.setItem("dash.forge.buy", arg); } catch {} refresh(); break;
@@ -630,15 +642,15 @@ document.addEventListener("click", (e) => {
 const SOCK_WORD = { end: "On the end of the", top: "On top of the", bottom: "Under the", near: "On the near side of the", far: "On the far side of the", field: "Floating off the" };
 function shopHTML(onlyAffordable) {
   const row = (id) => {
-    const why = C.canAdd(s, id), cost = C.partCost(id);
+    const z = sizeNow(), why = C.canAdd(s, id, null, z), cost = C.partCost(id, z), inHand = held === id && heldZ === z;
     if (onlyAffordable && why) return "";
-    return `<li class="item${why ? " off" : ""}"><div><b>${esc(label(id))}</b><small>${esc(C.describe(id))}</small></div>
-      <button class="btn${held === id ? " held" : ""}" data-act="add" data-arg="${id}" ${why ? `disabled title="${esc(why)}"` : ""}>${held === id ? "In hand" : cost + " pt"}</button></li>`;
+    return `<li class="item${why ? " off" : ""}"><div><b>${esc(label(id))}</b><small>${esc(C.describe(id, 0, z))}</small></div>
+      <button class="btn${inHand ? " held" : ""}" data-act="add" data-arg="${id}" ${why ? `disabled title="${esc(why)}"` : ""}>${inHand ? "In hand" : cost + " pt"}</button></li>`;
   };
   const fuse = C.headOf(s) && (s.perks.heads || 0) >= C.FUSE_RANK && C.headsOf(s.build).length < 2; // a second head, fused onto the first
   const heads = C.headOf(s) && !fuse ? "" : `<h4>${fuse ? "Fuse a second head" : "Heads"}</h4>${fuse ? `<p class="hint">Goes on a side of the head, or floats beside it. Both heads strike. ${esc(C.FUSIONS.map((f) => f.label).join(", "))} have their own moves.</p>` : ""}<ul class="shop">${Object.keys(C.HEADS).map(row).join("")}</ul>`;
   const parts = Object.keys(C.PARTS).map(row).join("");
-  return heads + (parts ? `<h4>Modules</h4><ul class="shop">${parts}</ul>` : "");
+  return sizeRow() + heads + (parts ? `<h4>Modules</h4><ul class="shop">${parts}</ul>` : "");
 }
 
 
@@ -744,7 +756,7 @@ function benchHTML() {
   const slots = C.slotsOf(s), free = slots - s.build.length;
   if (s.phase === "build") {
     const where = (m) => m.p < 0 ? "At the grip end" : `${SOCK_WORD[m.k]} ${label(s.build[m.p].id).split(" · ")[0].toLowerCase()}`;
-    const fitted = s.build.map((m, i) => `<li class="fit"><div><b>${esc(label(m.id))}</b><small>${esc(where(m))} · ${esc(C.describe(m.id))}</small></div>
+    const fitted = s.build.map((m, i) => `<li class="fit"><div><b>${szTag(m)}${esc(label(m.id))}</b><small>${esc(where(m))} · ${esc(C.describe(m.id, 0, C.sizeOf(m)))}</small></div>
       ${C.canSpin(m) ? `<button class="x spin" data-act="spin" data-arg="${i}" title="Turn it on its socket by 15°${m.r ? ` (now ${m.r * 15}°)` : ""}" aria-label="Turn ${esc(label(m.id))}">↻</button>` : ""}
       <button class="x" data-act="remove" data-arg="${i}" title="Take it off, with anything fitted to it (full refund)" aria-label="Remove ${esc(label(m.id))}">×</button></li>`).join("");
     return `<section class="panel">
@@ -765,9 +777,9 @@ function benchHTML() {
   const rows = s.build.map((m, i) => {
     const c = C.upCost(m), oc = C.ocOf(s, m.id), mk = C.markOf(m.lvl), ready = !C.canMilestone(s, i);
     const sec = C.HEADS[m.id] && C.HEADS[s.build[m.p]?.id], fu = sec && C.fusionOf(s.build), w = sec ? st.alt : st;
-    const what = !C.HEADS[m.id] ? C.describe(m.id, m.lvl) : w ? `${fmt(C.dmgBig(w))} damage · ${w.rate.toFixed(2)}/s${fu ? " · " + fu.label : ""}` : `${fu.label}: ${fu.note}`;
+    const what = !C.HEADS[m.id] ? C.describe(m.id, m.lvl, C.sizeOf(m)) : w ? `${fmt(C.dmgBig(w))} damage · ${w.rate.toFixed(2)}/s${fu ? " · " + fu.label : ""}` : `${fu.label}: ${fu.note}`;
     return `<li class="mod${oc ? " oc" : ""}${openMod === i ? " open" : ""}"><div class="mod-top"><span class="key">${i + 1}</span>
-      <button class="name" data-act="menu" data-arg="${i}" title="Open this module"><b>${esc(m.evo ? C.EVOLVE[m.id].label : label(m.id))}</b><span class="mk">${m.evo ? "Evolved" : C.MARK_NAMES[mk]}</span>${m.g ? `<span class="mk" title="Grafted">+ ${esc(C.PARTS[m.g].label)}</span>` : ""}${oc ? `<span class="ocx">×${oc}</span>` : ""}${ready ? `<span class="ms-dot" title="A milestone upgrade is ready"></span>` : ""}</button><span class="lvl">Lv ${m.lvl}</span>
+      <button class="name" data-act="menu" data-arg="${i}" title="Open this module"><b>${esc(m.evo ? C.EVOLVE[m.id].label : label(m.id))}</b><span class="mk">${szTag(m)}${m.evo ? "Evolved" : C.MARK_NAMES[mk]}</span>${m.g ? `<span class="mk" title="Grafted">+ ${esc(C.PARTS[m.g].label)}</span>` : ""}${oc ? `<span class="ocx">×${oc}</span>` : ""}${ready ? `<span class="ms-dot" title="A milestone upgrade is ready"></span>` : ""}</button><span class="lvl">Lv ${m.lvl}</span>
       ${upButton(i, c)}</div>
       <small>${esc(what)}</small>${openMod === i ? modMenu(i) : ""}</li>`;
   }).join("");

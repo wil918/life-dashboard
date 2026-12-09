@@ -340,3 +340,41 @@ console.log("overclocks ok");
   assert.ok(C.upgrade(back, 1), "and spent");
   console.log("big numbers ok");
 }
+
+{ // sizes: S, M, L and XL, picked when bought
+  const s = C.newState(); s.points = 99; s.perks.slots = 5;
+  assert.equal(C.canAdd(s, "blade", null, "L"), "Large modules open at wave 1,000", "sizes wait for the first stage");
+  s.bestEver = 1000; assert.deepEqual(C.sizesOpen(s), ["S", "M", "L"]);
+  s.bestEver = 5000; assert.deepEqual(C.sizesOpen(s), ["S", "M", "L", "XL"]);
+  assert.equal(C.partCost("blade", "L"), 8); assert.equal(C.partCost("flywheel", "S"), 2); assert.equal(C.partCost("flywheel", "XL"), 15);
+  assert.equal(C.partCost("flywheel"), 3, "medium costs what it always did");
+  // stats, mass, length and power scale with size; whole-number stats stay whole
+  assert.ok(Math.abs(C.partAt("flywheel", 0, "L").dmgP - 0.55) < 1e-9);
+  assert.equal(C.partAt("coil", 0, "S").targets, 1, "a small coil still reaches one more");
+  assert.equal(C.partAt("coil", 0, "L").targets, 2);
+  assert.ok(Math.abs(C.physOf("ballast", "XL").kg - 20) < 1e-9 && Math.abs(C.physOf("capacitor", "L").pw - 6.6) < 1e-9);
+  // a module goes on a parent of its size or one bigger; the butt takes any size
+  assert.ok(C.add(s, "standard", null, "L") && s.build[0].z === "L");
+  const p0 = s.points;
+  assert.ok(C.canAdd(s, "flywheel", { p: 0, k: "top" }, "S"), "an L grip can't carry a small part");
+  assert.ok(C.add(s, "flywheel", { p: 0, k: "top" }, "M")); assert.equal(p0 - s.points, 3);
+  assert.ok(!C.openSockets(s.build, "lens", "XL").some((o) => o.p === 0), "nor a huge one");
+  assert.ok(C.add(s, "lens", { p: 1, k: "top" }, "S"), "a medium part carries a small one");
+  assert.ok(C.add(s, "blade", null, "L")); assert.equal(C.headOf(s).p, 0);
+  // inserting behind the head: the new module must fit its parent and carry the head
+  assert.ok(!C.openSockets(s.build, "flywheel", "M").some((o) => o.insert), "a medium spine part can't carry a large head");
+  assert.ok(C.openSockets(s.build, "flywheel", "L").some((o) => o.insert));
+  // a larger head hits harder; larger modules weigh more
+  const t = C.newState(); t.points = 99; t.bestEver = 5000; C.add(t, "blade"); const d1 = C.stats(t).dmg;
+  const u = C.newState(); u.points = 99; u.bestEver = 5000; C.add(u, "blade", null, "L");
+  assert.ok(Math.abs(C.dmgLog(C.stats(u)) - C.dmgLog(C.stats(t)) - Math.log10(2.2 * C.physics(u.build, u).fx.dmg / C.physics(t.build, t).fx.dmg)) < 1e-9, "×2.2 damage, plus the mass effect");
+  assert.ok(d1 > 0 && C.physics(u.build, u).mass > 3 * C.physics(t.build, t).mass - 1e-9);
+  // levels of a bigger module cost more; refunds give back what was paid
+  assert.ok(C.upCost({ id: "flywheel", lvl: 3, z: "L" }).gt(C.upCost({ id: "flywheel", lvl: 3 })));
+  const before = s.points; C.remove(s, 0); assert.equal(s.points, before + C.partCost("standard", "L") + 3 + C.partCost("lens", "S") + 8, "everything hanging off the grip comes back");
+  // saves: no size = medium; retired weapons keep their sizes
+  assert.equal(C.sizeOf({ id: "blade" }), "M");
+  const r = C.newState(); r.bestEver = 1000; r.points = 99; C.add(r, "blade", null, "L"); r.best = 30; C.retire(r); assert.equal(r.rack[0].build[0].z, "L");
+  const w = C.newState(); w.allSizes = true; assert.deepEqual(C.sizesOpen(w), C.SIZE_ORDER, "test mode opens every size");
+  console.log("sizes ok");
+}

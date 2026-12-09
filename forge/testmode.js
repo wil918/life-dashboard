@@ -37,7 +37,7 @@ export function mountTest(api) {
       <label>Module level <input type="number" id="tLvl" min="0" step="1"></label>
       <label>Overclocks each <input type="number" id="tOc" min="0" step="1"></label>
     </div>
-    <div class="row"><button class="btn" id="tApply">Apply</button><button class="btn" id="tUnlock" title="Every prestige node at its top rank, hybrids included">Unlock everything</button><button class="btn" id="tRich" title="10^600 scrap and build points to spare">Free scrap and points</button></div>
+    <div class="row"><button class="btn" id="tApply">Apply</button><button class="btn" id="tUnlock" title="Every prestige node at its top rank, hybrids and every module size included">Unlock everything</button><button class="btn" id="tRich" title="10^600 scrap and build points to spare">Free scrap and points</button></div>
     <div class="row"><button class="btn" id="tPat">+20 Patents</button><button class="btn" id="tAttune" title="Every module at Mk V and attuned, ready to evolve">Ready to evolve</button><button class="btn" id="tMastery" title="Every type at mastery 5">Mastery 5 for all</button><button class="btn" id="tEvo" title="Evolve (or un-evolve) every module that has an evolution">Toggle evolved</button></div>
     <h4>Play</h4>
     <div class="row">
@@ -54,7 +54,7 @@ export function mountTest(api) {
   const setLevels = (lvl) => { for (const m of s.build) { m.lvl = lvl; m.ms = C.milestonesOpen(lvl); } }; // every milestone its level allows, so the Mark shows
   const setOc = (n) => { for (const m of s.build) { if (n > 0) s.oc[m.id] = n; else delete s.oc[m.id]; s.ocSeen[C.ocFamily(m.id)] = true; } };
   const setWave = (w) => { s.wave = Math.max(1, w | 0); s.best = Math.max(s.best, s.wave); s.bossBest = Math.max(s.bossBest || 0, s.wave); };
-  const unlock = () => { for (const [k, n] of Object.entries(C.TREE)) s.perks[k] = n.max === 99 ? Math.max(s.perks[k] || 0, 10) : n.max; s.marks = Math.max(s.marks, 1e6); s.marksEver = Math.max(s.marksEver || 0, 1e6); };
+  const unlock = () => { for (const [k, n] of Object.entries(C.TREE)) s.perks[k] = n.max === 99 ? Math.max(s.perks[k] || 0, 10) : n.max; s.marks = Math.max(s.marks, 1e6); s.marksEver = Math.max(s.marksEver || 0, 1e6); s.allSizes = true; };
   const rich = () => { s.scrap = s.scrap.max(C.Big.fromLog(600)); s.points = Math.max(s.points, 999); };
   const done = () => { restat(); save(); fill(); };
   el.addEventListener("click", (e) => {

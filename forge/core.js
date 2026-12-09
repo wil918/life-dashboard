@@ -47,22 +47,48 @@ export const PARTS = {
   magnet:    { label: "Magnet",        look: "core",  scrapP: .30 },
 };
 
-// What a stat is worth in build points. A module's price is the sum of its stats.
+// ---------- sizes (mech plan, phase 2) ----------
+// Every module comes in four sizes, picked when it is bought. Size scales how big it is
+// on screen (and its length and sockets), its stats, its mass and its price in build points.
+// Power made or drawn scales with the stats. Multipliers are first guesses for the sims.
+export const SIZES = {
+  S:  { label: "Small",  scale: 0.7, stat: 0.6, kg: 0.4, cost: 0.6 },
+  M:  { label: "Medium", scale: 1,   stat: 1,   kg: 1,   cost: 1 },
+  L:  { label: "Large",  scale: 1.6, stat: 2.2, kg: 3,   cost: 2.5 },
+  XL: { label: "Huge",   scale: 2.5, stat: 4.5, kg: 8,   cost: 6 },
+};
+export const SIZE_ORDER = ["S", "M", "L", "XL"];
+export const sizeOf = (m) => (m && SIZES[m.z] ? m.z : "M");
+const sizeRank = (z) => SIZE_ORDER.indexOf(z);
+// A module goes on a parent of its own size or one size bigger: a small part can't carry a huge one.
+// The butt of the weapon (the hand, later a mount) takes any size.
+export const fitsOn = (z, parentZ) => parentZ == null || (sizeRank(z) <= sizeRank(parentZ) && sizeRank(z) >= sizeRank(parentZ) - 1);
+// Sizes open with the mech stages, the first time the all-time best wave passes a mark:
+// S and L with stage 1 (the mount), XL with stage 3 (legs). Test mode opens all of them.
+export const STAGE_AT = [1000, 2500, 5000, 10000, 20000];
+export const stageOf = (s) => STAGE_AT.filter((w) => (s.bestEver || 0) >= w).length;
+export const SIZE_STAGE = { S: 1, M: 0, L: 1, XL: 3 };
+export const sizeOpen = (s, z) => !!SIZES[z] && (s.allSizes || stageOf(s) >= SIZE_STAGE[z]);
+export const sizesOpen = (s) => SIZE_ORDER.filter((z) => sizeOpen(s, z));
+
+// What a stat is worth in build points. A module's price is the sum of its stats, times its size's price.
 const WORTH = { dmgP: 10, rateP: 12, crit: 25, critX: 3, pierce: 8, targets: 2, cleave: 4, scrapP: 6, taps: 2 };
-export function partCost(id) {
-  if (HEADS[id]) return HEAD_COST[id];
-  let v = 0;
-  for (const [k, x] of Object.entries(PARTS[id])) if (WORTH[k]) v += x * WORTH[k];
-  return Math.max(1, Math.ceil(v - 1e-9));
+const worthOf = (id) => { let v = 0; for (const [k, x] of Object.entries(PARTS[id])) if (WORTH[k]) v += x * WORTH[k]; return v; };
+export function partCost(id, z = "M") {
+  const v = HEADS[id] ? HEAD_COST[id] : worthOf(id);
+  return Math.max(1, Math.ceil(v * SIZES[z].cost - 1e-9));
 }
+// A module's physical numbers at its size.
+export const physOf = (id, z = "M") => { const P = PHYS[id], Z = SIZES[z]; return { kg: P.kg * Z.kg, cm: P.cm * Z.scale, pw: P.pw * Z.stat }; };
 
 // How each stat grows per module level (as a share of its starting value).
 const GROW = { dmgP: .4, rateP: .25, crit: .1, critX: .25, pierce: .08, cleave: .1, scrapP: .3, taps: .3 };
-export function partAt(id, L) {
-  const p = PARTS[id], out = {};
+export function partAt(id, L, z = "M") {
+  const p = PARTS[id], out = {}, f = SIZES[z].stat;
   for (const [k, x] of Object.entries(p)) {
     if (k === "label" || k === "look") continue;
-    out[k] = k === "targets" ? x + (L >= 10) + (L >= 25) : x > 0 ? x * (1 + (GROW[k] || 0) * L) : x;
+    const v = k === "targets" ? x + (L >= 10) + (L >= 25) : x > 0 ? x * (1 + (GROW[k] || 0) * L) : x;
+    out[k] = k === "targets" ? Math.max(1, Math.round(v * f)) : v * f; // targets stay whole, and a small part keeps at least one
   }
   return out;
 }
@@ -78,7 +104,7 @@ export const milestoneAt = (k) => (k < MARK_AT.length ? MARK_AT[k] : 100 * (k - 
 export const milestoneGain = (k) => (k === 0 ? 1.5 : k < MARK_AT.length ? 2 : 1.25);
 export const milestonesOpen = (lvl) => { let k = 0; while (lvl >= milestoneAt(k)) k++; return k; };
 export const milestoneMult = (n) => { let x = 1; for (let k = 0; k < n; k++) x *= milestoneGain(k); return x; };
-export const milestoneCost = (m, k = m.ms || 0) => upCost({ id: m.id, lvl: milestoneAt(k) }).mul(8).ceil();
+export const milestoneCost = (m, k = m.ms || 0) => upCost({ id: m.id, z: m.z, lvl: milestoneAt(k) }).mul(8).ceil();
 export function canMilestone(s, i) {
   const m = s.build[i];
   if (!m) return "No module";
@@ -153,9 +179,9 @@ export function ocExtras(s) {
 }
 
 const STAT_NAMES = { dmgP: "damage", rateP: "rate", crit: "crit chance", critX: "crit ×", pierce: "pierce", targets: "extra targets", cleave: "cleave", scrapP: "scrap", taps: "strikes per tap" };
-export function describe(id, L = 0) {
-  if (HEADS[id]) return HEADS[id].note;
-  return Object.entries(partAt(id, L)).map(([k, x]) => {
+export function describe(id, L = 0, z = "M") {
+  if (HEADS[id]) return z === "M" ? HEADS[id].note : `${HEADS[id].note} ${SIZES[z].label}: ×${SIZES[z].stat} damage.`;
+  return Object.entries(partAt(id, L, z)).map(([k, x]) => {
     const sign = x < 0 ? "−" : "+";
     if (k === "targets") return `${sign}${Math.abs(x)} ${STAT_NAMES[k]}`;
     if (k === "critX" || k === "taps") return `${sign}${Math.abs(x).toFixed(1)} ${STAT_NAMES[k]}`;
@@ -335,15 +361,17 @@ export function mainChain(build) {
   const out = []; let p = -1;
   for (;;) { const i = build.findIndex((m) => m.p === p && m.k === "end"); if (i < 0) return out; out.push(i); p = i; }
 }
-export function openSockets(build, id) {
+// z: the size of the module being placed. Only sockets whose parent can carry that size are open.
+export function openSockets(build, id, z = "M") {
   const taken = new Set(build.map((m) => m.p + ":" + m.k)), chain = new Set(mainChain(build)), head = id && HEADS[id];
-  const out = [];
+  const out = [], fits = (p) => fitsOn(z, p < 0 ? null : sizeOf(build[p]));
   if (!taken.has("-1:end")) out.push({ p: -1, k: "end" });
-  // A spine module can always go just behind the head: the head moves forward.
+  // A spine module can always go just behind the head: the head moves forward (if the new module can carry it).
   const hi = build.findIndex((m) => HEADS[m.id]);
-  if (!head && hi >= 0 && build[hi].k === "end") out.push({ p: build[hi].p, k: "end", insert: true });
+  if (!head && hi >= 0 && build[hi].k === "end" && fits(build[hi].p) && fitsOn(sizeOf(build[hi]), z)) out.push({ p: build[hi].p, k: "end", insert: true });
   const heads = build.filter((m) => HEADS[m.id]).length;
   build.forEach((m, i) => {
+    if (!fits(i)) return;
     if (HEADS[m.id]) { // only a second head attaches to a head, fused on its side or floating by it
       if (head && heads === 1 && i === hi) for (const k of FUSE_SOCKETS) if (!taken.has(i + ":" + k)) out.push({ p: i, k });
       return;
@@ -358,8 +386,8 @@ export function openSockets(build, id) {
 }
 // Where a module goes when you don't pick a socket: along the main line until
 // there is a head, then round the main line, nearest the grip first.
-export function autoSocket(build, id) {
-  const open = openSockets(build, id), chain = mainChain(build), tail = chain.length ? chain.at(-1) : -1;
+export function autoSocket(build, id, z = "M") {
+  const open = openSockets(build, id, z), chain = mainChain(build), tail = chain.length ? chain.at(-1) : -1;
   const tailEnd = open.find((o) => o.p === tail && o.k === "end");
   if (tailEnd && (HEADS[id] || !build.some((m) => HEADS[m.id]))) return tailEnd;
   if (chain.length < 3) { const ins = open.find((o) => o.insert); if (ins) return ins; } // grow a short spine first
@@ -377,25 +405,26 @@ export function normalize(build) {
 const rank = (id) => (HEADS[id] ? 2 : PARTS[id]?.look === "grip" ? 0 : 1);
 const sameSock = (a, b) => a.p === b.p && a.k === b.k;
 
-export function canAdd(s, id, at) {
+export function canAdd(s, id, at, z = "M") {
+  if (!sizeOpen(s, z)) return SIZES[z] ? `${SIZES[z].label} modules open at wave ${STAGE_AT[SIZE_STAGE[z] - 1].toLocaleString("en-GB")}` : "No such size";
   if (s.build.length >= slotsOf(s)) return "No free slot";
-  if (partCost(id) > s.points) return "Not enough points";
+  if (partCost(id, z) > s.points) return "Not enough points";
   if (HEADS[id] && headOf(s)) {
     if ((s.perks.heads || 0) < FUSE_RANK) return "A second head fuses on in the prestige tree: Workshop, New heads rank 3";
     if (s.build.filter((m) => HEADS[m.id]).length >= 2) return "Two heads at most";
   }
   if (HEADS[id]?.unlock > (s.perks.heads || 0)) return "Unlocks in the prestige tree: Workshop, New heads";
   if (!HEADS[id] && !headOf(s) && s.build.length >= slotsOf(s) - 1) return "Leave a slot for a head";
-  const open = openSockets(s.build, id);
-  if (!open.length) return "No free socket";
+  const open = openSockets(s.build, id, z);
+  if (!open.length) return openSockets(s.build, id).length ? `Nothing here can carry a ${SIZES[z].label.toLowerCase()} module` : "No free socket";
   if (at && !open.some((o) => sameSock(o, at))) return "That socket is taken";
   return null;
 }
-export function add(s, id, at) {
-  if (canAdd(s, id, at)) return false;
-  const sock = at ? openSockets(s.build, id).find((o) => sameSock(o, at)) : autoSocket(s.build, id);
-  s.points -= partCost(id);
-  const n = s.build.push({ id, lvl: Math.max(2 * (s.perks.start || 0), startLevel(s, id)), p: sock.p, k: sock.k }) - 1; // Head start, Running start
+export function add(s, id, at, z = "M") {
+  if (canAdd(s, id, at, z)) return false;
+  const sock = at ? openSockets(s.build, id, z).find((o) => sameSock(o, at)) : autoSocket(s.build, id, z);
+  s.points -= partCost(id, z);
+  const n = s.build.push({ id, lvl: Math.max(2 * (s.perks.start || 0), startLevel(s, id)), p: sock.p, k: sock.k, ...(z !== "M" ? { z } : {}) }) - 1; // Head start, Running start
   if (sock.insert) { const h = s.build.find((m) => HEADS[m.id]); h.p = n; } // the head moves to the new end
   return true;
 }
@@ -406,7 +435,7 @@ export function remove(s, index) {
   const gone = new Set([index]);
   for (let grew = true; grew;) { grew = false; s.build.forEach((m, i) => { if (!gone.has(i) && gone.has(m.p)) { gone.add(i); grew = true; } }); }
   const map = new Map(); let n = 0;
-  s.build.forEach((m, i) => { if (gone.has(i)) s.points += partCost(m.id); else map.set(i, n++); });
+  s.build.forEach((m, i) => { if (gone.has(i)) s.points += partCost(m.id, sizeOf(m)); else map.set(i, n++); });
   s.build = s.build.filter((_, i) => !gone.has(i)).map((m) => ({ ...m, p: m.p < 0 ? m.p : map.get(m.p) }));
   return true;
 }
@@ -420,8 +449,9 @@ export function spin(s, i) {
   return true;
 }
 
-const upCurve = (id) => (HEADS[id] ? [10, 1.16] : [6 + 4 * partCost(id), 1.18]); // first price, growth per level
-export const upCost = (m) => { const [a, g] = upCurve(m.id); return Big.fromLog(Math.log10(a) + m.lvl * Math.log10(g)).ceil(); };
+// First price, growth per level. A bigger module's levels cost more by its size's price.
+const upCurve = (id, z = "M") => (HEADS[id] ? [10 * SIZES[z].cost, 1.16] : [(6 + 4 * partCost(id)) * SIZES[z].cost, 1.18]);
+export const upCost = (m) => { const [a, g] = upCurve(m.id, sizeOf(m)); return Big.fromLog(Math.log10(a) + m.lvl * Math.log10(g)).ceil(); };
 export function upgrade(s, index) {
   const m = s.build[index];
   if (!m || scrapOf(s).lt(upCost(m))) return false;
@@ -434,7 +464,7 @@ export function upgrade(s, index) {
 // Prices grow geometrically, so past a few hundred levels the sum comes from the series formula, not a loop.
 export function bulkUp(s, index, n) {
   const m = s.build[index]; if (!m) return { n: 0, cost: B0() };
-  const [, g] = upCurve(m.id), c0 = upCost(m);
+  const [, g] = upCurve(m.id, sizeOf(m)), c0 = upCost(m);
   if (n === Infinity) { // how many the scrap covers: c0 (g^k - 1) / (g - 1) <= scrap
     const x = scrapOf(s).mul(g - 1).div(c0), lx = x.e > 15 ? x.log10() : Math.log10(x.toNumber() + 1);
     const k = Math.max(0, Math.floor(lx / Math.log10(g) + 1e-9));
@@ -442,8 +472,8 @@ export function bulkUp(s, index, n) {
   }
   let k = 0, cost = B0(), lvl = m.lvl;
   const cap = n === Infinity ? 301 : n;
-  while (k < cap) { const c = upCost({ id: m.id, lvl }); if (cost.add(c).gt(scrapOf(s))) break; cost = cost.add(c); lvl++; k++; }
-  if (n !== Infinity && k < n) { let all = cost; for (let l = lvl; l < m.lvl + n; l++) all = all.add(upCost({ id: m.id, lvl: l })); return { n: 0, cost: all }; }
+  while (k < cap) { const c = upCost({ id: m.id, z: m.z, lvl }); if (cost.add(c).gt(scrapOf(s))) break; cost = cost.add(c); lvl++; k++; }
+  if (n !== Infinity && k < n) { let all = cost; for (let l = lvl; l < m.lvl + n; l++) all = all.add(upCost({ id: m.id, z: m.z, lvl: l })); return { n: 0, cost: all }; }
   return { n: k, cost };
 }
 export function upgradeN(s, index, n) {
@@ -634,11 +664,11 @@ export function physics(build, s) {
   const chain = mainChain(build), onSpine = new Set(chain);
   // position of each spine module's centre along the spine, from the butt
   const at = new Map(); let x = 0;
-  for (const i of chain) { const c = PHYS[build[i].id].cm; at.set(i, x + c / 2); x += c; }
+  for (const i of chain) { const c = physOf(build[i].id, sizeOf(build[i])).cm; at.set(i, x + c / 2); x += c; }
   const length = x;
   const spineOf = (i) => { while (i >= 0 && !onSpine.has(i)) i = build[i].p; return i; };
   let mass = 0, moment = 0;
-  build.forEach((m, i) => { const k = PHYS[m.id].kg * kgX, j = spineOf(i); mass += k; moment += k * (j >= 0 ? at.get(j) : 0); });
+  build.forEach((m, i) => { const k = physOf(m.id, sizeOf(m)).kg * kgX, j = spineOf(i); mass += k; moment += k * (j >= 0 ? at.get(j) : 0); });
   const balance = mass && length ? clampN(moment / mass / length, 0, 1) : 0.5;
   // power: joints between each module and the head, along the tree
   const head = build.findIndex((m) => HEADS[m.id]);
@@ -647,7 +677,7 @@ export function physics(build, s) {
   const hops = (path, n) => path.slice(0, n).filter((k) => build[k].k !== "field").length; // field links carry charge without loss
   const joints = (i) => { const a = up(i), common = a.find((k) => headPath.includes(k)); return common === undefined ? hops(a, a.length) + hops(headPath, headPath.length) : hops(a, a.indexOf(common)) + hops(headPath, headPath.indexOf(common)); };
   let supply = 0, demand = 0;
-  build.forEach((m, i) => { const p = PHYS[m.id].pw; if (p > 0) supply += p * Math.pow(0.9, joints(i)); else demand -= p; });
+  build.forEach((m, i) => { const p = physOf(m.id, sizeOf(m)).pw; if (p > 0) supply += p * Math.pow(0.9, joints(i)); else demand -= p; });
   const net = supply - demand;
   // effects
   const tilt = balance - 0.5;
@@ -664,7 +694,7 @@ export function physics(build, s) {
 const bend = (x, knee, slope) => (x <= knee ? x : knee + (x - knee) * slope); // slower past the knee
 const ease = (x, knee, top) => (x <= knee ? x : knee + (top - knee) * (1 - Math.exp(-(x - knee) / (top - knee)))); // towards a ceiling it never reaches
 // Over the frame's mass limit the weapon still works, it just swings slower: −5% rate per kg over.
-export const overweight = (s) => Math.max(0, s.build.reduce((a, m) => a + PHYS[m.id].kg, 0) * alloyOf(s) - massLimit(s));
+export const overweight = (s) => Math.max(0, s.build.reduce((a, m) => a + physOf(m.id, sizeOf(m)).kg, 0) * alloyOf(s) - massLimit(s));
 export function stats(s) {
   const hm = headOf(s), h = HEADS[hm ? hm.id : "blade"], L = hm ? hm.lvl : 0;
   const t = s.name, tv = (id) => (t && t.trait === id ? t.value / 100 : 0);
@@ -681,7 +711,7 @@ export function stats(s) {
     const mm = mult.get(i) || {};
     // a rule shrinks a cost (a negative stat) by scaling it down, and grows a bonus by scaling it up
     const boost = milestoneMult(m.ms || 0) * ocMult(s, m.id); // milestones and overclocks grow the bonuses, never the costs
-    const put = (id, share) => { for (const [k, x0] of Object.entries(partAt(id, m.lvl))) {
+    const put = (id, share) => { for (const [k, x0] of Object.entries(partAt(id, m.lvl, sizeOf(m)))) {
       const x = id === "ballast" && k === "rateP" ? x0 * (1 - Math.min(1, ev.ballast || 0)) : x0; // a gimbal weight swings free
       sum[k] += share * x * (x > 0 && k !== "targets" ? boost : 1) * fx.mods * (k === "targets" || k === "taps" ? 1 : mm["*"] || 1) * (mm[k] || 1); // whole-number stats stay whole
     } };
@@ -696,7 +726,7 @@ export function stats(s) {
   // One head's strikes, with every module bonus. Soft caps, never walls: past a knee a stat
   // keeps growing, just more slowly, so pushing a build idea always pays off a little more.
   const strikes = (hm, h, extra = {}) => {
-    const L = hm ? hm.lvl : 0, headBoost = hm ? milestoneMult(hm.ms || 0) * ocMult(s, hm.id) : 1;
+    const L = hm ? hm.lvl : 0, headBoost = hm ? milestoneMult(hm.ms || 0) * ocMult(s, hm.id) * SIZES[sizeOf(hm)].stat : 1; // a bigger head hits harder
     // Damage can pass 1e308, so its size is kept as a power of ten (dmgExp) and dmg is the rest:
     // the real figure is dmg × 10^dmgExp. Everything after this line multiplies dmg as usual.
     const dLog = Math.log10(h.dmg * (1 + 0.35 * L) * Math.max(0.2, 1 + sum.dmgP) * fx.dmg) + L * Math.log10(1.07) + Math.log10(headBoost)
@@ -907,7 +937,7 @@ export function retire(s) {
   const gain = marksFor(s.best);
   if (!gain) return 0;
   const h = headOf(s), st = stats(s);
-  s.rack.unshift({ name: s.name?.name || "Unnamed", kind: h ? HEADS[h.id].kind : "", parts: s.build.map((m) => m.id), build: s.build.map((m) => ({ id: m.id, p: m.p, k: m.k, r: m.r, lvl: m.lvl })),
+  s.rack.unshift({ name: s.name?.name || "Unnamed", kind: h ? HEADS[h.id].kind : "", parts: s.build.map((m) => m.id), build: s.build.map((m) => ({ id: m.id, p: m.p, k: m.k, r: m.r, lvl: m.lvl, z: m.z })),
     grade: s.peak, best: s.best, at: Date.now(), dmg: st.dmg, dmgExp: st.dmgExp, rate: st.rate, crit: st.crit, critX: st.critX }); // its numbers, for Ottilie's echo
   s.rack = s.rack.slice(0, 24);
   s.marks += gain; s.marksEver = (s.marksEver || 0) + gain;
@@ -1116,7 +1146,7 @@ export const masteryShare = (L) => 1 - Math.pow(0.8, L);
 export const masteryOf = (s, id) => masteryLevel(s.mastery?.[id] || 0);
 export const attuneNeed = (s, id) => Math.round(20 + 40 * Math.pow(0.95, masteryOf(s, id)));
 export const evoCount = (s) => s.build.filter((m) => m.evo).length;
-export const evolveCost = (s, m) => upCost({ id: m.id, lvl: Math.max(EVOLVE_AT, m.lvl) }).mul(8 * Math.pow(1.25, evoCount(s))).ceil();
+export const evolveCost = (s, m) => upCost({ id: m.id, z: m.z, lvl: Math.max(EVOLVE_AT, m.lvl) }).mul(8 * Math.pow(1.25, evoCount(s))).ceil();
 export function canEvolve(s, i) {
   const m = s.build[i];
   if (!m || !EVOLVE[m.id]) return "Heads don't evolve";
