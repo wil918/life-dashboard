@@ -46,6 +46,8 @@ const build = () => {
     gun({ p: 0, k: "end" }); fill();
   } else if (big) { gun(null); fill(); }
   else { C.add(s, "blade"); for (const id of PARTS) if (C.slotsOf(s) > s.build.length) C.add(s, id); }
+  const R = s.build.find((m) => m.p === -1 && m.id === "ring"); // turn a standing ring to where its weapon leans
+  if (R) { let best = 0, bs = -1; for (let r = 0; r < 8; r++) { R.r = r; const v = C.stanceOf(s)?.stance || 0; if (v > bs) { bs = v; best = r; } } R.r = best; }
   for (const m of s.build) if (C.levels(m)) m.lvl = Math.max(m.lvl, C.startLevel(s, m.id));
   if (C.pl(s, "hedda")) s.build.forEach((m, i) => { if (m.id === "lens") C.graft(s, i, "prism"); }); // a lens that is also a prism
   s.phase = "fight"; s.wave = s.best = C.startWave(s); sinceBest = 0; lastBest = s.best; C.noteWave(s);

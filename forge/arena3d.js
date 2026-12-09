@@ -14,7 +14,7 @@ import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { BokehPass } from "three/addons/postprocessing/BokehPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { openSockets, mainChain, HEADS, synergies, baseOf, markOf, physics, fusionOf, SIZES, sizeOf, FRAME, hasFrame, weaponsOf } from "./core.js";
+import { openSockets, mainChain, HEADS, synergies, baseOf, markOf, physics, fusionOf, SIZES, sizeOf, FRAME, hasFrame, weaponsOf, stanceOf } from "./core.js";
 
 const BG = 0xeff0f2;
 const BLUE = new THREE.Color(0x4d74ff);
@@ -620,10 +620,10 @@ export function createArena(canvas) {
   }
   // Where things sit on a frame part, in its own frame (before its size): the weapon or ring a hold
   // socket carries, and where a leg starts and which way it runs (down and out from the middle).
-  function frameSock(id, k) {
+  function frameSock(id, k, turn = 0) {
     if (id === "ring") {
       if (k === "end") return { at: new THREE.Vector3(-FR.ring.r * 0.45, 0.1, 0) };
-      const n = +k.slice(3) - 1, a = Math.PI / 2 + n * Math.PI * 2 / 3, r = FR.ring.r * 0.8;
+      const n = +k.slice(3) - 1, a = Math.PI / 2 + n * Math.PI * 2 / 3 + turn * Math.PI / 12, r = FR.ring.r * 0.8; // a ring turns its legs in 15° steps
       return { at: new THREE.Vector3(Math.cos(a) * r, -FR.ring.h, Math.sin(a) * r), out: new THREE.Vector3(Math.cos(a), 0, Math.sin(a)) };
     }
     if (id === "deck") {
@@ -695,7 +695,7 @@ export function createArena(canvas) {
       const q = cid === "foot" ? fq.clone().invert() : new THREE.Quaternion();
       return { pos: new THREE.Vector3(par.len, 0, 0), q, fq: cid === "foot" ? new THREE.Quaternion() : fq.clone() };
     }
-    const s = frameSock(pid, k); if (!s) return null;
+    const s = frameSock(pid, k, par.r || 0); if (!s) return null;
     const at = s.at.clone().multiplyScalar(pf);
     if (s.out) { // a leg socket: down and a little out
       if (cid === "foot") return { pos: at, q: new THREE.Quaternion(), fq: new THREE.Quaternion() };
@@ -786,7 +786,21 @@ export function createArena(canvas) {
         const ticks = Math.min(15, Math.floor(peak / 2)); // a light for every two grades ever reached
         if (!real) for (let t = 0; t < ticks; t++) p.g.add(box(0.06, 0.16, 0.03, light, 0.2 + t * 0.12 + (baseOf(m.id) === "blade" ? 0.9 : 0.4), -0.12, m.id === "weight" ? 0.62 : m.id === "cleaver" ? 0.4 : 0.26, 0.01));
       }
-      nodes.set(i, { holder, mount, len: ext.len, b: ext.b, sock: ext.sock, model: !!ext.model, f, fq: fs?.fq || par.fq });
+      nodes.set(i, { holder, mount, len: ext.len, b: ext.b, sock: ext.sock, model: !!ext.model, f, fq: fs?.fq || par.fq, r: m.r || 0 });
+    }
+    let plan = null;
+    if (W && build.some((m) => m.p < 0 && FRAME[m.id])) { // the stance on the floor: the outline of the feet, and where the weight leans
+      root.updateMatrixWorld(true);
+      const st = stanceOf({ build, perks: {} }, W), CM = 1 / 48; // core works in cm; a strut at M is 60 cm and 1.25 units here
+      const feetY = [...nodes].filter(([i]) => i >= 0 && build[i].id === "foot").map(([, n]) => body.worldToLocal(n.holder.getWorldPosition(new THREE.Vector3())).y - 0.24 * n.f);
+      if (st && feetY.length) {
+        plan = new THREE.Group(); plan.position.y = Math.min(...feetY) + 0.01; body.add(plan);
+        const ok = st.braced >= 1, col = new THREE.LineBasicMaterial({ color: ok ? 0x3b6fd8 : 0xc8462c, transparent: true, opacity: 0.8 });
+        if (st.hull.length >= 3) plan.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(st.hull.map(([x, z]) => new THREE.Vector3(x * CM, 0, z * CM))), col));
+        const fill = new THREE.MeshBasicMaterial({ color: ok ? 0x3b6fd8 : 0xc8462c, transparent: true, opacity: 0.85, depthWrite: false });
+        const dot = new THREE.Mesh(new THREE.CircleGeometry(0.12, 24), fill); dot.rotation.x = -Math.PI / 2; dot.position.set(st.com.x * CM, 0.002, st.com.z * CM); plan.add(dot);
+        plan.add(ring(0.2, 0.012, fill, st.com.x * CM, 0.002, st.com.z * CM, "y"));
+      }
     }
     if (hl != null) { // the hovered link: outline the modules it runs through
       const x = synergies(build)[hl];
@@ -821,7 +835,7 @@ export function createArena(canvas) {
       }
     }
     const halos = []; body.traverse((c) => { if (c.userData.halo) halos.push(c); });
-    parts = { spins, rotors, floats, halos, tip, tip2, tips, framed: !!W, minY: all.min.y, size: all.getSize(new THREE.Vector3()), center: all.getCenter(new THREE.Vector3()) };
+    parts = { spins, rotors, floats, halos, tip, tip2, tips, plan, framed: !!W, minY: all.min.y, size: all.getSize(new THREE.Vector3()), center: all.getCenter(new THREE.Vector3()) };
   }
 
   // turning the weapon at the bench, and picking sockets
@@ -965,6 +979,7 @@ export function createArena(canvas) {
     for (const m of markers) m.userData.dot.material.opacity = 0.35 + 0.25 * Math.sin(t * 4);
     light.color.copy(BLUE).multiplyScalar(12 + o.glow * 10 + Math.min(4, o.grade * 0.12)); // well above the lit room, so only these bloom
 
+    if (parts.plan) parts.plan.visible = o.phase === "build"; // the stance plan shows at the bench only
     if (o.phase === "build") {
       const s = Math.min(1.3, 6.2 / Math.max(1, parts.size.length() / 2)); // fits however it is turned
       body.position.copy(parts.center).negate();

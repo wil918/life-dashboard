@@ -51,18 +51,19 @@ export const PARTS = {
 // The frame a weapon stands on. Frame parts have their own build points (framePointsLeft) and take no
 // weapon slots. A ring holds one weapon on its end and has three leg sockets underneath; a deck has
 // four mounts on top (for rings, or weapons at L and up) and four leg sockets; struts make legs and
-// a foot ends one. Ring and deck have levels; struts and feet are plain.
-//   carry   kg a stand with three feet takes off its weapon's mass limit (less with fewer feet)
-//   brace   a mounted weapon on a steady stand (three feet): damage ×10^(brace·level), the ring's
-//           size scaling it. Recoil goes into the stand, so the ring's levels pay like a second head.
+// a foot ends one. Ring and deck have levels; struts and feet are plain, but their sizes and how
+// they're spread decide how well the frame stands (stanceOf), which is what braces its weapons.
+//   carry   kg a steady stand takes off its weapon's mass limit (less on a shaky one)
+//   brace   a mounted weapon on a steady stand: damage ×10^(brace·level), the ring's size scaling
+//           it. Recoil goes into the stand, so the ring's levels pay like a second head.
 //   reactor a deck's power, shared by every weapon, and damage ×10^(reactor·level) for all of them
 export const FRAME = {
   ring:  { label: "Turret ring", stage: 1, cost: 2, levels: true, root: true, hold: ["end"], legs: ["leg1", "leg2", "leg3"], carry: 10, brace: 0.003,
-    note: "Holds one weapon on its end. Struts and feet underneath make a stand that carries the weapon's weight and takes its recoil." },
+    note: "Holds one weapon on its end and turns to aim its legs. Struts and feet underneath make a stand that carries the weapon's weight and takes its recoil." },
   strut: { label: "Strut", stage: 1, cost: 1, chain: ["end"],
-    note: "A plain length. Under a ring or a deck it makes a leg." },
+    note: "A leg's bone. Each one spreads the leg further out; its size sets how much weight the leg can carry." },
   foot:  { label: "Foot", stage: 1, cost: 1,
-    note: "Ends a leg. Three feet down make a steady stand." },
+    note: "Ends a leg. Its size sets how hard it grips against recoil and how much weight it takes." },
   deck:  { label: "Deck", stage: 2, cost: 3, levels: true, root: true, hold: ["mount1", "mount2", "mount3", "mount4"], legs: ["leg1", "leg2", "leg3", "leg4"], carry: 6, pw: 4, reactor: 0.0015,
     note: "A platform with four mounts on top and four legs underneath. Its reactor powers every weapon on it." },
 };
@@ -452,7 +453,7 @@ function frameSockets(build, id, z) {
       const j = build.findIndex((x) => x.p === i && x.k === k);
       if (j < 0) out.push({ p: i, k }); else if (!FRAME[build[j].id] && fitsOn(sizeOf(build[j]), z)) out.push({ p: i, k, under: j });
     }
-    if (id === "strut" || id === "foot") for (const k of m.id === "strut" ? G.chain : G.legs || []) if (!taken.has(i + ":" + k)) out.push({ p: i, k });
+    if ((id === "strut" || id === "foot") && (m.id === "strut" || m.p === -1)) for (const k of m.id === "strut" ? G.chain : G.legs || []) if (!taken.has(i + ":" + k)) out.push({ p: i, k }); // legs hang from what stands on the floor
   });
   return out;
 }
@@ -582,7 +583,7 @@ export function remove(s, index) {
 }
 export const ready = (s) => !!headOf(s);
 // Side parts can be turned on their socket in 15° steps, at the bench only: looks, no stats.
-export const canSpin = (m, b) => !!m && m.k !== "end" && m.p >= 0 && !FRAME[m.id] && !(b && FRAME[b[m.p]?.id]); // frame parts and what stands on them sit square
+export const canSpin = (m, b) => !!m && (m.id === "ring" && m.p === -1 || m.k !== "end" && m.p >= 0 && !FRAME[m.id] && !(b && FRAME[b[m.p]?.id])); // a standing ring turns its legs; other frame parts and what stands on them sit square
 export function spin(s, i) {
   const m = s.build[i];
   if (s.phase !== "build" || !canSpin(m, s.build)) return false;
@@ -797,6 +798,7 @@ export const PHYS = {
   standard: { kg: 0.4, cm: 18, pw: 0 }, long: { kg: 0.6, cm: 30, pw: 0 }, damped: { kg: 0.7, cm: 20, pw: 0 }, servo: { kg: 0.5, cm: 18, pw: -1 },
   flywheel: { kg: 1.4, cm: 12, pw: 2 }, ballast: { kg: 2.5, cm: 10, pw: 0 }, capacitor: { kg: 0.6, cm: 12, pw: 3 }, ratchet: { kg: 0.7, cm: 8, pw: -1 },
   lens: { kg: 0.3, cm: 10, pw: -0.5 }, prism: { kg: 0.4, cm: 10, pw: -0.5 }, coil: { kg: 0.9, cm: 12, pw: -1.5 }, magnet: { kg: 0.6, cm: 10, pw: 0 },
+  ring: { kg: 8, cm: 0, pw: 0 }, strut: { kg: 3, cm: 60, pw: 0 }, foot: { kg: 2, cm: 0, pw: 0 }, deck: { kg: 25, cm: 0, pw: 0 }, // frame parts: their weight anchors the stand
 };
 export const massLimit = (s) => (6 + 1.5 * slotsOf(s)) * (1 + 0.25 * (s.perks.heavy || 0)); // the frame's limit, kg
 export const alloyOf = (s) => 1 - 0.08 * (s?.perks?.alloy || 0); // Light alloy: every module weighs less
@@ -922,22 +924,105 @@ function weaponStats(s) {
   return out;
 }
 
+// How well a frame stands. Not a count of feet: three numbers, each set by different parts.
+//   footprint  how far the centre of the weight sits inside the outline of the feet, leaning back
+//              under a gun's recoil and forward with a blade's swing (spread the legs with struts,
+//              turn the ring so a leg sits on the side it leans to)
+//   load       each leg carries a share of the weight, most for the legs nearest its centre; a leg's
+//              smallest strut or foot sets what it can carry (bigger struts and feet, not more legs)
+//   footing    the feet's grip, which grows with the whole frame's weight, against the weapons'
+//              recoil (guns kick harder than blades, and every head kicks harder as it levels;
+//              bigger feet grip harder, and a heavier frame holds better)
+// stance = footprint × load × footing. Fewer than three feet, or feet all on one side: no footprint.
+// Sizes in cm, on the floor (x towards the foes, z across), matching the 3D layout.
+export const STANCE = { ringR: 24, ringHold: -13.5, strut: 60, splay: 24, pad: 14, deck: [110, 160], mountX: -0.12, mountZ: [0.16, -0.16, 0.47, -0.47],
+  soft: 25, cap: 40, footCap: 60, grip: { S: 0.55, M: 0.7, L: 0.85, XL: 1 }, kick: 1, swing: 0.5, lean: 120, full: 0.5, from: 0.2, rate: 0.3 };
+const legAngle = (m, k) => Math.PI / 2 + (+k.slice(3) - 1) * Math.PI * 2 / 3 + (m.r || 0) * Math.PI / 12; // a ring turns in 15° steps
+export function stanceOf(s, W = weaponsOf(s.build)) {
+  const b = s.build, root = b.findIndex((m) => m.p === -1 && FRAME[m.id]);
+  if (root < 0) return null;
+  const R = b[root], sc = (m) => SIZES[sizeOf(m)].scale, kg = (m) => physOf(m.id, sizeOf(m)).kg, S = STANCE;
+  const reach = S.strut * Math.sin(S.splay * Math.PI / 180);
+  const legAt = (k) => {
+    if (R.id === "ring") { const a = legAngle(R, k), r = S.ringR * sc(R); return { x: Math.cos(a) * r, z: Math.sin(a) * r, ox: Math.cos(a), oz: Math.sin(a) }; }
+    const n = +k.slice(3) - 1, sx = n < 2 ? 1 : -1, sz = n % 2 ? -1 : 1, [w, d] = S.deck, x = sx * 0.4 * w * sc(R), z = sz * 0.4 * d * sc(R), l = Math.hypot(x, z);
+    return { x, z, ox: x / l, oz: z / l };
+  };
+  const feet = [];
+  b.forEach((m, i) => {
+    if (m.p !== root || !(FRAME[R.id].legs || []).includes(m.k)) return;
+    const at = legAt(m.k); let j = i, out = 0, cap = Infinity, frameKg = 0;
+    for (let g = 0; j >= 0 && g < 50; g++) {
+      const x = b[j]; frameKg += kg(x);
+      if (x.id === "foot") { const pad = S.pad * sc(x); cap = Math.min(cap, S.footCap * SIZES[sizeOf(x)].kg); feet.push({ x: at.x + at.ox * out, z: at.z + at.oz * out, pad, cap, grip: S.grip[sizeOf(x)], leg: m.k }); break; }
+      if (x.id !== "strut") break;
+      out += reach * sc(x); cap = Math.min(cap, S.cap * SIZES[sizeOf(x)].kg);
+      j = b.findIndex((c) => c.p === j && c.k === "end");
+    }
+  });
+  // what the legs carry: every weapon at its centre of mass, and the ring or deck and anything on it
+  let mass = 0, mx = 0, mz = 0, kick = 0, all = 0, push = 0;
+  const holdAt = (h) => { // where a holder puts what it carries, on the floor plan
+    const H = b[h];
+    if (h === root) return H.id === "ring" ? { x: S.ringHold * sc(H), z: 0 } : null;
+    if (H.id === "ring" && b[H.p]?.id === "deck") { const k = +b[h].k.slice(5) - 1; return { x: S.mountX * S.deck[0] * sc(b[H.p]) + S.ringHold * sc(H), z: S.mountZ[k] * S.deck[1] * sc(b[H.p]) }; }
+    return null;
+  };
+  const add = (k, x, z) => { mass += k; mx += k * x; mz += k * z; };
+  b.forEach((m, i) => { if (FRAME[m.id]) { all += kg(m); if (m.id === "ring" || m.id === "deck") { const p = i === root ? { x: 0, z: 0 } : holdAt(i) || { x: 0, z: 0 }; add(kg(m), p.x - (i === root ? 0 : S.ringHold * sc(m)), p.z); } } });
+  for (const w of W) {
+    const h = b[w.root].p, ph = physics(w.sub, s); all += ph.mass;
+    let p = h >= 0 ? holdAt(h) : null;
+    if (!p && h >= 0 && b[h].id === "deck") { const k = +b[w.root].k.slice(5) - 1; p = { x: S.mountX * S.deck[0] * sc(b[h]), z: (S.mountZ[k] || 0) * S.deck[1] * sc(b[h]) }; }
+    p ||= { x: 0, z: 0 };
+    add(ph.mass, p.x + ph.balance * ph.length, p.z);
+    const hd = w.head != null ? b[w.head] : null;
+    const gun = hd && baseOf(hd.id) === "barrel";
+    kick += ph.mass * (gun ? S.kick : S.swing) * (1 + 0.5 * Math.log10(1 + (hd?.lvl || 0))); // harder as the head levels
+    push += ph.mass * (gun ? -S.kick : S.swing); // guns kick back, blades swing through forward
+  }
+  const com = mass ? { x: mx / mass + (all ? S.lean * push / all : 0), z: mz / mass } : { x: 0, z: 0 }; // where the weight leans while it fights
+  // footprint: the centre's distance inside the outline of the feet (a convex hull), pads included
+  let margin = -Infinity, hull = [];
+  if (feet.length >= 3) {
+    const P = feet.map((f) => [f.x, f.z]).sort((a, c) => a[0] - c[0] || a[1] - c[1]), cr = (o, a, c) => (a[0] - o[0]) * (c[1] - o[1]) - (a[1] - o[1]) * (c[0] - o[0]);
+    const lo = [], hi = [];
+    for (const p of P) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+    for (const p of P.slice().reverse()) { while (hi.length >= 2 && cr(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p); }
+    hull = lo.slice(0, -1).concat(hi.slice(0, -1)); const pad = feet.reduce((a, f) => a + f.pad, 0) / feet.length;
+    if (hull.length >= 3) {
+      margin = Infinity;
+      for (let i = 0; i < hull.length; i++) { const a = hull[i], c = hull[(i + 1) % hull.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1; margin = Math.min(margin, cr(a, c, [com.x, com.z]) / L); }
+      margin += pad;
+    }
+  }
+  const footprint = margin > 0 ? margin / (margin + S.soft) : 0;
+  // load: shares by nearness to the centre; the most overloaded leg sets it
+  let load = feet.length ? 1 : 0;
+  if (feet.length) {
+    const wt = feet.map((f) => 1 / (Math.hypot(f.x - com.x, f.z - com.z) + 20)), tw = wt.reduce((a, c) => a + c, 0); // everything above the feet
+    feet.forEach((f, i) => { f.share = (all * wt[i]) / tw; load = Math.min(load, f.cap / f.share); });
+  }
+  const grip = feet.length ? feet.reduce((a, f) => a + f.grip, 0) / feet.length : 0, footing = kick ? Math.min(1, (grip * all) / kick) : 1;
+  const stance = footprint * Math.min(1, load) * footing;
+  const braced = clampN((stance - S.from) / (S.full - S.from), 0, 1);
+  return { root: R.id, feet, hull, com, mass: all, margin, footprint, load: Math.min(1, load), footing, stance, braced, kick };
+}
 // What the frame gives each weapon: the stand under its ring or deck carries its weight, a steady
-// stand (three feet) braces it, and each deck's reactor feeds every weapon on the frame.
+// stand braces it, and each deck's reactor feeds every weapon on the frame.
 export function frameOf(s, W = weaponsOf(s.build)) {
-  const b = s.build, down = (i) => b.reduce((a, m, j) => a + (m.p === i ? (m.id === "foot" ? 1 : m.id === "strut" ? down(j) : 0) : 0), 0);
-  const feet = (i) => down(i) + (b[i].p >= 0 && b[b[i].p].id === "deck" ? down(b[i].p) : 0); // a ring on a deck stands on the deck's legs
+  const b = s.build, st = stanceOf(s, W);
   // a part's levels grow its effect like a head's: ×10^(rate·size·level), with milestones and overclocks on top
   const grow = (m, rate) => rate * SIZES[sizeOf(m)].stat * m.lvl + Math.log10(milestoneMult(m.ms || 0) * ocMult(s, m.id));
   let pw = 0, react = 0;
   for (const m of b) if (m.id === "deck") { pw += FRAME.deck.pw * SIZES[sizeOf(m)].stat; react += grow(m, FRAME.deck.reactor); }
   return W.map((w) => {
-    const h = b[w.root].p, H = h >= 0 ? b[h] : null, out = { carry: 0, dmgLog: react, pw: W.length ? pw / W.length : 0, feet: 0, braced: false };
-    if (!H) return out;
-    const f = Math.min(1, feet(h) / 3);
-    out.feet = feet(h); out.carry = FRAME[H.id].carry * SIZES[sizeOf(H)].kg * f; // a deck mount carries a little; a ring carries more
-    out.braced = out.feet >= 3; // on a ring or straight on a deck: three feet down hold it
-    if (H.id === "ring" && out.braced) out.dmgLog += grow(H, FRAME.ring.brace);
+    const h = b[w.root].p, H = h >= 0 ? b[h] : null, out = { carry: 0, dmgLog: react, pw: W.length ? pw / W.length : 0, stance: st, brace: 0, braced: false, rateX: 1 };
+    if (!H || !st) return out;
+    out.brace = st.braced; out.braced = st.braced >= 1; // the whole frame's stance holds every weapon on it
+    out.carry = FRAME[H.id].carry * SIZES[sizeOf(H)].kg * st.braced; // a deck mount carries a little; a ring carries more
+    out.rateX = 1 + STANCE.rate * st.stance; // recoil into the stand, back out as rate
+    if (H.id === "ring" && st.braced > 0) out.dmgLog += st.braced * grow(H, FRAME.ring.brace);
     return out;
   });
 }
@@ -952,7 +1037,12 @@ export function benchWeapons(s) {
 export function stats(s) {
   if (!hasFrame(s.build)) return weaponStats(s);
   const W = weaponsOf(s.build), fr = frameOf(s, W);
-  const outs = W.map((w, k) => { const o = weaponStats({ ...s, build: w.sub, _carry: fr[k].carry, _pw: fr[k].pw, _dmgLog: fr[k].dmgLog }); o.braced = fr[k].braced; if (o.alt) o.alt.braced = o.braced; return o; });
+  const outs = W.map((w, k) => {
+    const o = weaponStats({ ...s, build: w.sub, _carry: fr[k].carry, _pw: fr[k].pw, _dmgLog: fr[k].dmgLog });
+    o.brace = fr[k].brace; o.braced = fr[k].braced; o.rate *= fr[k].rateX;
+    if (o.alt) { o.alt.brace = o.brace; o.alt.braced = o.braced; o.alt.rate *= fr[k].rateX; }
+    return o;
+  });
   const armed = W.map((_, k) => k).filter((k) => W[k].head != null);
   if (!armed.length) return outs[0] || weaponStats({ ...s, build: [] });
   const main = outs[armed[0]];
@@ -978,7 +1068,7 @@ export const FOES = {
 // trait loses a share that grows with the square of the waves past the mark (`per`: log10 per wave²),
 // so it starts gentle and soon outruns anything levels and Patents can buy. It stays soft: nothing is
 // refused, the hits just shrink (2 waves past: −21%, 10 waves: ×1/316, 40 waves: ×10^-40).
-// Stage 1, Heavy: only a braced weapon (on a mount with three feet down) hits at full weight.
+// Stage 1, Heavy: only a braced weapon (on a frame that stands well, stanceOf) hits at full weight.
 // Stage 2, Cover: swarms shield each other; only crossfire (another weapon hit the same foe in the last second) breaks it.
 export const FOE_TRAITS = [
   { at: STAGE_AT[0], id: "heavy", label: "Heavy foes", per: 0.025, answer: "Braced" },
@@ -1060,7 +1150,7 @@ function strike(f, st, rand, power = 1, w = st) {
     for (const k in by) if (+k !== sid && now - by[k] <= 1) n++;
     power *= 1 + CROSSFIRE * n;
   }
-  const cut = (f.heavy && !(w.braced || st.braced && alt) ? f.heavy : 0) + (f.cover && !n ? f.cover : 0); // foe traits past the marks
+  const cut = (f.heavy ? f.heavy * (1 - ((alt ? st.brace : w.brace) || 0)) : 0) + (f.cover && !n ? f.cover : 0); // foe traits past the marks: a shaky stand braces only partly
   const dmg = Math.min(1e300, w.dmg * power * (crit ? w.critX : 1) * Math.pow(10, (w.dmgExp || 0) - (f.hl || 0) - cut)); // in this wave's units
   const hit = (foe, d, main) => {
     if (foe.guard > 0) { foe.guard = alt && w.guardBreak ? 0 : foe.guard - 1; f.events.push({ k: "hit", foe, dealt: 0, crit: false, main, guarded: true, alt }); return; } // the guard takes it

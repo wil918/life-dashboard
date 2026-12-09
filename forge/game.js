@@ -672,6 +672,16 @@ function shopHTML(onlyAffordable) {
 // The frame: the weapon's physical numbers, each with a gauge, and what they do.
 const sgn = (x) => (x >= 0 ? "+" : "−") + Math.round(Math.abs(x) * 100) + "%";
 let benchW = 0; // which weapon on a frame the gauges show
+// What the stand does for a weapon, and what holds it back: the weakest of footprint, load and footing.
+function standNote(F) {
+  const T = F.stance, parts = [["Footprint", T.footprint], ["Load", T.load], ["Footing", T.footing]];
+  const low = parts.slice().sort((a, b) => a[1] - b[1])[0][0];
+  const fix = T.feet.length < 3 ? "It needs three legs or more, spread around it, to stand"
+    : low === "Footprint" ? (T.margin > 0 ? `Its weight leans ${Math.round(T.margin)} cm inside the feet: longer legs${T.root === "ring" ? ", or turn the ring (↻) so a leg sits where it leans" : ", or legs on the side it leans to"}` : "Its weight leans outside its feet: spread the legs that way")
+    : low === "Load" ? "The leg nearest the weight is overloaded: bigger struts and feet" : "Recoil shoves it: bigger feet, or a heavier frame";
+  const brace = F.braced ? "Braced: heavy foes take its hits in full" : F.brace > 0 ? `Partly braced (${pct(F.brace)}): past wave 1,000 heavy foes still shrug off part of its hits` : "Not braced: heavy foes past wave 1,000 shrug off its hits";
+  return `${brace}. ${parts.map(([k, v]) => `${k} ${pct(v)}`).join(", ")}. ${fix}. +${Math.round(C.STANCE.rate * T.stance * 100)}% rate, carries ${Math.round(F.carry)} kg${F.dmgLog > 0.005 ? `, frame adds ×${fmt(C.Big.fromLog(F.dmgLog))} damage` : ""}`;
+}
 function frameHTML() {
   if (!s.build.length) return "";
   const B = C.hasFrame(s.build) ? C.benchWeapons(s) : null, w = B && B[Math.min(benchW, B.length - 1)];
@@ -690,8 +700,7 @@ function frameHTML() {
   ];
   if (w) {
     const F = w.fr, H = s.build[s.build[w.root].p];
-    rows.unshift(["Stand", H ? `${F.feet} feet` : "Hand", gauge(F.feet / 3), !H ? "Held, not mounted. Heavy foes past wave 1,000 shrug off unbraced hits"
-      : `${F.braced ? "Braced: heavy foes take its hits in full" : "Brace it: three feet down"}. Carries ${Math.round(F.carry)} kg${F.dmgLog > 0.005 ? `, frame adds ×${fmt(C.Big.fromLog(F.dmgLog))} damage` : ""}`]);
+    rows.unshift(["Stand", H && F.stance ? pct(F.stance.stance) : "Hand", gauge(F.stance ? F.stance.stance : 0), !H || !F.stance ? "Held, not mounted. Heavy foes past wave 1,000 shrug off unbraced hits" : standNote(F)]);
   }
   const pick = B && B.length > 1 ? `<span class="buyn">${B.map((_, k) => `<button class="${k === Math.min(benchW, B.length - 1) ? "on" : ""}" data-act="wsel" data-arg="${k}">${k + 1}</button>`).join("")}</span>` : "";
   return `<section class="panel frame"><div class="panel-head"><h3>${B ? "Weapon " + (Math.min(benchW, B.length - 1) + 1) : "Frame"}</h3>${pick}</div><ul class="phys">${rows.map(([k, v, g, n]) =>
@@ -786,7 +795,7 @@ const traitTag = (f) => {
   return "  ·  " + out.join("  ·  ");
 };
 const benchLine = () => C.hasFrame(s.build)
-  ? `THE WORKBENCH  ·  ${C.weaponsOf(s.build).length} WEAPONS ON THE FRAME  ·  ${s.points} POINTS  ·  ${C.framePointsLeft(s)} FRAME POINTS LEFT`
+  ? `THE WORKBENCH  ·  ${C.weaponsOf(s.build).length} WEAPON${C.weaponsOf(s.build).length === 1 ? "" : "S"} ON THE FRAME  ·  ${s.points} POINTS  ·  ${C.framePointsLeft(s)} FRAME POINTS LEFT`
   : `THE WORKBENCH  ·  ${s.build.length} OF ${C.slotsOf(s)} SLOTS  ·  ${s.points} POINTS LEFT`;
 // Points and slots. On a frame each weapon has its own slots, and the frame its own points.
 function countLine(fight) {

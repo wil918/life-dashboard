@@ -396,7 +396,7 @@ console.log("overclocks ok");
   for (let i = 0; i < 3; i++) assert.ok(C.add(s, "foot"));
   assert.ok(s.build.filter((m) => m.id === "foot").every((m) => s.build[m.p].id === "strut"), "each foot ends a strut");
   assert.equal(C.framePointsLeft(s), 4);
-  const fr = C.stats(s).frame; assert.ok(fr.braced && fr.feet === 3 && fr.carry === 30);
+  const fr = C.stats(s).frame; assert.ok(fr.braced && fr.stance.feet.length === 3 && fr.carry === 30);
   s.build[r].lvl = 0; const b0 = C.dmgLog(C.stats(s)); s.build[r].lvl = 10; const b10 = C.dmgLog(C.stats(s));
   assert.ok(Math.abs(b10 - b0 - C.FRAME.ring.brace * 2.2 * 10) < 1e-9, "a braced ring's levels grow the weapon's damage");
   assert.ok(Math.abs(b0 - d0) < 0.2, "on a stand at level 0 it hits about as before");
@@ -405,10 +405,41 @@ console.log("overclocks ok");
   // heavy weapons: the stand carries the weight
   const t = C.newState(); t.bestEver = 1000; t.points = 99; t.perks.slots = 5; C.add(t, "ballast", null, "L"); C.add(t, "ballast", null, "L"); C.add(t, "weight", null, "L");
   assert.ok(C.overweight(t) > 0); const hr = C.stats(t).rate;
-  C.add(t, "ring", null, "L"); for (let i = 0; i < 3; i++) C.add(t, "strut", null, "L"); for (let i = 0; i < 3; i++) C.add(t, "foot");
-  assert.ok(C.stats(t).rate > hr * 1.3, "carried, it swings faster");
+  C.add(t, "ring", null, "L"); for (let i = 0; i < 3; i++) C.add(t, "strut"); for (let i = 0; i < 3; i++) C.add(t, "foot");
+  assert.ok(C.stats(t).brace > 0.5 && C.stats(t).rate > hr * 1.3, "carried, it swings faster");
+  assert.ok(!C.stats(t).braced, "a hammer this front-heavy leans past the front edge of the stand");
+  t.phase = "build"; const ri = t.build.findIndex((m) => m.id === "ring"); C.spin(t, ri); C.spin(t, ri);
+  assert.ok(C.stats(t).braced, "turned 30°, a leg sits under it and it's braced");
   // taking the ring off takes its weapon and stand with it, everything refunded
   s.phase = "build"; assert.ok(C.remove(s, r)); assert.equal(s.build.length, 0); assert.equal(s.points, 40);
+}
+
+{ // stance: spread, load and footing, not a count of feet
+  const mk = () => { const s = C.newState(); s.allStages = true; s.perks.slots = 5; s.points = 999; s.phase = "build"; return s; };
+  const gunOn = (s, at, head, extra = []) => { const n = s.build.length; C.add(s, "flywheel", at, "L"); C.add(s, head, { p: n, k: "end" }, "L"); for (const id of extra) C.add(s, id); };
+  const ring = ({ legs = 3, len = 1, strut = "M", foot = "M", head = "blade", extra = [], r = 0 } = {}) => {
+    const s = mk(); C.add(s, "ring", null, "L"); s.build[0].r = r;
+    for (let l = 0; l < legs; l++) { let p = 0, k = "leg" + (l + 1); for (let i = 0; i < len; i++) { C.add(s, "strut", { p, k }, strut); p = s.build.length - 1; k = "end"; } C.add(s, "foot", { p, k }, foot); }
+    gunOn(s, { p: 0, k: "end" }, head, extra); return s;
+  };
+  const S = (s) => C.stanceOf(s);
+  assert.equal(S(ring({ legs: 2 })).footprint, 0, "two legs don't stand");
+  assert.ok(!C.stats(ring({ legs: 2 })).braced && C.stats(ring()).braced);
+  assert.ok(S(ring({ len: 2 })).footprint > S(ring()).footprint, "the same three feet, spread further: a wider footprint");
+  assert.ok(S(ring({ strut: "L", foot: "L" })).stance > S(ring()).stance, "bigger struts and feet stand better");
+  const heavy = ["ballast", "ballast", "ballast", "coil"], turns = [0, 1, 2, 3, 4, 5, 6, 7].map((r) => S(ring({ head: "barrel", extra: heavy, r })).stance);
+  assert.ok(Math.max(...turns) - Math.min(...turns) > 0.1, "turning the ring puts a leg where a heavy gun leans");
+  const t = ring({ head: "barrel", extra: heavy }); assert.ok(C.canSpin(t.build[0], t.build) && C.spin(t, 0), "a standing ring turns");
+  assert.ok(!C.canSpin(t.build[1], t.build), "struts sit square");
+  const lv = (s, L) => { s.build.forEach((m) => { if (C.levels(m)) m.lvl = L; }); return s; };
+  assert.ok(S(lv(ring({ head: "barrel", extra: heavy, r: 6 }), 1e5)).footing < S(ring({ head: "barrel", extra: heavy, r: 6 })).footing, "a levelled gun kicks harder");
+  // a deck: the same four legs, but feet too small for the weight it carries
+  const deck = (foot) => { const s = mk(); C.add(s, "deck", null, "XL"); C.add(s, "ring", { p: 0, k: "mount1" }, "L"); C.add(s, "ring", { p: 0, k: "mount2" }, "L");
+    for (let l = 0; l < 4; l++) { C.add(s, "strut", { p: 0, k: "leg" + (l + 1) }, "L"); C.add(s, "foot", { p: s.build.length - 1, k: "end" }, foot); }
+    gunOn(s, { p: 1, k: "end" }, "blade"); gunOn(s, { p: 2, k: "end" }, "barrel"); gunOn(s, { p: 0, k: "mount3" }, "barrel"); return s; };
+  assert.ok(S(deck("M")).load < 1 && S(deck("L")).load === 1, "four feet, but medium ones are overloaded under a deck");
+  assert.ok(!C.openSockets(deck("L").build, "strut", "L").some((o) => o.p === 1), "a ring on a deck takes no legs: the deck stands");
+  console.log("stance ok");
 }
 
 { // a deck: weapons on its mounts, each its own stream, sharing the reactor
