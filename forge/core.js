@@ -57,13 +57,13 @@ export const PARTS = {
 //           size scaling it. Recoil goes into the stand, so the ring's levels pay like a second head.
 //   reactor a deck's power, shared by every weapon, and damage ×10^(reactor·level) for all of them
 export const FRAME = {
-  ring:  { label: "Turret ring", stage: 1, cost: 2, levels: true, root: true, hold: ["end"], legs: ["leg1", "leg2", "leg3"], carry: 10, brace: 0.012,
+  ring:  { label: "Turret ring", stage: 1, cost: 2, levels: true, root: true, hold: ["end"], legs: ["leg1", "leg2", "leg3"], carry: 10, brace: 0.003,
     note: "Holds one weapon on its end. Struts and feet underneath make a stand that carries the weapon's weight and takes its recoil." },
   strut: { label: "Strut", stage: 1, cost: 1, chain: ["end"],
     note: "A plain length. Under a ring or a deck it makes a leg." },
   foot:  { label: "Foot", stage: 1, cost: 1,
     note: "Ends a leg. Three feet down make a steady stand." },
-  deck:  { label: "Deck", stage: 2, cost: 3, levels: true, root: true, hold: ["mount1", "mount2", "mount3", "mount4"], legs: ["leg1", "leg2", "leg3", "leg4"], carry: 6, pw: 4, reactor: 0.006,
+  deck:  { label: "Deck", stage: 2, cost: 3, levels: true, root: true, hold: ["mount1", "mount2", "mount3", "mount4"], legs: ["leg1", "leg2", "leg3", "leg4"], carry: 6, pw: 4, reactor: 0.0015,
     note: "A platform with four mounts on top and four legs underneath. Its reactor powers every weapon on it." },
 };
 export const FRAME_POINTS = [0, 15, 45, 75, 105, 135]; // by stage
@@ -582,10 +582,10 @@ export function remove(s, index) {
 }
 export const ready = (s) => !!headOf(s);
 // Side parts can be turned on their socket in 15° steps, at the bench only: looks, no stats.
-export const canSpin = (m) => !!m && m.k !== "end" && m.p >= 0;
+export const canSpin = (m, b) => !!m && m.k !== "end" && m.p >= 0 && !FRAME[m.id] && !(b && FRAME[b[m.p]?.id]); // frame parts and what stands on them sit square
 export function spin(s, i) {
   const m = s.build[i];
-  if (s.phase !== "build" || !canSpin(m)) return false;
+  if (s.phase !== "build" || !canSpin(m, s.build)) return false;
   m.r = ((m.r || 0) + 1) % 24;
   return true;
 }
@@ -836,7 +836,7 @@ export function physics(build, s) {
 const bend = (x, knee, slope) => (x <= knee ? x : knee + (x - knee) * slope); // slower past the knee
 const ease = (x, knee, top) => (x <= knee ? x : knee + (top - knee) * (1 - Math.exp(-(x - knee) / (top - knee)))); // towards a ceiling it never reaches
 // Over the frame's mass limit the weapon still works, it just swings slower: −5% rate per kg over.
-export const overweight = (s) => Math.max(0, s.build.reduce((a, m) => a + physOf(m.id, sizeOf(m)).kg, 0) * alloyOf(s) - massLimit(s) - (s._carry || 0));
+export const overweight = (s) => hasFrame(s.build) ? benchWeapons(s).reduce((a, w) => a + overweight(w.s), 0) : Math.max(0, s.build.reduce((a, m) => a + physOf(m.id, sizeOf(m)).kg, 0) * alloyOf(s) - massLimit(s) - (s._carry || 0));
 // One weapon's numbers. On a frame, stats() calls this once per weapon with that weapon's view of
 // the build and what the frame gives it: _carry (kg taken off), _pw (reactor power), _dmgLog (brace, reactor).
 function weaponStats(s) {
@@ -936,16 +936,23 @@ export function frameOf(s, W = weaponsOf(s.build)) {
     if (!H) return out;
     const f = Math.min(1, feet(h) / 3);
     out.feet = feet(h); out.carry = FRAME[H.id].carry * SIZES[sizeOf(H)].kg * f; // a deck mount carries a little; a ring carries more
-    if (H.id === "ring" && out.feet >= 3) { out.braced = true; out.dmgLog += grow(H, FRAME.ring.brace); }
+    out.braced = out.feet >= 3; // on a ring or straight on a deck: three feet down hold it
+    if (H.id === "ring" && out.braced) out.dmgLog += grow(H, FRAME.ring.brace);
     return out;
   });
+}
+// Each weapon on a frame as the bench shows it: its own view of the build (w.s, with what the frame
+// gives it), where it stands (w.fr) and its real indices (w.idx).
+export function benchWeapons(s) {
+  const W = weaponsOf(s.build), fr = frameOf(s, W);
+  return W.map((w, k) => ({ ...w, fr: fr[k], s: { ...s, build: w.sub, _carry: fr[k].carry, _pw: fr[k].pw, _dmgLog: fr[k].dmgLog } }));
 }
 // The numbers fights use. A hand weapon: its own. On a frame, each weapon with a head fires its own
 // stream: the first one's numbers come back as usual, the rest in .streams, each like a weapon of its own.
 export function stats(s) {
   if (!hasFrame(s.build)) return weaponStats(s);
   const W = weaponsOf(s.build), fr = frameOf(s, W);
-  const outs = W.map((w, k) => weaponStats({ ...s, build: w.sub, _carry: fr[k].carry, _pw: fr[k].pw, _dmgLog: fr[k].dmgLog }));
+  const outs = W.map((w, k) => { const o = weaponStats({ ...s, build: w.sub, _carry: fr[k].carry, _pw: fr[k].pw, _dmgLog: fr[k].dmgLog }); o.braced = fr[k].braced; if (o.alt) o.alt.braced = o.braced; return o; });
   const armed = W.map((_, k) => k).filter((k) => W[k].head != null);
   if (!armed.length) return outs[0] || weaponStats({ ...s, build: [] });
   const main = outs[armed[0]];
@@ -967,14 +974,21 @@ export const FOES = {
   brute:   { label: "Brute",   hp: 4.2, armour: 0,   scrap: 3.2, r: 30 },
   bulwark: { label: "Bulwark", hp: 1.2, armour: .5,  scrap: 2,   r: 24, guard: 4 },
 };
-// Past each stage's mark foes get tougher faster: extra log10 health per wave past it (stage 1, 2, ...).
-// The parts that stage opens (a braced mount, a deck's reactor and its streams) are what keeps pace.
-export const STAGE_HP = [0.03, 0.03];
-const steep = (n) => STAGE_AT.reduce((a, w, k) => a + (n > w ? (STAGE_HP[k] || 0) * (n - w) : 0), 0);
-export const hpAt = (n) => 8 * Math.pow(1.19, n - 1) * Math.pow(10, steep(n));
+// Past each stage's mark the foes ask for what that stage's parts give. A hit that doesn't answer the
+// trait loses a share that grows with the square of the waves past the mark (`per`: log10 per wave²),
+// so it starts gentle and soon outruns anything levels and Patents can buy. It stays soft: nothing is
+// refused, the hits just shrink (10 waves past: ×0.56, 40 waves: ×10^-40).
+// Stage 1, Heavy: only a braced weapon (on a mount with three feet down) hits at full weight.
+// Stage 2, Cover: swarms shield each other; only crossfire (another weapon hit the same foe in the last second) breaks it.
+export const FOE_TRAITS = [
+  { at: STAGE_AT[0], id: "heavy", label: "Heavy foes", per: 0.025, answer: "Braced" },
+  { at: STAGE_AT[1], id: "cover", label: "Swarms in cover", per: 0.025, answer: "Crossfire" },
+];
+export const traitLog = (k, n) => { const T = FOE_TRAITS[k]; return T && n > T.at ? T.per * (n - T.at) ** 2 : 0; };
+export const hpAt = (n) => 8 * Math.pow(1.19, n - 1);
 // In a fight, foes' health, armour and scrap are counted in units of the wave's own scale
 // (10^hpLog, 10^scrapLog), so a wave past 4,000 never needs a number above 1e308.
-export const hpLog = (n) => Math.log10(8) + (n - 1) * Math.log10(1.19) + steep(n);
+export const hpLog = (n) => Math.log10(8) + (n - 1) * Math.log10(1.19);
 // Past wave 100 scrap per foe climbs faster (fully by 500), so the scrap a deep wave pays, spent on
 // levels, keeps most of the pace with foe health. The climb is then mostly bought, and what a close
 // gives (Seniority) sets where the buying runs out, rather than carrying the weapon by itself.
@@ -1026,7 +1040,7 @@ export function newFight(n, o = {}) {
   const rush = !!o.rush && isRush(n);
   const foes = rush ? [].concat(spawn(n), spawn(n), spawn(n)) : spawn(n);
   const t = timeFor(n) * (o.time || 1) * (rush ? 1.25 : 1) + (rush ? o.rush : 0) + (isBoss(n) ? o.wardenT || 0 : 0);
-  return { n, foes, t, cd: 0.4, gained: B0(), events: [], rush, hits: 0, hl: hpLog(n) + Math.log10(o.hp || 1), sl: scrapLog(n) };
+  return { n, foes, t, cd: 0.4, gained: B0(), events: [], rush, hits: 0, hl: hpLog(n) + Math.log10(o.hp || 1), sl: scrapLog(n), heavy: traitLog(0, n), cover: traitLog(1, n) };
 }
 export function fightOpts(s, st) {
   return { hp: s.pacts?.hard ? PACT_HP : 1, time: s.pacts?.swift ? PACT_TIME : 1, rush: pl(s, "ludo") ? 1 + pl(s, "ludo") : 0, wardenT: st?.wardenT || 0 };
@@ -1040,12 +1054,14 @@ function strike(f, st, rand, power = 1, w = st) {
   if (!front) return;
   const alt = w !== st && !w.stream, crit = rand() < w.crit, sid = w.sid || 0;
   if (!alt && w.every4) { const c = sid ? ((f.hs ||= [])[sid] = (f.hs[sid] || 0) + 1) : ++f.hits; if (c % 4 === 0) power *= w.every4; } // an escapement: every 4th strike lands hard
-  if (st.streams?.length) { // Crossfire: weapons that hit the same foe open it up for each other
+  let n = 0; // Crossfire: weapons that hit the same foe open it up for each other
+  if (st.streams?.length) {
     const by = (front.by ||= {}), now = f.el || 0; by[sid] = now;
-    let n = 0; for (const k in by) if (+k !== sid && now - by[k] <= 1) n++;
+    for (const k in by) if (+k !== sid && now - by[k] <= 1) n++;
     power *= 1 + CROSSFIRE * n;
   }
-  const dmg = Math.min(1e300, w.dmg * power * (crit ? w.critX : 1) * Math.pow(10, (w.dmgExp || 0) - (f.hl || 0))); // in this wave's units
+  const cut = (f.heavy && !(w.braced || st.braced && alt) ? f.heavy : 0) + (f.cover && !n ? f.cover : 0); // foe traits past the marks
+  const dmg = Math.min(1e300, w.dmg * power * (crit ? w.critX : 1) * Math.pow(10, (w.dmgExp || 0) - (f.hl || 0) - cut)); // in this wave's units
   const hit = (foe, d, main) => {
     if (foe.guard > 0) { foe.guard = alt && w.guardBreak ? 0 : foe.guard - 1; f.events.push({ k: "hit", foe, dealt: 0, crit: false, main, guarded: true, alt }); return; } // the guard takes it
     const dealt = hitOn(foe.type === "warden" ? d * (w.warden || 1) : d, foe, w.pierce);
@@ -1225,7 +1241,7 @@ export function buyPatent(s, id) {
   const P = PATENTS[id], n = s.patents[id] || 0;
   if (!P || n >= P.max || s.patentBank < P.cost(n)) return false;
   s.patentBank -= P.cost(n); s.patents[id] = n + 1;
-  if (id === "start" && s.phase === "build") { s.wave = s.best = Math.max(s.best, startWave(s)); for (const m of s.build) m.lvl = Math.max(m.lvl, startLevel(s, m.id)); }
+  if (id === "start" && s.phase === "build") { s.wave = s.best = Math.max(s.best, startWave(s)); for (const m of s.build) if (levels(m)) m.lvl = Math.max(m.lvl, startLevel(s, m.id)); }
   return true;
 }
 // Rework (a Patent): a forged weapon goes back to the bench. Levels stay with the
@@ -1348,7 +1364,7 @@ export const evoCount = (s) => s.build.filter((m) => m.evo).length;
 export const evolveCost = (s, m) => upCost({ id: m.id, z: m.z, lvl: Math.max(EVOLVE_AT, m.lvl) }).mul(8 * Math.pow(1.25, evoCount(s))).ceil();
 export function canEvolve(s, i) {
   const m = s.build[i];
-  if (!m || !EVOLVE[m.id]) return "Heads don't evolve";
+  if (!m || !EVOLVE[m.id]) return FRAME[m?.id] ? "Frame parts don't evolve" : "Heads don't evolve";
   if (m.evo) return "Already evolved";
   if (m.lvl < EVOLVE_AT) return `Evolves from Mk V (Lv ${EVOLVE_AT})`;
   if ((m.att || 0) < attuneNeed(s, m.id)) return `${attuneNeed(s, m.id) - Math.floor(m.att || 0)} more waves`;

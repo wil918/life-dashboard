@@ -331,11 +331,12 @@ console.log("overclocks ok");
   s.wave = s.best = 5000; s.build[0].lvl = 12300; // ~10^367 damage against ~10^378 health
   const st = C.stats(s); assert.ok(st.dmgExp > 300 && st.dmg >= 1 && st.dmg < 10);
   assert.ok(C.hpLog(5000) > 308);
-  for (let L = 13000; L < 40000 && !isFinite(C.clearTime(s, 5000)); L += 1000) s.build[0].lvl = L; // foes past the stage marks are tougher: find a level that clears
-  const st2 = C.stats(s), ct = C.clearTime(s, 5000, st2);
+  const per = C.FOE_TRAITS.map((T) => T.per); C.FOE_TRAITS.forEach((T) => { T.per = 0; }); // the numbers alone, without the foe traits past the marks
+  s.build[0].lvl = 13000; const st2 = C.stats(s), ct = C.clearTime(s, 5000, st2);
   assert.ok(isFinite(ct), "a strong enough weapon clears wave 5000");
   const f = C.newFight(5000); let r; do { r = C.step(f, st2, 0.1); f.events.length = 0; } while (!r);
   assert.equal(r, "won"); assert.ok(f.gained.log10() > 308, "scrap past 1e308");
+  C.FOE_TRAITS.forEach((T, k) => { T.per = per[k]; });
   s.scrap = f.gained; const back = C.upgradeSave(JSON.parse(JSON.stringify(s)));
   assert.ok(back.scrap instanceof C.Big && Math.abs(back.scrap.log10() - f.gained.log10()) < 1e-9, "saved and loaded as a string");
   assert.ok(C.upgrade(back, 1), "and spent");
@@ -397,7 +398,7 @@ console.log("overclocks ok");
   assert.equal(C.framePointsLeft(s), 4);
   const fr = C.stats(s).frame; assert.ok(fr.braced && fr.feet === 3 && fr.carry === 30);
   s.build[r].lvl = 0; const b0 = C.dmgLog(C.stats(s)); s.build[r].lvl = 10; const b10 = C.dmgLog(C.stats(s));
-  assert.ok(Math.abs(b10 - b0 - 0.012 * 2.2 * 10) < 1e-9, "a braced ring's levels grow the weapon's damage");
+  assert.ok(Math.abs(b10 - b0 - C.FRAME.ring.brace * 2.2 * 10) < 1e-9, "a braced ring's levels grow the weapon's damage");
   assert.ok(Math.abs(b0 - d0) < 0.2, "on a stand at level 0 it hits about as before");
   s.scrap = C.Big.of(1e9); const st = s.build.findIndex((m) => m.id === "strut");
   assert.ok(!C.upgrade(s, st), "struts are plain"); assert.ok(C.upgrade(s, r), "rings level");
@@ -432,9 +433,20 @@ console.log("overclocks ok");
   s.phase = "build"; assert.ok(C.remove(s, d)); assert.equal(s.build.length, 0); assert.equal(s.points, 30);
 }
 
-{ // foes past the marks
-  assert.ok(Math.abs(C.hpLog(1001) - C.hpLog(1000) - Math.log10(1.19) - C.STAGE_HP[0]) < 1e-9);
-  assert.ok(Math.abs(C.hpLog(999) - C.hpLog(998) - Math.log10(1.19)) < 1e-9);
+{ // foes past the marks: a trait per stage, answered by that stage's parts
+  assert.equal(C.traitLog(0, 1000), 0); assert.ok(Math.abs(C.traitLog(0, 1010) - 100 * C.FOE_TRAITS[0].per) < 1e-9);
+  assert.equal(C.traitLog(1, 2500), 0); assert.ok(C.traitLog(1, 2510) > 0);
+  const first = (s, n) => { // the first hit's damage, with no crit, in units of the wave
+    const st = C.stats(s), f = C.newFight(n); st.crit = 0; st.dmgExp = f.hl + 4; for (const o of st.streams || []) o.dmgExp = st.dmgExp;
+    for (let k = 0; k < 400; k++) { C.step(f, st, 0.05, () => 0.5); const e = f.events.find((e) => e.k === "hit" && e.dealt > 0); if (e) return e.dealt; f.events.length = 0; }
+  };
+  const hand = C.newState(); hand.points = 99; hand.bestEver = 1000; C.add(hand, "blade");
+  const stand = C.newState(); stand.points = 99; stand.bestEver = 1000; C.add(stand, "ring"); for (let i = 0; i < 3; i++) C.add(stand, "strut"); for (let i = 0; i < 3; i++) C.add(stand, "foot"); C.add(stand, "blade", { p: 0, k: "end" });
+  assert.ok(C.stats(stand).braced && !C.stats(hand).braced);
+  const gap = (n) => Math.log10(first(stand, n) / first(hand, n));
+  assert.ok(Math.abs(gap(990)) < 0.01, "before the mark a braced blade and a held one hit the same");
+  assert.ok(Math.abs(gap(1010) - C.traitLog(0, 1010)) < 0.01, "past it, heavy foes shrug off unbraced hits");
+  assert.ok(Math.abs(Math.log10(first(stand, 2490) / first(stand, 2510)) - C.traitLog(1, 2510)) < 0.05, "a lone stream can't break cover");
   assert.equal(C.waveFoes(2501).length, 2 * 14); assert.equal(C.waveFoes(2499).length, 14);
   console.log("frames ok");
 }

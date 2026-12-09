@@ -14,7 +14,7 @@ import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { BokehPass } from "three/addons/postprocessing/BokehPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { openSockets, mainChain, HEADS, synergies, baseOf, markOf, physics, fusionOf, SIZES, sizeOf } from "./core.js";
+import { openSockets, mainChain, HEADS, synergies, baseOf, markOf, physics, fusionOf, SIZES, sizeOf, FRAME, hasFrame, weaponsOf } from "./core.js";
 
 const BG = 0xeff0f2;
 const BLUE = new THREE.Color(0x4d74ff);
@@ -582,17 +582,64 @@ export function createArena(canvas) {
   // Where each hybrid model's gun fires from, in model units (x from its start socket, height); null: its tip.
   const MUZZLE = { gunblade: [3.51, 0.45], breacher: [2.41, 0], laser: null, bayonet: null, railspear: null };
   const RAIL = { dx: 1.5, dz: 0.24, tip: 0.55 }; // the railspear's Transform; must match hybrids.py RAIL_DX/DZ, TIP_DX
-  let lastShots = 0, lastAlt = 0, lastShotT = -1, heat = 0, spool = 0, ratchetGo = 0;
+  let lastShots = 0, lastAlt = 0, muzzleAt = 0, lastShotT = -1, heat = 0, spool = 0, ratchetGo = 0;
 
   function disposeTree(o) { o.traverse((m) => { if (m.geometry && !m.userData.shared) m.geometry.dispose(); }); }
   loadModels(() => { wkey = ""; });
-  const makePart = (id) => (HEAD[id] ? HEAD[id](light) : GRIP_LEN[id] ? grip(id, light) : CORE[id](light));
+  const makePart = (id) => (FRAME[id] ? framePart(id) : HEAD[id] ? HEAD[id](light) : GRIP_LEN[id] ? grip(id, light) : CORE[id](light));
+  // Frame parts, blockout shapes until the phase 4 models: at M, scaled with their size. A ring and a deck
+  // have their origin at the middle of their top face; a strut runs along x from 0 to len; a foot hangs below 0.
+  const FR = { ring: { r: 0.62, h: 0.24 }, deck: { w: 2.4, d: 3.6, h: 0.32 }, strut: 1.25 };
+  function framePart(id) {
+    const g = new THREE.Group();
+    if (id === "ring") { // a slewing ring: dark race under a white turntable, a light band round the joint
+      const { r, h } = FR.ring;
+      g.add(mesh(new THREE.CylinderGeometry(r * 1.06, r * 1.1, h * 0.45, 40), MAT.dark, 0, -h * 0.78, 0));
+      g.add(mesh(new THREE.CylinderGeometry(r, r, h * 0.55, 40), MAT.panel, 0, -h * 0.28, 0));
+      g.add(ring(r * 1.03, 0.022, light, 0, -h * 0.55, 0, "y"));
+      g.add(box(r * 0.9, 0.1, r * 0.5, MAT.metal, -r * 0.25, 0.04, 0, 0.03)); // the saddle the weapon sits in
+      return { g, len: 0 };
+    }
+    if (id === "deck") { // a flat platform: white top, dark under-tray, a light line down each side
+      const { w, d, h } = FR.deck;
+      g.add(box(w, h * 0.6, d, MAT.panel, 0, -h * 0.3, 0, 0.08));
+      g.add(box(w * 0.92, h * 0.4, d * 0.92, MAT.dark, 0, -h * 0.8, 0, 0.05));
+      for (const z of [-1, 1]) g.add(box(w * 0.7, 0.03, 0.03, light, 0, -h * 0.3, z * (d / 2 + 0.005), 0.01));
+      g.add(box(w * 0.3, h * 0.25, d * 0.3, MAT.metal, 0, -h * 1.05, 0, 0.04)); // the reactor's housing underneath
+      return { g, len: 0 };
+    }
+    if (id === "strut") { // a plain leg segment: a satin tube between two dark collars
+      const L = FR.strut;
+      g.add(cyl(0.075, L, MAT.satin, L / 2));
+      g.add(cyl(0.12, 0.14, MAT.dark, 0.07)); g.add(cyl(0.12, 0.14, MAT.dark, L - 0.07));
+      return { g, len: L };
+    }
+    g.add(mesh(new THREE.CylinderGeometry(0.1, 0.14, 0.16, 16), MAT.dark, 0, -0.08, 0)); // foot: an ankle and a flat pad
+    g.add(mesh(new THREE.CylinderGeometry(0.3, 0.34, 0.08, 24), MAT.panel, 0, -0.2, 0));
+    return { g, len: 0 };
+  }
+  // Where things sit on a frame part, in its own frame (before its size): the weapon or ring a hold
+  // socket carries, and where a leg starts and which way it runs (down and out from the middle).
+  function frameSock(id, k) {
+    if (id === "ring") {
+      if (k === "end") return { at: new THREE.Vector3(-FR.ring.r * 0.45, 0.1, 0) };
+      const n = +k.slice(3) - 1, a = Math.PI / 2 + n * Math.PI * 2 / 3, r = FR.ring.r * 0.8;
+      return { at: new THREE.Vector3(Math.cos(a) * r, -FR.ring.h, Math.sin(a) * r), out: new THREE.Vector3(Math.cos(a), 0, Math.sin(a)) };
+    }
+    if (id === "deck") {
+      const { w, d, h } = FR.deck;
+      if (k.startsWith("mount")) return { at: new THREE.Vector3(-w * 0.12, 0, [0.16, -0.16, 0.47, -0.47][+k.slice(5) - 1] * d) }; // in a row across the deck, all facing the foes
+      const n = +k.slice(3) - 1, sx = n < 2 ? 1 : -1, sz = n % 2 ? -1 : 1;
+      return { at: new THREE.Vector3(sx * w * 0.4, -h, sz * d * 0.4), out: new THREE.Vector3(sx, 0, sz).normalize() };
+    }
+    return null;
+  }
   const extCache = new Map();
   function extOf(id, mk = 1) { // a module's bounds in its own frame: from its model at this Mark, else the blockout's (thickness included)
-    const me = modelExt(id, mk);
+    const me = FRAME[id] ? null : modelExt(id, mk);
     if (me) return me;
     if (!extCache.has(id)) {
-      const p = makePart(id); p.g.scale.set(1, THICK, THICK); p.g.updateMatrixWorld(true);
+      const p = makePart(id); if (!FRAME[id]) p.g.scale.set(1, THICK, THICK); p.g.updateMatrixWorld(true);
       extCache.set(id, { b: new THREE.Box3().setFromObject(p.g), len: p.len }); disposeTree(p.g);
     }
     return extCache.get(id);
@@ -640,6 +687,26 @@ export function createArena(canvas) {
     if (on) { const r = ring(0.2 * nf, 0.03, light, 0, 0, 0, dy ? "y" : "z"); r.position.copy(n.position); holder.add(r); }
   }
 
+  // A child on a frame part: { pos, q } in the parent's frame, and fq, the way its legs run (so a foot can sit flat).
+  const X = new THREE.Vector3(1, 0, 0), DOWN = new THREE.Vector3(0, -1, 0);
+  function frameSeat(pid, cid, par, k, ext, f) {
+    const pf = par.f || 1, fq = par.fq || new THREE.Quaternion();
+    if (pid === "strut") { // along the leg: another strut carries on, a foot turns flat to the floor
+      const q = cid === "foot" ? fq.clone().invert() : new THREE.Quaternion();
+      return { pos: new THREE.Vector3(par.len, 0, 0), q, fq: cid === "foot" ? new THREE.Quaternion() : fq.clone() };
+    }
+    const s = frameSock(pid, k); if (!s) return null;
+    const at = s.at.clone().multiplyScalar(pf);
+    if (s.out) { // a leg socket: down and a little out
+      if (cid === "foot") return { pos: at, q: new THREE.Quaternion(), fq: new THREE.Quaternion() };
+      const q = new THREE.Quaternion().setFromUnitVectors(X, s.out.clone().multiplyScalar(0.45).add(DOWN).normalize());
+      return { pos: at, q, fq: q.clone() };
+    }
+    if (cid === "ring") return { pos: at.add(new THREE.Vector3(0, FR.ring.h * f, 0)), q: new THREE.Quaternion() }; // a ring on a deck: its turntable on top
+    const lift = 0.16 * Math.min(pf, f); // a weapon: on a short post, its underside clear of the top
+    return { pos: at.add(new THREE.Vector3(0, lift - ext.b.min.y, 0)), q: new THREE.Quaternion(), post: lift, at: s.at.clone().multiplyScalar(pf) };
+  }
+
   // The joints an active link runs through: a child's joint when its parent is in the same link.
   function linkJoints(build, only) {
     const out = new Set();
@@ -652,15 +719,17 @@ export function createArena(canvas) {
   }
   function buildWeapon(build, peak, held, hl, oc = {}, heldZ = "M") {
     // A gentle droop: each spine joint tilts up to 6 degrees, more for a heavy, tip-heavy weapon; spears run nearly straight.
-    const ph = build.length ? physics(build) : null, hd = build.find((m) => HEADS[m.id]);
+    const W = hasFrame(build) ? weaponsOf(build) : null;
+    const ph = W ? (W[0] ? physics(W[0].sub) : null) : build.length ? physics(build) : null, hd = build.find((m) => HEADS[m.id]);
     const droop = ph ? -THREE.MathUtils.degToRad(6) * THREE.MathUtils.clamp((ph.balance - 0.3) / 0.5, 0, 1) * Math.min(1, ph.mass / 12) * (hd && baseOf(hd.id) === "point" ? 0.3 : 1) : 0;
     const lit = held ? new Set() : linkJoints(build, hl);
     disposeTree(body); body.clear(); markers = [];
     root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.scale.setScalar(1); body.position.set(0, 0, 0);
     laserEdge = null;
-    const spins = [], rotors = [], floats = [], main = new Set(mainChain(build)), nodes = new Map(), boxes = [];
+    const spins = [], rotors = [], floats = [], nodes = new Map(), boxes = [], tips = [];
+    const main = new Set(W ? W.flatMap((w) => mainChain(w.sub).map((j) => w.idx[j])) : mainChain(build)); // each weapon's own spine
     const butt = new THREE.Group(); body.add(butt);
-    butt.add(box(0.4, 0.5, 0.5, MAT.dark, -0.14, 0, 0, 0.1)); butt.add(box(0.05, 0.05, 0.03, light, -0.14, 0, 0.26, 0.01));
+    if (!build.some((m) => m.p < 0 && FRAME[m.id])) { butt.add(box(0.4, 0.5, 0.5, MAT.dark, -0.14, 0, 0, 0.1)); butt.add(box(0.05, 0.05, 0.03, light, -0.14, 0, 0.26, 0.01)); } // a grip end, unless it stands on a frame
     nodes.set(-1, { holder: butt, ...BUTT });
     const tip = new THREE.Object3D(), tip2 = new THREE.Object3D(); butt.add(tip); butt.add(tip2);
     const fu = fusionOf(build), hyb = fu && MODELS.has(fu.id + "_1") ? fu.id : null, hi = build.findIndex((m) => HEADS[m.id]);
@@ -672,17 +741,21 @@ export function createArena(canvas) {
       const i = pending.splice(j, 1)[0], m = build[i], par = nodes.get(m.p);
       if (hyb && HEADS[m.id] && HEADS[build[m.p]?.id]) continue; // fused: the second head is part of the hybrid model
       const f = SIZES[sizeOf(m)].scale, vid = hyb && i === hi ? hyb : m.id, ext = sizedExt(extOf(vid, markOf(m.lvl || 0)), f); // two fused heads draw as one hybrid head
-      const jf = Math.min(f, par.f || 1);
+      const jf = Math.min(f, par.f || 1), pid = build[m.p]?.id, onFrame = !!FRAME[pid], isFrame = !!FRAME[m.id];
       let jl = 0.46 * jf;
-      if (m.k === "end" && m.p >= 0) {
+      if (onFrame) {} // frame sockets need no joint: legs and posts are drawn by frameSeat's caller
+      else if (m.k === "end" && m.p >= 0) {
         const rj = ext.model && par.model ? realJoint(pickJoint(build[m.p].id, m.id, i), Math.min(radiusOf(par.b), radiusOf(ext.b)) * 0.8, glows[0], ocTier(oc?.[m.id]) >= 6 || ocTier(oc?.[build[m.p].id]) >= 6, jf) : null;
         if (rj) { rj.g.position.x = par.len; par.holder.add(rj.g); jl = rj.len; }
         else { const b = bellows(); b.g.position.x = par.len; b.g.scale.set(jf, THICK * jf, THICK * jf); par.holder.add(b.g); }
         if (lit.has(i)) par.holder.add(ring(Math.max(0.3 * jf, Math.min(radiusOf(par.b), radiusOf(ext.b))), 0.03, light, par.len + jl / 2)); // a lit band: a link runs through this joint
       } else if (m.k !== "end") neck(par.holder, par, m.k, lit.has(i), f);
-      const st = seat(par, m.k, ext, main.has(i), jl, ext.model ? droop : BEND, f);
-      const holder = new THREE.Group(); holder.position.copy(st.pos); holder.rotation.z = st.bend;
-      if (m.r && m.k !== "end") { // spun on its socket in 15 degree steps, about the axis out of the parent through the attach point
+      const fs = onFrame ? frameSeat(pid, m.id, par, m.k, ext, f) : null;
+      const st = fs || seat(par, m.k, ext, main.has(i), jl, ext.model ? droop : BEND, f);
+      const holder = new THREE.Group(); holder.position.copy(st.pos); holder.rotation.z = st.bend || 0;
+      if (fs?.q) holder.quaternion.copy(fs.q);
+      if (fs?.post) { const w = Math.min(0.34 * f, ext.len * 0.5), post = box(w, fs.post + 0.04, w, MAT.metal, fs.at.x + Math.min(ext.len * 0.5, 0.5 * f), fs.at.y + fs.post / 2, fs.at.z, 0.03); par.holder.add(post); }
+      if (m.r && m.k !== "end" && !onFrame) { // spun on its socket in 15 degree steps, about the axis out of the parent through the attach point
         const [dx, dy, dz] = DIR[m.k], axis = new THREE.Vector3(dx, dy, dz).normalize(), q = new THREE.Quaternion().setFromAxisAngle(axis, m.r * Math.PI / 12);
         const a = st.pos.clone().add(ext.sock?.[OPP[m.k]] || ext.b.getCenter(new THREE.Vector3()));
         holder.position.copy(a).add(st.pos.clone().sub(a).applyQuaternion(q)); holder.quaternion.copy(q);
@@ -690,7 +763,7 @@ export function createArena(canvas) {
       let mount = holder;
       if (m.k === "field") { mount = new THREE.Group(); holder.add(mount); floats.push(mount); }
       par.holder.add(holder);
-      const p = makePart(m.id), real = realPart(vid, markOf(m.lvl || 0), ext, glows[ocTier(oc[m.id]) >= 6 ? 2 : ocTier(oc[m.id])], oc[m.id] || 0, !!m.evo, f);
+      const p = makePart(m.id), real = isFrame ? null : realPart(vid, markOf(m.lvl || 0), ext, glows[ocTier(oc[m.id]) >= 6 ? 2 : ocTier(oc[m.id])], oc[m.id] || 0, !!m.evo, f);
       if (real) {
         mount.add(real); disposeTree(p.g);
         real.traverse((c) => {
@@ -698,11 +771,12 @@ export function createArena(canvas) {
           const rp = c.name.match(/_(rail_up|rail_dn|tip|field)$/); if (rp) (rails ||= { k: 0 })[rp[1]] = c;
         });
       }
-      else { p.g.scale.set(f, THICK * f, THICK * f); mount.add(p.g); if (p.spin) spins.push(p.spin); }
+      else { p.g.scale.set(f, isFrame ? f : THICK * f, isFrame ? f : THICK * f); mount.add(p.g); if (p.spin) spins.push(p.spin); }
       if (p.float) floats.push(p.float);
       if (HEADS[m.id] && HEADS[build[m.p]?.id]) { tip2.removeFromParent(); tip2.position.set(p.tip * f, 0, 0); holder.add(tip2); tip2.userData.on = true; } // a hybrid's second head
+      else if (HEADS[m.id] && tips.length) { const tp = new THREE.Object3D(); tp.position.set(hyb && ext.model ? ext.len : p.tip * f, 0, 0); holder.add(tp); tips.push(tp); } // another weapon's head on the frame: its own muzzle
       else if (HEADS[m.id]) {
-        tip.removeFromParent(); tip.position.set(hyb && ext.model ? ext.len : p.tip * f, 0, 0); holder.add(tip);
+        tips.push(tip); tip.removeFromParent(); tip.position.set(hyb && ext.model ? ext.len : p.tip * f, 0, 0); holder.add(tip);
         if (hyb) { const mz = MUZZLE[hyb]; tip2.removeFromParent(); holder.add(tip2); tip2.position.set(mz ? ext.x0 + mz[0] * K * f : tip.position.x, mz ? mz[1] * K * f : 0, 0); } // where the hybrid's gun fires from
         if (fu?.id === "laser") { // the light blade: a light sheath along it, stretched out by Full beam
           const L = ext.len, ey = hyb ? 0 : ext.b.min.y - 0.03, edge = cap(0.045, L * 1.15, light, L * 0.6, ey, 0); edge.castShadow = false; holder.add(edge);
@@ -712,7 +786,7 @@ export function createArena(canvas) {
         const ticks = Math.min(15, Math.floor(peak / 2)); // a light for every two grades ever reached
         if (!real) for (let t = 0; t < ticks; t++) p.g.add(box(0.06, 0.16, 0.03, light, 0.2 + t * 0.12 + (baseOf(m.id) === "blade" ? 0.9 : 0.4), -0.12, m.id === "weight" ? 0.62 : m.id === "cleaver" ? 0.4 : 0.26, 0.01));
       }
-      nodes.set(i, { holder, mount, len: ext.len, b: ext.b, sock: ext.sock, model: !!ext.model, f });
+      nodes.set(i, { holder, mount, len: ext.len, b: ext.b, sock: ext.sock, model: !!ext.model, f, fq: fs?.fq || par.fq });
     }
     if (hl != null) { // the hovered link: outline the modules it runs through
       const x = synergies(build)[hl];
@@ -731,8 +805,9 @@ export function createArena(canvas) {
       const hf = SIZES[heldZ]?.scale || 1, ext = sizedExt(extOf(held, 1), hf);
       for (const o of openSockets(build, held, heldZ)) {
         const par = nodes.get(o.p); if (!par) continue;
-        const st = seat(par, o.k, ext, o.p === -1 || main.has(o.p), 0.46 * Math.min(hf, par.f || 1), ext.model ? droop : BEND, hf);
-        const mat = par.holder.matrixWorld.clone().multiply(new THREE.Matrix4().compose(st.pos, new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, st.bend)), new THREE.Vector3(1, 1, 1)));
+        const pid = build[o.p]?.id, fs = FRAME[pid] ? frameSeat(pid, held, par, o.k, ext, hf) : null;
+        const st = fs || seat(par, o.k, ext, o.p === -1 || main.has(o.p), 0.46 * Math.min(hf, par.f || 1), ext.model ? droop : BEND, hf);
+        const mat = par.holder.matrixWorld.clone().multiply(new THREE.Matrix4().compose(st.pos, fs?.q || new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, st.bend)), new THREE.Vector3(1, 1, 1)));
         const wb = ext.b.clone().applyMatrix4(mat);
         if (!o.insert && boxes.some((b) => b.intersectsBox(wb))) continue; // it would run into another module
         const g = new THREE.Group(); g.applyMatrix4(mat);
@@ -746,7 +821,7 @@ export function createArena(canvas) {
       }
     }
     const halos = []; body.traverse((c) => { if (c.userData.halo) halos.push(c); });
-    parts = { spins, rotors, floats, halos, tip, tip2, size: all.getSize(new THREE.Vector3()), center: all.getCenter(new THREE.Vector3()) };
+    parts = { spins, rotors, floats, halos, tip, tip2, tips, framed: !!W, minY: all.min.y, size: all.getSize(new THREE.Vector3()), center: all.getCenter(new THREE.Vector3()) };
   }
 
   // turning the weapon at the bench, and picking sockets
@@ -858,7 +933,8 @@ export function createArena(canvas) {
     const struck = fight && (o.shots || 0) !== lastShots; lastShots = o.shots || 0;
     const altStruck = fight && !!o.alt && (o.alt.shots || 0) !== lastAlt; lastAlt = o.alt?.shots || 0;
     // whichever head is the gun draws the beam: the main head, or a hybrid's second head (gunblade, railspear)
-    const gun = !o.melee ? { tip: parts.tip, tracer: o.tracer, struck, rate } : o.alt?.head === "barrel" ? { tip: parts.tip2, tracer: o.alt.tracer, struck: altStruck, rate: Math.max(0.2, o.alt.rate || 1) } : null;
+    if (struck && parts.tips.length > 1) muzzleAt = (muzzleAt + 1) % parts.tips.length; // on a frame the weapons take turns at the beam
+    const gun = !o.melee ? { tip: parts.tips[muzzleAt % Math.max(1, parts.tips.length)] || parts.tip, tracer: o.tracer, struck, rate } : o.alt?.head === "barrel" ? { tip: parts.tip2, tracer: o.alt.tracer, struck: altStruck, rate: Math.max(0.2, o.alt.rate || 1) } : null;
     const firing = fight && o.view.some((v) => v.foe.hp > 0);
     heat += ((firing ? 1 : 0) - heat) * Math.min(1, o.dt * (firing ? 3 : 1.2));
     spool += ((firing ? 1 : 0) - spool) * Math.min(1, o.dt * (firing ? 1.5 : 0.6));
@@ -912,12 +988,13 @@ export function createArena(canvas) {
         dx -= amp * (1.2 + 0.8 * n); rz += amp * 0.15 * Math.sin(t * 27.3 + 1.7); shake = amp * 0.3 * Math.sin(t * 29.9);
       }
       const back = Math.max(0, z.x / 2 - parts.center.x) * s; // anything hanging behind the butt stays on screen
-      root.position.set(-7.7 + dx + Math.min(back, 1.6), 1.9 + shake, 0.6);
+      if (parts.framed) rz = 0; // a frame stands: only the kick moves it
+      root.position.set(-7.7 + dx + Math.min(back, 1.6), parts.framed ? -parts.minY * s + 0.02 + shake : 1.9 + shake, 0.6);
       root.rotation.set(0, -0.16, rz, "XYZ");
     }
     if (echo) { echo.position.copy(body.position).add(v3.set(-0.8 + (o.echoHit || 0) * 0.5, 1.5 + Math.sin(t * 1.3) * 0.1, -2.4)); echo.rotation.z = 0.05 + Math.sin(t * 0.9) * 0.03; }
     root.updateMatrixWorld(true);
-    const tipW = parts.tip.getWorldPosition(new THREE.Vector3());
+    const tipW = parts.tips.length > 1 ? parts.tips.map((p) => p.getWorldPosition(new THREE.Vector3())).reduce((a, b) => (b.x > a.x ? b : a)) : parts.tip.getWorldPosition(new THREE.Vector3()); // foes line up past the furthest muzzle
 
     if (o.phase === "fight") {
       // foes line up in front of the weapon, nearest first

@@ -19,7 +19,24 @@ const STAGES = {
   endgame: { wave: 390, lvl: 300, grade: 30, oc: 8, scrap: 1e40, ws: { closes: 4, patentsEver: 79, bestEver: 390, patentBank: 6, patents: { start: 3, joint: 3, twin: 4, rework: 1 },
     patrons: { ottilie: 3, kestrel: 4, bram: 2, isak: 3, ludo: 2, hedda: 2, oskar: 5 }, patronSpent: 41, mastery: { flywheel: 820, lens: 820, capacitor: 480, coil: 210 } } },
 };
+// The mech stages: the Endgame numbers, with a frame built (all stages open in test mode).
+STAGES.mount = { ...STAGES.endgame, frame: 1 };
+STAGES.platform = { ...STAGES.endgame, frame: 2 };
 const STARTER = ["standard", "blade", "flywheel", "capacitor", "coil", "lens", "ratchet"];
+// An example frame: a braced ring with one weapon, or a deck on four legs with two rings and a third weapon.
+function frameBuild(s, stage) {
+  s.build = []; s.points = 999;
+  const gun = (at, head) => { const n = s.build.length; C.add(s, "flywheel", at, "L"); C.add(s, head, { p: n, k: "end" }, "L"); };
+  if (stage >= 2) {
+    C.add(s, "deck", null, "XL"); C.add(s, "ring", { p: 0, k: "mount1" }, "L"); C.add(s, "ring", { p: 0, k: "mount2" }, "L");
+    for (let i = 0; i < 4; i++) C.add(s, "strut", null, "L"); for (let i = 0; i < 4; i++) C.add(s, "foot", null, "L");
+    gun({ p: 1, k: "end" }, "blade"); gun({ p: 2, k: "end" }, "barrel"); gun({ p: 0, k: "mount3" }, "barrel");
+  } else {
+    C.add(s, "ring", null, "L"); for (let i = 0; i < 3; i++) C.add(s, "strut"); for (let i = 0; i < 3; i++) C.add(s, "foot");
+    gun({ p: 0, k: "end" }, "blade");
+  }
+  for (const id of ["capacitor", "lens", "coil", "ratchet", "capacitor", "lens"]) C.add(s, id);
+}
 
 export function mountTest(api) {
   const { s, restat, save, toFight, toBench, $ } = api;
@@ -37,7 +54,7 @@ export function mountTest(api) {
       <label>Module level <input type="number" id="tLvl" min="0" step="1"></label>
       <label>Overclocks each <input type="number" id="tOc" min="0" step="1"></label>
     </div>
-    <div class="row"><button class="btn" id="tApply">Apply</button><button class="btn" id="tUnlock" title="Every prestige node at its top rank, hybrids and every module size included">Unlock everything</button><button class="btn" id="tRich" title="10^600 scrap and build points to spare">Free scrap and points</button></div>
+    <div class="row"><button class="btn" id="tApply">Apply</button><button class="btn" id="tUnlock" title="Every prestige node at its top rank, hybrids, every module size and the frame parts included">Unlock everything</button><button class="btn" id="tRich" title="10^600 scrap and build points to spare">Free scrap and points</button></div>
     <div class="row"><button class="btn" id="tPat">+20 Patents</button><button class="btn" id="tAttune" title="Every module at Mk V and attuned, ready to evolve">Ready to evolve</button><button class="btn" id="tMastery" title="Every type at mastery 5">Mastery 5 for all</button><button class="btn" id="tEvo" title="Evolve (or un-evolve) every module that has an evolution">Toggle evolved</button></div>
     <h4>Play</h4>
     <div class="row">
@@ -51,10 +68,10 @@ export function mountTest(api) {
     $("tLvl").value = s.build.length ? Math.max(...s.build.map((m) => m.lvl || 0)) : 0;
     $("tOc").value = s.build.length ? Math.max(0, ...s.build.map((m) => C.ocOf(s, m.id))) : 0;
   };
-  const setLevels = (lvl) => { for (const m of s.build) { m.lvl = lvl; m.ms = C.milestonesOpen(lvl); } }; // every milestone its level allows, so the Mark shows
+  const setLevels = (lvl) => { for (const m of s.build.filter(C.levels)) { m.lvl = lvl; m.ms = C.milestonesOpen(lvl); } }; // every milestone its level allows, so the Mark shows
   const setOc = (n) => { for (const m of s.build) { if (n > 0) s.oc[m.id] = n; else delete s.oc[m.id]; s.ocSeen[C.ocFamily(m.id)] = true; } };
   const setWave = (w) => { s.wave = Math.max(1, w | 0); s.best = Math.max(s.best, s.wave); s.bossBest = Math.max(s.bossBest || 0, s.wave); };
-  const unlock = () => { for (const [k, n] of Object.entries(C.TREE)) s.perks[k] = n.max === 99 ? Math.max(s.perks[k] || 0, 10) : n.max; s.marks = Math.max(s.marks, 1e6); s.marksEver = Math.max(s.marksEver || 0, 1e6); s.allSizes = true; };
+  const unlock = () => { for (const [k, n] of Object.entries(C.TREE)) s.perks[k] = n.max === 99 ? Math.max(s.perks[k] || 0, 10) : n.max; s.marks = Math.max(s.marks, 1e6); s.marksEver = Math.max(s.marksEver || 0, 1e6); s.allStages = true; };
   const rich = () => { s.scrap = s.scrap.max(C.Big.fromLog(600)); s.points = Math.max(s.points, 999); };
   const done = () => { restat(); save(); fill(); };
   el.addEventListener("click", (e) => {
@@ -64,7 +81,8 @@ export function mountTest(api) {
       if (b.dataset.stage === "fresh") { Object.assign(s, C.newState()); toBench(); done(); return; }
       unlock(); rich();
       Object.assign(s, { closes: 0, patentsEver: 0, patents: {}, patentBank: 0, patrons: {}, patronSpent: 0, pacts: {}, mastery: {} }, S.ws ? JSON.parse(JSON.stringify(S.ws)) : {});
-      if (!s.build.length) { s.points = 999; for (const id of STARTER) C.add(s, id); }
+      if (S.frame) frameBuild(s, S.frame);
+      else if (!s.build.length || C.hasFrame(s.build)) { s.build = []; s.points = 999; for (const id of STARTER) C.add(s, id); }
       setLevels(S.lvl); setOc(S.oc); s.grade = s.peak = S.grade; s.scrap = s.scrap.max(C.Big.of(S.scrap)); setWave(S.wave); s.wave = S.wave;
       if (S.ws?.patrons?.ottilie && !s.rack[0]?.dmg) { const st = C.stats(s); s.rack.unshift({ name: "Test echo", kind: "Sword", parts: [], grade: s.grade, best: s.wave, at: Date.now(), dmg: st.dmg * 0.6, dmgExp: st.dmgExp, rate: st.rate, crit: st.crit, critX: st.critX }); }
       toFight(); done(); return;
