@@ -306,7 +306,7 @@ function hud3d(dt) {
     cx.fillStyle = f < 0.25 ? COL.accent : COL.dark; cx.fillRect(0, 0, W * f, 3);
     cx.fillStyle = COL.muted;
   }
-  const lab = fight ? (C.isBoss(fight.n) ? `WAVE ${fight.n}  ·  WARDEN` : `WAVE ${fight.n}  ·  ${fight.foes.length} LEFT`) : `WAVE ${s.wave}`;
+  const lab = (fight ? (C.isBoss(fight.n) ? `WAVE ${fight.n}  ·  WARDEN` : `WAVE ${fight.n}  ·  ${fight.foes.length} LEFT`) : `WAVE ${s.wave}`) + traitTag(fight);
   cx.fillText(lab, 16, 16);
   if (fight) { const tt = Math.max(0, fight.t).toFixed(1) + " s"; cx.fillText(tt, W - 16 - cx.measureText(tt).width, 16); }
   if (s.grade) { cx.fillStyle = COL.fg; cx.font = `300 28px "Helvetica Neue", Helvetica, Arial, sans-serif`; cx.fillText("+" + s.grade, 16, 36); cx.font = `500 11px "Helvetica Neue", Helvetica, Arial, sans-serif`; }
@@ -359,7 +359,7 @@ function draw(dt) {
     cx.fillStyle = f < 0.25 ? COL.accent : COL.dark; cx.fillRect(0, 0, W * f, 3);
     cx.fillStyle = COL.muted;
   }
-  const lab = fight ? (C.isBoss(fight.n) ? `WAVE ${fight.n}  ·  WARDEN` : `WAVE ${fight.n}  ·  ${fight.foes.length} LEFT`) : `WAVE ${s.wave}`;
+  const lab = (fight ? (C.isBoss(fight.n) ? `WAVE ${fight.n}  ·  WARDEN` : `WAVE ${fight.n}  ·  ${fight.foes.length} LEFT`) : `WAVE ${s.wave}`) + traitTag(fight);
   cx.fillText(lab, 16, 16);
   if (fight) { const tt = Math.max(0, fight.t).toFixed(1) + " s"; cx.fillText(tt, W - 16 - cx.measureText(tt).width, 16); }
 
@@ -776,6 +776,15 @@ function safety() {
   return out.join(". ") + ".";
 }
 
+// Past the stage marks: what the foes ask for, and whether this build answers it.
+const cutTxt = (L) => (L < 2 ? `−${Math.round(100 * (1 - 10 ** -L))}%` : `×1/${fmt(C.Big.fromLog(L))}`);
+const traitTag = (f) => {
+  if (!f || !(f.heavy || f.cover)) return "";
+  const out = [];
+  if (f.heavy) out.push(st?.braced ? "HEAVY FOES, BRACED" : `HEAVY FOES: UNBRACED HITS ${cutTxt(f.heavy)}`);
+  if (f.cover) out.push(st?.streams?.length ? "SWARMS IN COVER, CROSSFIRE" : `SWARMS IN COVER: LONE HITS ${cutTxt(f.cover)}`);
+  return "  ·  " + out.join("  ·  ");
+};
 const benchLine = () => C.hasFrame(s.build)
   ? `THE WORKBENCH  ·  ${C.weaponsOf(s.build).length} WEAPONS ON THE FRAME  ·  ${s.points} POINTS  ·  ${C.framePointsLeft(s)} FRAME POINTS LEFT`
   : `THE WORKBENCH  ·  ${s.build.length} OF ${C.slotsOf(s)} SLOTS  ·  ${s.points} POINTS LEFT`;
