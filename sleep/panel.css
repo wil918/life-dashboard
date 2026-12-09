@@ -85,3 +85,6 @@ body.sleep-mode #sleepBtn { color: #ffb37a; }
 .sl-log { margin: 0; max-width: 460px; max-height: 160px; overflow: auto; text-align: left; white-space: pre-wrap; font: 12px/1.45 ui-monospace, Menlo, monospace; color: var(--holo-dim); text-shadow: none; }
 .sl-wake-row { display: grid; gap: 8px; justify-items: end; max-width: 400px; text-align: right; color: var(--holo-dim); font-size: 16px; }
 .sl-code { display: block; text-align: left; user-select: all; padding: 6px 10px; border: 1px solid var(--holo-line); border-radius: 2px; font: 12px/1.4 ui-monospace, Menlo, monospace; color: var(--holo); text-shadow: none; word-break: break-all; }
+.sl-sum { margin: 0; font-size: 54px; letter-spacing: .08em; color: #f2fbff; font-variant-numeric: tabular-nums; }
+.sl-sum-form { justify-content: center; width: auto; }
+.sl-answer { width: 150px; text-align: center; }
