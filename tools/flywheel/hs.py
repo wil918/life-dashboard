@@ -20,11 +20,12 @@ SOLVER = 'MANIFOLD'
 
 def mats():
     if "hsDark" in fly.M: return
+    fly.mat("armW", (0.8, 0.81, 0.82), 0.22, coat=0.85)
     fly.mat("hsDark", (0.02, 0.022, 0.026), 0.42, metal=0.35)
     fly.mat("hsGraph", (0.12, 0.125, 0.135), 0.34, coat=0.4)
     fly.mat("hsLight", (0.7, 0.85, 1.0), 0.3, emit=(0.55, 0.78, 1.0), estr=10)
     fly.mat("hsBrush", (0.75, 0.76, 0.78), 0.22, metal=1.0)
-    for n in ("shellL", "whiteS", "hsGraph", "hsDark", "hsBrush"):
+    for n in ("shellL", "whiteS", "hsGraph", "hsDark", "hsBrush", "armW"):
         if n in fly.M: soften(fly.M[n], 0.005)
 
 def soften(m, r):
@@ -133,21 +134,68 @@ class Shell:
         return c
 
     # ---------- features ----------
-    def gap(self, pts, w=0.024, depth=0.05, closed=False, m="hsDark", into=None):
-        return self._cutter(*self._path(pts, w, depth, 0.1, closed=closed), m=m, into=into)
+    def gap(self, pts, w=0.024, depth=0.05, closed=False, m="hsDark", into=None, at=0.0):
+        return self._cutter(*self._path(pts, w, depth - at, 0.1 + at, closed=closed), m=m, into=into)
 
-    def pocket(self, lo, hi, z0, z1, depth=0.035, m="hsDark", into=None):
-        return self._cutter(*self._patch(lo, hi, z0, z1, -depth, 0.12), m=m, into=into)
+    def pocket(self, lo, hi, z0, z1, depth=0.035, m="hsDark", into=None, at=0.0):
+        return self._cutter(*self._patch(lo, hi, z0, z1, at - depth, at + 0.12), m=m, into=into)
 
-    def circle(self, a, z, r, w=0.012, depth=0.02, into=None):
+    def circle(self, a, z, r, w=0.012, depth=0.02, into=None, at=0.0):
         """An engraved ring mark."""
         da = self.deg(r, z, a); pts = [(a + da * math.cos(math.radians(t)), z + r * math.sin(math.radians(t))) for t in range(0, 360, 12)]
-        return self.gap(pts, w=w, depth=depth, closed=True, into=into)
+        return self.gap(pts, w=w, depth=depth, closed=True, into=into, at=at)
 
-    def vent(self, a0, a1, z0, z1, n, w=0.018, depth=0.03, into=None):
+    def vent(self, a0, a1, z0, z1, n, w=0.018, depth=0.03, into=None, at=0.0):
         """Short parallel slots stacked up: a grille."""
         for k in range(n):
-            z = z0 + (z1 - z0) * k / max(n - 1, 1); self.gap([(a0, z), (a1, z)], w=w, depth=depth, into=into)
+            z = z0 + (z1 - z0) * k / max(n - 1, 1); self.gap([(a0, z), (a1, z)], w=w, depth=depth, into=into, at=at)
+
+    def hole(self, a, z, r, into, at=0.0, depth=0.2):
+        """A round cut along the surface normal, e.g. a window in armour over a port."""
+        n = self.n(a, z); p = self.p(a, z, at)
+        bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=r, depth=depth, location=p)
+        c = bpy.context.object; c.rotation_mode = 'QUATERNION'; c.rotation_quaternion = n.to_track_quat('Z', 'Y'); link(c, "hsDark")
+        c.hide_render = True; c.hide_viewport = True
+        for t in (into if isinstance(into, (list, tuple)) else [into]): self.cuts.append((t, c))
+        return c
+
+    # ---------- armour: separate plates standing off the shell ----------
+    def armour(self, lo, hi, z0, z1, off, th, cols=4, ridge=None, m="armW", bevel=0.006, step=0.03):
+        """A plate over the shell: faceted across (cols straight columns), flowing along z,
+        `off` (number or f(z)) clear of the surface, `ridge(a)` raising it along a crease."""
+        nz = max(2, int(abs(z1 - z0) / step)); zs = [z0 + (z1 - z0) * i / nz for i in range(nz + 1)]
+        V_, F = [], []
+        def idx(l, i, j): return l * (nz + 1) * (cols + 1) + i * (cols + 1) + j
+        for l in (0, 1):
+            for z in zs:
+                a0, a1 = lo(z), hi(z)
+                if a1 - a0 < 0.6: m_ = (a0 + a1) / 2; a0, a1 = m_ - 0.3, m_ + 0.3
+                o = off(z) if callable(off) else off
+                for j in range(cols + 1):
+                    a = a0 + (a1 - a0) * j / cols; r = ridge(a, z) if ridge else 0.0
+                    V_.append(self.p(a, z, o + r - (th if l == 0 else 0.0)))
+        for i in range(nz):
+            for j in range(cols):
+                F.append((idx(1, i, j), idx(1, i, j + 1), idx(1, i + 1, j + 1), idx(1, i + 1, j)))
+                F.append((idx(0, i, j), idx(0, i + 1, j), idx(0, i + 1, j + 1), idx(0, i, j + 1)))
+        loop = [(0, j) for j in range(cols)] + [(i, cols) for i in range(nz)] + [(nz, j) for j in range(cols, 0, -1)] + [(i, 0) for i in range(nz, 0, -1)]
+        for k in range(len(loop)):
+            (i0, j0), (i1, j1) = loop[k], loop[(k + 1) % len(loop)]
+            F.append((idx(0, i0, j0), idx(0, i1, j1), idx(1, i1, j1), idx(1, i0, j0)))
+        o = _obj("armour", V_, F, m)
+        b = o.modifiers.new("b", 'BEVEL'); b.width = bevel; b.segments = 3; b.limit_method = 'ANGLE'; b.angle_limit = math.radians(16)
+        es = o.modifiers.new("es", 'EDGE_SPLIT'); es.split_angle = math.radians(14)
+        return o
+
+    def hinge(self, a, z, off, length=0.08, r=0.02):
+        """A knuckle joining an armour plate's edge to the shell: graphite barrel, chrome caps."""
+        n, up, rt = self.frame(a, z); c = self.p(a, z, off * 0.5)
+        bpy.ops.mesh.primitive_cylinder_add(vertices=20, radius=r, depth=length, location=c)
+        o = bpy.context.object; o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = rt.to_track_quat('Z', 'Y'); smooth(link(o, "hsGraph"), 0.004)
+        for q in (-1, 1):
+            bpy.ops.mesh.primitive_cylinder_add(vertices=20, radius=r * 0.8, depth=0.012, location=c + rt * q * (length / 2 + 0.006))
+            e = bpy.context.object; e.rotation_mode = 'QUATERNION'; e.rotation_quaternion = rt.to_track_quat('Z', 'Y'); smooth(link(e, "chrome"))
+        _box(self.p(a, z, off * 0.25), rt, up, n, length * 0.5, 0.03, off * 0.6, "hsDark")
 
     def plate(self, lo, hi, z0, z1, th=0.02, sink=0.03, m=None, bevel=0.005):
         o = _obj("hs_plate", *self._patch(lo, hi, z0, z1, -sink, th), m or self.m)
@@ -206,15 +254,42 @@ class Shell:
             sd = n.cross(tg).normalized()
             _box(p + n * (o / 2 + 0.005), tg, sd, n, 0.035, r * 2.6, o + 0.01, "hsGraph", bevel=0.003)
 
-    def finish(self):
+    def finish(self, split_self=True):
+        done = []
+        for t, c in self.cuts:          # edge split leaves the mesh open, so it has to come after the booleans
+            if t not in done and "es" in t.modifiers: t.modifiers.remove(t.modifiers["es"])
+            if t not in done: done.append(t)
         done = []
         for t, c in self.cuts:
             md = t.modifiers.new("hs", 'BOOLEAN'); md.operation = 'DIFFERENCE'; md.object = c
             md.solver = SOLVER; md.material_mode = 'TRANSFER'
             if t not in done: done.append(t)
-        for t in done + ([self.ob] if self.ob not in done else []):
+        for t in done + ([self.ob] if self.ob not in done and split_self else []):
             es = t.modifiers.new("es", 'EDGE_SPLIT'); es.split_angle = math.radians(32)
         return self.ob
+
+class LoftShell(Shell):
+    """A mech3.loft limb (centre line a->b, ellipse radii per t) in the same (angle, z) terms:
+    z is t along the axis, angle 0 = front, + toward +x. k allows for the subsurf shrinking it."""
+    def __init__(self, ob, a, b, radii, side=(1, 0, 0), k=0.9, m="shellL"):
+        self.ob, self.m, self.cuts = ob, m, []
+        self.a, self.b, self.radii, self.k = Vector(a), Vector(b), radii, k
+        ax = (self.b - self.a).normalized(); self.ax = ax
+        self.u = (Vector(side) - ax * Vector(side).dot(ax)).normalized(); self.w = ax.cross(self.u)
+    def _r(self, t):
+        R = self.radii
+        if t <= R[0][0]: return R[0][1:]
+        for p, q in zip(R, R[1:]):
+            if t <= q[0]:
+                f = (t - p[0]) / (q[0] - p[0]); return tuple(p[i] + (q[i] - p[i]) * f for i in (1, 2, 3))
+        return R[-1][1:]
+    def p(self, a, z, off=0.0):
+        rx, ry, dy = self._r(z); th = math.radians(90 - a)
+        c = self.a + (self.b - self.a) * z + Vector((0, dy, 0))
+        return c + self.u * ((rx * self.k + off) * math.cos(th)) + self.w * ((ry * self.k + off) * math.sin(th))
+    def deg(self, length, z, a=0.0):
+        r = (self.p(a + 5, z) - self.p(a - 5, z)).length / math.radians(10)
+        return math.degrees(length / max(r, 1e-3))
 
 def pw(tab, z):
     """Piecewise-linear lookup in [(z, value)]."""

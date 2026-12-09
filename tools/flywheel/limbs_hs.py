@@ -60,7 +60,7 @@ def thigh(s, ob, TR, TB):
     # upper front, over the hip: a grille of short slots and a light dash
     S.vent(A(-52), A(-34), 7.28, 7.52, 4, w=0.016, depth=0.03)
     S.slot([(A(-30), 7.62), (A(-12), 7.55)], w=0.02)
-    return S.finish()
+    S.finish(); return S
 
 # ---------------------------------------------------------------- calf
 def calf(s, ob, SR, CB, zb, zk):
@@ -97,7 +97,7 @@ def calf(s, ob, SR, CB, zb, zk):
     S.slot([(A(-96), zb + 1.45), (A(-96), zb + 1.8)], w=0.02)
     S.circle(A(-96), zb + 1.95, 0.03)
     for a, z in ((-60, zk - 0.6), (60, zk - 0.6)): S.bolt(A(a), z, 0.03)
-    return S.finish()
+    S.finish(); return S
 
 # ---------------------------------------------------------------- foot
 def foot(s, ob, a, toe):
@@ -144,7 +144,7 @@ def upperarm(s, ob, UA):
     # triceps as ribs at the back, a port on the outside
     S.flutes(A(150), A(210), zbm + 0.2, zm - 0.1, 7, w=0.03, depth=0.014)
     S.port(A(92), zbm + 0.4, 0.058, depth=0.035)
-    return S.finish()
+    S.finish(); return S
 
 def forearm(s, ob, FA):
     S = Shell(ob, FA, [])
@@ -166,4 +166,4 @@ def forearm(s, ob, FA):
     S.port(A(150), zt - 0.36, 0.05, depth=0.032)
     S.flutes(A(160), A(215), zbm + 0.45, zt - 0.5, 6, w=0.026, depth=0.012)
     S.bolt(A(100), zt - 0.36, 0.026); S.bolt(A(120), zbm + 0.4, 0.026)
-    return S.finish()
+    S.finish(); return S

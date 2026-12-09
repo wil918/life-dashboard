@@ -15,7 +15,9 @@ from fly import link, smooth
 import mech6 as M
 from mech7 import patch, surf
 import mech8
-import hs, limbs_hs as LH
+import hs, limbs_hs as LH, limbs_armour as LA
+import os as _os
+ARMOUR = _os.environ.get("ARMOUR", "1") == "1"
 from mech8 import dot
 L, D, J = "shellL", "chrome", "chrome"
 mech8.J = J
@@ -123,7 +125,8 @@ def leg(s):
     th = sculpt(TR, TB, L); SHELLS[("thigh", s)] = th
     slice_(th, V(X(5.0), -0.4, 4.85), (0, 0.45, -1))           # thigh ends lower at the front, over the knee
     # lines: a diagonal from the inner top down across the front, a long side line, the twist cut
-    LH.thigh(s, th, TR, TB)
+    St = LH.thigh(s, th, TR, TB)
+    if ARMOUR: LA.thigh(s, St)
     for o in set(bpy.data.objects) - before: o.location += TOFF(s)     # the thigh shell and its lines move as one
     # knee section: an axle across, side discs, a light angled cap, pistons behind
     rod(k + V(-0.34, 0.02, 0), k + V(0.34, 0.02, 0), 0.2, J)
@@ -142,7 +145,8 @@ def leg(s):
     sh = sculpt(SR, CB, L); SHELLS[("calf", s)] = sh
     slice_(sh, V(XS(zk), Y(zk), zk - 0.15), (0, 0.55, 1))
     slice_(sh, V(XS(zb), Y(zb), zb + 0.4), (0, -0.5, -1))
-    LH.calf(s, sh, SR, CB, zb, zk)
+    Sc = LH.calf(s, sh, SR, CB, zb, zk)
+    if ARMOUR: LA.calf(s, Sc, zb, zk)
     # ankle section: a stack of dark rings with gaps, the ball, foot and fins
     for i in range(3): ring(V(a.x, a.y, a.z + 0.45 - 0.11 * i), 0.17 - 0.01 * i, 0.04, (0, 0, 1), m=D)
     rod(V(a.x, a.y, a.z + 0.55), V(a.x, a.y, a.z), 0.1, J)
@@ -150,6 +154,7 @@ def leg(s):
     toe = a + V(0, -0.32, -1.35)
     ft = M.limb(a - V(0, 0, 0.12), toe, [(0, 0.22, 0.24, 0), (0.55, 0.18, 0.16, 0), (1.0, 0.05, 0.05, 0)], m=L, side=(1, 0, 0)); SHELLS[("foot", s)] = ft
     LH.foot(s, ft, a, toe)
+    if ARMOUR: LA.foot(s, ft, a, toe)
     plate(a + V(0, 0.14, 0.0), a + V(0, 0.3, -1.0), 0.22, 0.06, V(0, 1, 0), V(1, 0, 0), th=0.05, m=D, tip=0.06, cham=0.5)
     for q in (-1, 1):
         plate(a + V(q * 0.16, 0.08, 0.15), a + V(q * 1.08, 0.55, 0.98), 0.42, 0.1, V(q * 0.45, -0.95, 0), V(0, 0, 1), th=0.04, m=L, tip=0.12, cham=0.5)   # swept back
@@ -176,7 +181,8 @@ def arm(s):
     for q in (-1, 1):
         bpy.ops.mesh.primitive_cylinder_add(vertices=28, radius=0.16, depth=0.05, location=el + V(q * 0.18, 0, 0)); o = bpy.context.object
         o.rotation_euler = (0, math.pi / 2, 0); smooth(link(o, D), 0.02)
-    LH.upperarm(s, ua, UA); LH.forearm(s, fa, FA)
+    Su = LH.upperarm(s, ua, UA); Sf = LH.forearm(s, fa, FA)
+    if ARMOUR: LA.upperarm(s, Su); LA.forearm(s, Sf)
     # shoulder: an angled cap over the joint
     # (shoulder plate removed so the frosted cap shows)
     #    plate(sh + V(s * 0.08, 0, 0.42), sh + V(s * 0.28, 0, -0.6), 0.66, 0.5, V(s, 0, 0.25), V(0, 1, 0), th=0.06, off=0.24, m=L, tip=0.3, cham=0.45)
