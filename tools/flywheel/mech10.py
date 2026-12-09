@@ -326,10 +326,17 @@ def muscles(s):
     k = KNEE(s)
     lerp = lambda z, z0, z1, a, b: a + (b - a) * min(1, max(0, (z - z0) / (z1 - z0)))
     # gluteus maximus: a diagonal shell, from beside the spine down and out toward the strap
-    band(Pv, PB, lambda z: s * lerp(z, 7.85, 9.0, 112, 150), lambda z: s * lerp(z, 7.85, 9.0, 168, 177), 7.85, 9.0, "whiteS", off=0.07, th=0.05)
-    band(TR, TB, lambda z: s * lerp(z, 7.2, 8.0, 100, 118), lambda z: s * lerp(z, 7.2, 8.0, 135, 172), 7.2, 8.0, "whiteS", off=0.07, th=0.05)
+    gp = band(Pv, PB, lambda z: s * lerp(z, 7.85, 9.0, 112, 150), lambda z: s * lerp(z, 7.85, 9.0, 168, 177), 7.85, 9.0, "whiteS", off=0.07, th=0.05)
+    gt = band(TR, TB, lambda z: s * lerp(z, 7.2, 8.0, 100, 118), lambda z: s * lerp(z, 7.2, 8.0, 135, 172), 7.2, 8.0, "whiteS", off=0.07, th=0.05)
+    # keep a clear gap where the buttock plate meets the top of the thigh: each plate is cut back by an inflated
+    # copy of the other body part, so the two read as separate pieces with a dark line between them
+    GAP = 0.09
+    for plate_, rows_, bumps_ in ((gp, TR, TB), (gt, Pv, PB)):
+        big = [(r[0], r[1] + GAP + 0.05, r[2] + GAP + 0.05, *r[3:]) for r in rows_]
+        cu = sculpt(big, bumps_, "dark"); cu.hide_render = True; cu.hide_viewport = True
+        mb = plate_.modifiers.new("gap", 'BOOLEAN'); mb.operation = 'DIFFERENCE'; mb.object = cu; mb.solver = 'EXACT'
     for t in (0.3, 0.62):      # fibre lines: thin chrome inlays running the same diagonal
-        z0, z1 = 7.5 + 0.2 * t, 8.75 + 0.15 * t
+        z0, z1 = 7.98 + 0.12 * t, 8.75 + 0.15 * t
         pts = [surf(Pv, PB, z1 - (z1 - z0) * u, s * (172 - 50 * u - 10 * t), 0.08) for u in [i / 8 for i in range(9)]]
         fly.cable(pts, 0.012, "chrome")
     # gluteus medius: a hub over the hip pivot with a frosted fan up to the hip crest and chrome ribs
