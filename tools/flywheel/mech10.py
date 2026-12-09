@@ -20,8 +20,10 @@ mech8.J = J
 from mech6 import V, ball, ring, rod, plate, helm, sculpt, cut, SHOULDER, ELBOW, WRIST, WAIST, NECK, HEAD
 # legs per the user's sketch: thigh tops high and wide under the hips, tapering hard so the knees nearly meet
 HIP = lambda s: V(s * 0.84, 0.08, 7.75)
-KNEE = lambda s: V(s * 0.37, -0.04, 4.45)
-ANKLE = lambda s: V(s * 0.33, 0.16, 1.35)
+KNEE0 = lambda s: V(s * 0.37, -0.04, 4.45)     # the thigh's taper is still laid out on these
+LEG_DROP = 0.27    # 2026-12-09: the whole leg below the hip moved down with the thigh (user)
+KNEE = lambda s: KNEE0(s) - V(0, 0, LEG_DROP)
+ANKLE = lambda s: V(s * 0.33, 0.16, 1.35 - LEG_DROP)
 SHOULDER = lambda s: M.SHOULDER(s) + V(s * 0.08, 0, 0)    # shoulders set a little further out
 ELBOW = lambda s: M.ELBOW(s) + V(s * 0.08, 0, 0)
 WRIST = lambda s: M.WRIST(s) + V(s * 0.08, 0, 0)
@@ -108,7 +110,7 @@ def torso():
 
 def leg(s):
     h, k, a = HIP(s), KNEE(s), ANKLE(s)
-    X = lambda z: h.x + (k.x - h.x) * (h.z - z) / (h.z - k.z)
+    X = lambda z: h.x + (KNEE0(s).x - h.x) * (h.z - z) / (h.z - KNEE0(s).z)
     TR = [(z, rx, ry, dy, X(z)) for z, rx, ry, dy in [(4.6, 0.3, 0.33, -0.01), (5.4, 0.42, 0.46, 0.02), (6.3, 0.55, 0.6, 0.07),
           (7.2, 0.64, 0.68, 0.1), (7.85, 0.64, 0.66, 0.09), (8.2, 0.52, 0.54, 0.05), (8.38, 0.22, 0.24, 0.02)]]
     TB = [(-s * 90, 0, 7.9, 0.06, 38, 0.32), (s * 90, 0, 6.9, 0.05, 40, 0.6), (180, 0, 7.0, 0.04, 50, 0.5)]
@@ -297,7 +299,7 @@ def details(s):
     h, k, a = HIP(s), KNEE(s), ANKLE(s)
     el, wr, sh = ELBOW(s), WRIST(s), SHOULDER(s)
     # outer thigh: two slim units side by side on brackets
-    X = lambda z: h.x + (k.x - h.x) * (h.z - z) / (h.z - k.z)
+    X = lambda z: h.x + (KNEE0(s).x - h.x) * (h.z - z) / (h.z - KNEE0(s).z)
     # calf: one unit down the back
     pill(k + V(s * 0.05, 0.5, -0.9), a + V(s * 0.03, 0.36, 1.3), 0.06)
     for t in (0.25, 0.75):
@@ -314,7 +316,7 @@ def details(s):
 
 def thigh_rows(s):
     h, k = HIP(s), KNEE(s)
-    X = lambda z: h.x + (k.x - h.x) * (h.z - z) / (h.z - k.z)
+    X = lambda z: h.x + (KNEE0(s).x - h.x) * (h.z - z) / (h.z - KNEE0(s).z)
     TR = [(z, rx, ry, dy, X(z)) for z, rx, ry, dy in [(4.6, 0.3, 0.33, -0.01), (5.4, 0.42, 0.46, 0.02), (6.3, 0.55, 0.6, 0.07),
           (7.2, 0.64, 0.68, 0.1), (7.85, 0.64, 0.66, 0.09), (8.2, 0.52, 0.54, 0.05), (8.38, 0.22, 0.24, 0.02)]]
     TB = [(-s * 90, 0, 7.9, 0.06, 38, 0.32), (s * 90, 0, 6.9, 0.05, 40, 0.6), (180, 0, 7.0, 0.04, 50, 0.5)]
@@ -346,11 +348,14 @@ def muscles(s):
         pts = [surf(Pv, PB, z1 - (z1 - z0) * u, s * (172 - 50 * u - 10 * t), 0.08) for u in [i / 8 for i in range(9)]]
         fly.cable(pts, 0.012, "chrome")
     # gluteus medius: a hub over the hip pivot with a frosted fan up to the hip crest and chrome ribs
-    hub = V(X(7.6) + s * 0.72, 0.1, 7.6)
+    # seated on the outer thigh's surface (facing along its normal), level with the hip pivot
+    TO_ = TOFF(s); sp, sn = at(TR, TB, s * 92, 7.6 + THIGH_DROP, 0.0); sp = sp + TO_
+    hub = sp + sn * 0.05
     bpy.ops.mesh.primitive_cylinder_add(vertices=40, radius=0.27, depth=0.1, location=hub); o = bpy.context.object
-    o.rotation_euler = (0, math.pi / 2, 0); smooth(link(o, "chrome"), 0.02)
-    ball(hub + V(s * 0.05, 0, 0), 0.2, "frostS", (0.45, 1, 1))
-    ring(hub + V(s * 0.08, 0, 0), 0.12, 0.014, (1, 0, 0), m="light")
+    o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = sn.to_track_quat('Z', 'Y'); smooth(link(o, "chrome"), 0.02)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, location=hub + sn * 0.05); cap = bpy.context.object
+    cap.rotation_mode = 'QUATERNION'; cap.rotation_quaternion = sn.to_track_quat('Z', 'Y'); cap.scale = (0.2, 0.2, 0.09); smooth(link(cap, "frostS"))
+    ring(hub + sn * 0.08, 0.12, 0.014, sn, m="light")
     band(Pv, PB, lambda z: s * lerp(z, 8.15, 9.15, 96, 70), lambda z: s * lerp(z, 8.15, 9.15, 112, 150), 8.15, 9.15, "frostS", off=0.05, th=0.03)
     for a in (72, 92, 112, 132, 148):
         q = surf(Pv, PB, 9.1, s * a, 0.07)
