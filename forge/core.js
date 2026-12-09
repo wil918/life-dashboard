@@ -977,7 +977,7 @@ export const FOES = {
 // Past each stage's mark the foes ask for what that stage's parts give. A hit that doesn't answer the
 // trait loses a share that grows with the square of the waves past the mark (`per`: log10 per wave²),
 // so it starts gentle and soon outruns anything levels and Patents can buy. It stays soft: nothing is
-// refused, the hits just shrink (10 waves past: ×0.56, 40 waves: ×10^-40).
+// refused, the hits just shrink (2 waves past: −21%, 10 waves: ×1/316, 40 waves: ×10^-40).
 // Stage 1, Heavy: only a braced weapon (on a mount with three feet down) hits at full weight.
 // Stage 2, Cover: swarms shield each other; only crossfire (another weapon hit the same foe in the last second) breaks it.
 export const FOE_TRAITS = [
