@@ -90,13 +90,4 @@ kit.spine(frame(rear, nz((0, 1, 0.1)), UP), [
 # a flywheel floating over the hip deck's glass core on a field link
 kit.field(frame(Mp @ V((0, -0.3, 8.7)), FWD, UP), "flywheel", 5, 0.62, 2.3)
 
-lo, hi = kit.ground(0.0)
-c = (lo + hi) / 2; size = max(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z)
-print("bounds", lo, hi)
-sc = bpy.context.scene
-import mech11 as M
-fly.studio(sc, target=c, dist=size * float(os.environ.get("DK", "1.7")), lens=70, yaw=yaw, pitch=pitch, floor_z=0.0)
-M.dark_studio(sc, c)
-sc.cycles.samples = int(96 * scale) or 8
-sc.cycles.max_bounces = 12; sc.cycles.transmission_bounces = 12; sc.cycles.glossy_bounces = 6
-fly.render(sc, out, int(1600 * scale), int(1000 * scale))
+kit.shoot(out, scale, yaw, pitch)

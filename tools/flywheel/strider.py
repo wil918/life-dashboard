@@ -73,13 +73,4 @@ for s in (1, -1):
 # a flywheel floating over the middle on a field link, rings of light under it
 kit.field(body["mods"][2], "flywheel", 5, 0.62, 2.6)
 
-lo, hi = kit.ground(0.0)
-c = (lo + hi) / 2; size = max(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z)
-print("bounds", lo, hi)
-sc = bpy.context.scene
-import mech11 as M
-fly.studio(sc, target=c, dist=size * float(os.environ.get("DK", "2.3")), lens=70, yaw=yaw, pitch=pitch, floor_z=0.0)
-M.dark_studio(sc, c)
-sc.cycles.samples = int(96 * scale) or 8
-sc.cycles.max_bounces = 12; sc.cycles.transmission_bounces = 12; sc.cycles.glossy_bounces = 6
-fly.render(sc, out, int(1600 * scale), int(1000 * scale))
+kit.shoot(out, scale, yaw, pitch)

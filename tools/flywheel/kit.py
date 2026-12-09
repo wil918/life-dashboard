@@ -36,7 +36,8 @@ def _wrap(mod, name, tag):
     def g(*a, **kw):
         before = set(bpy.data.objects); r = f(*a, **kw)
         side = ("L" if a[0] > 0 else "R") if a and isinstance(a[0], (int, float)) else ""
-        for o in set(bpy.data.objects) - before: TAG.setdefault(o.name, (tag, side))
+        for o in set(bpy.data.objects) - before:     # tagged on the object itself: names get reused after deletes
+            if "kit_tag" not in o: o["kit_tag"] = tag; o["kit_side"] = side
         return r
     setattr(mod, name, g)
 
@@ -44,11 +45,12 @@ def _dist(p, a, b):
     ab = b - a; t = max(0.0, min(1.0, (p - a).dot(ab) / ab.length_squared)); return (a + ab * t - p).length
 
 def _group(ob):
-    fn, t = TAG.get(ob.name, ("", ""))
+    fn, t = ob.get("kit_tag", ""), ob.get("kit_side", "")
     pts = [ob.matrix_world @ V(c) for c in ob.bound_box]; c = sum(pts, V()) / 8; size = (pts[0] - pts[6]).length
     if fn.startswith("A:"): return fn + t
     if fn == "head": return "head"
-    if fn in ("torso", "violin", "frame", "bust"): segs, joints = ["pelvis", "chest", "head"], ["waist", "shoulderL", "shoulderR"]
+    if fn == "frame": segs, joints = list(SEGS), list(J)            # the chrome skeleton runs through the limbs too
+    elif fn in ("torso", "violin", "bust"): segs, joints = ["pelvis", "chest", "head"], ["waist", "shoulderL", "shoulderR"]
     elif fn == "leg": segs, joints = ["thigh" + t, "shin" + t, "foot" + t], ["hip" + t, "knee" + t, "ankle" + t]
     elif fn == "arm": segs, joints = ["uarm" + t, "farm" + t], ["shoulder" + t, "elbow" + t, "wrist" + t]
     elif fn == "muscles": segs, joints = ["pelvis", "thigh" + t], ["hip" + t]
@@ -57,7 +59,12 @@ def _group(ob):
     if joints:
         jk = min(joints, key=lambda k: (J[k] - c).length)
         if (J[jk] - c).length < 0.42 and size < 1.3: return "j:" + jk
-    return min(segs, key=lambda k: _dist(c, SEGS[k][2], SEGS[k][3]))
+    # long parts (bones, cables) go with the segment that both their ends lie along, not just their middle
+    ext = [max(p[i] for p in pts) - min(p[i] for p in pts) for i in range(3)]; ax = ext.index(max(ext))
+    srt = sorted(pts, key=lambda p: p[ax])               # the 4 corners at each end of the box (it may be rotated)
+    e0 = sum(srt[:4], V()) / 4; e1 = sum(srt[4:], V()) / 4
+    score = lambda k: _dist(c, SEGS[k][2], SEGS[k][3]) + (_dist(e0, SEGS[k][2], SEGS[k][3]) + _dist(e1, SEGS[k][2], SEGS[k][3]) if max(ext) > 1.2 else 0)
+    return min(segs, key=score)
 
 def _owner(key):
     if key in SEGS: return key
@@ -293,3 +300,29 @@ def limb(segs, p0, dirs, fronts, k=1.0, armour=True):
     for g, o in OWNER.items():
         if o in segs and (armour or not g.startswith("A:")): inst(g, W[o])
     return W
+
+def place_rest(seg, Ft, origin, k=1.0):
+    """Put a figure part (and the parts it owns) so its rest frame (origin, x = its 'up', z = its front) lands on Ft."""
+    Mx = Ft @ S(k) @ frame(origin, V((0, 0, 1)), V((0, -1, 0))).inverted()
+    for g, o in OWNER.items():
+        if o == seg: inst(g, Mx)
+    return Mx
+
+def shoot(out, scale=0.5, yaw=-38, pitch=14, dk=1.15, w=1600, h=1000):
+    """Ground the build, light it in the dark studio and render. FIXDIST/FIXZ give every build the same camera
+    distance and target height, so renders compare at true scale."""
+    import mech11
+    lo, hi = ground(0.0)
+    c = (lo + hi) / 2; size = max(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z)
+    hf = 2 * math.atan(18 / 70); vf = 2 * math.atan(18 * h / w / 70)      # 36 mm sensor, 70 mm lens
+    hz, hxy = hi.z - lo.z, max(hi.x - lo.x, hi.y - lo.y)
+    dist = max(hz / (2 * math.tan(vf / 2)), hxy / (2 * math.tan(hf / 2))) * float(os.environ.get("DK", dk))
+    if os.environ.get("FIXDIST"):
+        dist = float(os.environ["FIXDIST"]); c = V((c.x, c.y, float(os.environ.get("FIXZ", c.z))))
+    sc = bpy.context.scene
+    fly.studio(sc, target=c, dist=dist, lens=70, yaw=yaw, pitch=pitch, floor_z=0.0)
+    mech11.dark_studio(sc, c)
+    sc.cycles.samples = int(96 * scale) or 8
+    sc.cycles.max_bounces = 12; sc.cycles.transmission_bounces = 12; sc.cycles.glossy_bounces = 6
+    print("bounds", lo, hi)
+    fly.render(sc, out, int(w * scale), int(h * scale))

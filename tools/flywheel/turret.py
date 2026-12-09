@@ -60,13 +60,4 @@ gun = kit.spine(F, [("grip", "grip_servo", 5),
                     ("head", "rifle", 5, 1.0)], "M")
 kit.field(gun["mods"][0], "prism", 5, 0.42 * u, 1.55)
 
-lo, hi = kit.ground(0.0)
-c = (lo + hi) / 2; size = max(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z)
-print("bounds", lo, hi)
-sc = bpy.context.scene
-import mech11 as M
-cam = fly.studio(sc, target=c, dist=size * 2.5, lens=70, yaw=yaw, pitch=10, floor_z=0.0)
-M.dark_studio(sc, c)
-sc.cycles.samples = int(96 * scale) or 8
-sc.cycles.max_bounces = 12; sc.cycles.transmission_bounces = 12; sc.cycles.glossy_bounces = 6
-fly.render(sc, out, int(1500 * scale), int(1100 * scale))
+kit.shoot(out, scale, yaw, float(os.environ.get('PITCH', 10)))
