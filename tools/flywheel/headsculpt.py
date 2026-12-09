@@ -13,6 +13,8 @@ BASE = os.path.join(os.path.dirname(__file__), "headbase.glb")
 S = 1.0                     # sculpt units to figure units
 EYE_Z = 2.347               # sculpt landmarks (sculpt faces +x, z up)
 EYE = Vector((0.575, 0.239, 2.347)); EYE_R = 0.114
+DROP = 0.22                 # how much lower the head sits than the old one (shorter neck)
+Z_CUT = 1.42                # sculpt height where the white neck hands over to the frosted one
 AX = 0.15                   # x of the vertical axis used to place seams by (angle, z)
 
 def _import():
@@ -38,7 +40,7 @@ def _split(me, co, no, keep_above, fill):
 
 def head_sculpt(c, neck_base=V(0, 0.02, 12.75), neck_y=0.02):
     c = Vector(c)
-    eye_w = c.z - 0.05 * 0.86
+    eye_w = c.z - 0.05 * 0.86 - DROP          # head sits a little lower: a shorter neck
     # placement: eye line at the old eye height; the sculpt's neck centred on the body's neck socket
     T = Vector((c.x, neck_y + S * (-0.2), eye_w - S * EYE_Z))
     M = Matrix.Translation(T) @ Matrix.Rotation(-math.pi / 2, 4, 'Z') @ Matrix.Scale(S, 4)
@@ -54,14 +56,17 @@ def head_sculpt(c, neck_base=V(0, 0.02, 12.75), neck_y=0.02):
         o, dd = W(Vector((AX, 0, z)) + d * 3), (M.to_3x3() @ -d).normalized()
         return full.ray_cast(o, dd)[0]
     rings = []
-    for i in range(11):
-        z = 0.8 + 0.07 * i
+    # from the hand-over height (full sculpt thickness, so it meets the white neck flush) down into the chest,
+    # tapering to the slimmer neck the body had before
+    z_bot = EYE_Z + (12.5 - eye_w) / S; n = 10
+    for i in range(n + 1):
+        t = i / n; z = Z_CUT + (z_bot - Z_CUT) * t; k_ = 1.0 - 0.17 * t * t
         f, b_, sd = ray(0, z), ray(180, z), ray(90, z)
-        cen = (f + b_) / 2; rings.append((cen, (0, 0, 1), (1, 0, 0), abs(sd.x - c.x) * 0.98, (b_ - f).length / 2 * 0.98))
-    top = rings[-1]; rings.append((top[0] + V(0, 0, 0.12), top[1], top[2], top[3] * 0.96, top[4] * 0.96))
+        cen = (f + b_) / 2; rings.append((cen, (0, 0, 1), (1, 0, 0), abs(sd.x - c.x) * k_, (b_ - f).length / 2 * k_))
+    rings.reverse()
     import mech3
     neck = mech3.loft(rings, "frostS"); neck.name = "neckS"
-    _split(src.data, jaw_co, jaw_no, True, True)
+    _split(src.data, W((0, 0, Z_CUT)), (0, 0, 1), True, False)   # keep the sculpt's own neck down to the hand-over
     head = src; head.name = "head"
     link(head, "whiteS")
     bvh = BVHTree.FromObject(head, bpy.context.evaluated_depsgraph_get())
@@ -114,8 +119,8 @@ def head_sculpt(c, neck_base=V(0, 0.02, 12.75), neck_y=0.02):
     # sternocleidomastoid: from behind the jaw, inside the skull, down outside the frosted neck into the chest
     bn = BVHTree.FromObject(neck, bpy.context.evaluated_depsgraph_get())
     for s in (-1, 1):
-        top = W((-0.08, s * 0.36, 2.0)); bot = V(s * 0.08, -0.22, 12.35)
-        mid_s = Vector((0.25, s * 0.25, 1.25)); d = (M.to_3x3() @ Vector((0.6, s * 0.8, 0))).normalized()
+        top = W((0.0, s * 0.27, 1.62)); bot = V(s * 0.08, -0.22, 12.35)     # enters the white neck under the ear
+        mid_s = Vector((0.2, s * 0.25, 1.3)); d = (M.to_3x3() @ Vector((0.6, s * 0.8, 0))).normalized()
         loc, n, i, dist = bn.ray_cast(W(mid_s) + d * 2, -d)
         mid = (loc + n * 0.07) if loc else W(mid_s)
         fly.cable([top, top + (mid - top) * 0.5 + V(0, 0, 0), mid, bot], 0.05, "cablek")

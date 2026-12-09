@@ -22,6 +22,9 @@ from mech6 import V, ball, ring, rod, plate, helm, sculpt, cut, SHOULDER, ELBOW,
 HIP = lambda s: V(s * 0.84, 0.08, 7.75)
 KNEE = lambda s: V(s * 0.37, -0.04, 4.45)
 ANKLE = lambda s: V(s * 0.33, 0.16, 1.35)
+SHOULDER = lambda s: M.SHOULDER(s) + V(s * 0.08, 0, 0)    # shoulders set a little further out
+ELBOW = lambda s: M.ELBOW(s) + V(s * 0.08, 0, 0)
+WRIST = lambda s: M.WRIST(s) + V(s * 0.08, 0, 0)
 CHEST_DROP = 0.35   # the chest, arms and head sit this much lower: a shorter torso
 
 def slice_(ob, p, n):
@@ -129,8 +132,9 @@ def leg(s):
     XS = lambda z: a.x + (k.x - a.x) * (z - a.z) / (k.z - a.z)
     zb, zk = a.z + 0.1, k.z - 0.2; Ln = zk - zb
     SR = [(zb + Ln * (1 - t), rx, ry, dy + Y(zb + Ln * (1 - t)), XS(zb + Ln * (1 - t))) for t, rx, ry, dy in
-          [(1.0, 0.17, 0.18, 0), (0.9, 0.2, 0.21, 0.01), (0.5, 0.27, 0.34, 0.07), (0.2, 0.31, 0.4, 0.1), (0.0, 0.3, 0.33, 0.01)]]
-    sh = sculpt(SR, [], L)
+          [(1.0, 0.16, 0.17, 0), (0.85, 0.18, 0.19, 0.01), (0.62, 0.23, 0.27, 0.04), (0.42, 0.3, 0.38, 0.11), (0.24, 0.33, 0.45, 0.15), (0.08, 0.31, 0.38, 0.07), (0.0, 0.29, 0.32, 0.01)]]
+    CB = [(s * 150, 0, zk - Ln * 0.3, 0.05, 22, 0.35), (-s * 150, 0, zk - Ln * 0.26, 0.06, 22, 0.35)]   # the calf's two heads, inner one higher
+    sh = sculpt(SR, CB, L)
     slice_(sh, V(XS(zk), Y(zk), zk - 0.15), (0, 0.55, 1))
     slice_(sh, V(XS(zb), Y(zb), zb + 0.4), (0, -0.5, -1))
     groove(SR, [], [(-40, zk - 0.35), (0, zk - 0.85), (40, zk - 0.35)])
@@ -144,7 +148,7 @@ def leg(s):
     ft = M.limb(a - V(0, 0, 0.12), toe, [(0, 0.22, 0.24, 0), (0.55, 0.18, 0.16, 0), (1.0, 0.05, 0.05, 0)], m=L, side=(1, 0, 0))
     plate(a + V(0, 0.14, 0.0), a + V(0, 0.3, -1.0), 0.22, 0.06, V(0, 1, 0), V(1, 0, 0), th=0.05, m=D, tip=0.06, cham=0.5)
     for q in (-1, 1):
-        plate(a + V(q * 0.16, 0.05, 0.15), a + V(q * 1.25, -0.05, 1.0), 0.42, 0.1, V(0, -1, 0), V(0, 0, 1), th=0.04, m=L, tip=0.12, cham=0.5)
+        plate(a + V(q * 0.16, 0.08, 0.15), a + V(q * 1.08, 0.55, 0.98), 0.42, 0.1, V(q * 0.45, -0.95, 0), V(0, 0, 1), th=0.04, m=L, tip=0.12, cham=0.5)   # swept back
 
 def arm(s):
     sh, el, wr = SHOULDER(s), ELBOW(s), WRIST(s)
@@ -346,18 +350,21 @@ def muscles(s):
     M.limb(a_, b_, [(0, 0.05, 0.05, 0), (0.15, 0.1, 0.08, 0), (0.55, 0.13, 0.1, 0), (0.9, 0.08, 0.07, 0), (1, 0.04, 0.04, 0)], m="frostS", side=(0, -1, 0))
     rod(a_ + (b_ - a_) * 0.35, a_ + (b_ - a_) * 0.75, 0.03, "chrome")
     for e in (a_, b_): ball(e, 0.06, "chrome")
-    # sartorius: from the hip bone, standing up and out, across the front of the thigh to the inside of the knee
-    top, _ = at(Pv, PB, s * 50, 9.05, 0.12)
-    pts = [top]
-    for a, z, off in ((s * 48, 8.25, 0.22), (s * 18, 7.1, 0.2), (-s * 25, 5.95, 0.16), (-s * 70, 5.0, 0.1)):
+    # sartorius: a cable from the inside of the knee up across the front of the thigh, standing off it, into a chrome
+    # plate that merges into the outer thigh and ends in a spearhead near the top of the thigh
+    cen = lambda z: s * lerp(z, 7.45, 8.25, 42, 84)
+    hw = lambda z: 8 + 5 * (z - 7.45) / 0.45 if z < 7.9 else 13 * (8.25 - z) / 0.35
+    band(TR, TB, lambda z: cen(z) - hw(z), lambda z: cen(z) + hw(z), 7.45, 8.25, "chrome", off=0.03, th=0.04)
+    pts = [at(TR, TB, s * 42, 7.5, 0.06)[0]]
+    for a, z, off in ((s * 24, 7.0, 0.2), (-s * 18, 6.05, 0.18), (-s * 66, 5.0, 0.1)):
         pts.append(at(TR, TB, a, z, off)[0])
     pts.append(k + V(-s * 0.33, 0.02, -0.05))
     fly.cable(pts, 0.05, "cablek")
     for p_, d_ in ((pts[0], pts[1] - pts[0]), (pts[-1], pts[-2] - pts[-1])):
         rod(p_, p_ + d_.normalized() * 0.14, 0.072, "chrome")
-    for i, (a, z) in enumerate(((s * 18, 7.1), (-s * 25, 5.95))):    # standoffs holding it off the thigh
-        p, n = at(TR, TB, a, z, 0.0); q = pts[2 + i]
-        rod(p, q, 0.018, "chrome"); ring(q, 0.07, 0.016, q - pts[1 + i], m="chrome")
+    for i, (a, z) in enumerate(((s * 24, 7.0), (-s * 18, 6.05))):    # standoffs holding it off the thigh
+        p, n = at(TR, TB, a, z, 0.0); q = pts[1 + i]
+        rod(p, q, 0.018, "chrome"); ring(q, 0.07, 0.016, q - pts[i], m="chrome")
 
 def band(rows, bumps, lo, hi, z0, z1, m, off=0.045, th=0.05):
     """A plate between two edges that vary with height: lo(z), hi(z) in degrees."""
@@ -489,6 +496,7 @@ def build(back=True):
     if len(M.CHEST_BUMPS) < 12:   # collarbones: a raised ridge from the notch out to each shoulder, hollows under it
         M.CHEST_BUMPS += [(10 + 72 * t, 1, 12.42 - 0.12 * t + 0.06 * math.sin(math.pi * t), 0.09, 6, 0.05) for t in [i / 16 for i in range(17)]]
         M.CHEST_BUMPS += [(40, 1, 12.15, -0.05, 22, 0.1), (0, 0, 12.55, -0.12, 9, 0.1)]
+        M.CHEST_BUMPS += [(88, 1, 12.1, 0.07, 22, 0.28)]     # broader at the shoulders, meeting the wider-set arms
     torso(); violin(); frame()
     for s in (-1, 1): leg(s); arm(s); details(s); muscles(s)
     bust()
