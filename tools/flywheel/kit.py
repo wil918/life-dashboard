@@ -20,6 +20,7 @@ NATIVE = {"pelvis": "XL", "chest": "XL", "head": "L", "thigh": "L", "shin": "L",
 JOWN = {"hip": "thigh", "knee": "shin", "ankle": "foot", "shoulder": "uarm", "elbow": "farm", "wrist": "farm", "waist": "pelvis"}
 AOWN = {"thigh": "thigh", "calf": "shin", "foot": "foot", "upperarm": "uarm", "forearm": "farm"}
 TAG, K, OWNER, J = {}, {}, {}, {}
+OC = os.environ.get("OC") == "1"     # overclocked skin on weapon modules (graphite panels, clear windows)
 SEGS = M.SEGS
 
 def T(v): return Matrix.Translation(V(v))
@@ -191,7 +192,8 @@ def obj(me, Mx, name="m"):
 
 def wmod(kind, stage, F, k=1.0):
     """A weapon module at frame F (x along its axis, z its top), natural size × k."""
-    return obj(proto.proto(kind, stage), F @ S(k), f"{kind}{stage}")
+    me = proto.proto_oc(kind, stage) if OC else proto.proto(kind, stage)
+    return obj(me, F @ S(k), f"{kind}{stage}")
 
 def rod(a, b, r, m="metal"): return M.rod(V(a), V(b), r, m)
 
