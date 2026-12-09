@@ -2,15 +2,44 @@
 // modules, collects overclocks. Each day: two 1.5 h sessions, 6 h and then 15 h away.
 // Reports each close and each day, plus the fastest attack rate seen (a load check).
 // node forge/sim_full.mjs [days]
+// BOT=base (default: medium modules in the hand, as before the mech stages), BOT=sizes (large heads
+// and modules once they open), BOT=frame (sizes, plus a braced ring at stage 1 and a deck with four
+// weapons at stage 2). The stage gate compares them.
 import * as C from "./core.js";
 const DAYS = +process.argv[2] || 21, SESSION = 1.5 * 3600, AWAY = [6 * 3600, 15 * 3600];
 const PARTS = ["standard", "flywheel", "capacitor", "lens", "prism", "ratchet", "coil", "ballast", "magnet", "flywheel", "capacitor", "lens", "prism", "coil"];
 const s = C.newState();
 let t = 0, sinceBest = 0, lastBest = 0, retires = 0, runBests = [], maxRate = 0, log = [], closeLog = [], broke = null;
 const H = () => (t / 3600).toFixed(1);
+const BOT = process.env.BOT || "base";
+// The biggest size the points allow, keeping an even share for the slots still to fill.
+const sized = (id, left, at) => { for (const z of ["XL", "L", "M", "S"]) if (C.sizeOpen(s, z) && C.partCost(id, z) <= Math.max(C.partCost(id, "S"), left) && !C.canAdd(s, id, at, z)) return z; return null; };
+const fill = (heads) => { // modules round each weapon, a fair share of points each
+  for (let k = 0; k < 200; k++) {
+    const W = C.weaponsOf(s.build), w = W.sort((a, b) => a.idx.length - b.idx.length)[0];
+    if (!w || w.idx.length >= C.slotsOf(s)) break;
+    const free = W.reduce((a, x) => a + C.slotsOf(s) - x.idx.length, 0), id = PARTS[(k + w.root) % PARTS.length];
+    const z = BOT === "base" ? "M" : sized(id, s.points / free);
+    if (!z || !C.add(s, id, null, z)) { if (!C.add(s, id, null, "M") && !C.add(s, id, null, "S")) break; }
+  }
+};
 const build = () => {
-  C.add(s, "blade");
-  for (const id of PARTS) if (C.slotsOf(s) > s.build.length) C.add(s, id);
+  const stage = C.stageNow(s), big = BOT !== "base" && stage >= 1;
+  if (BOT === "frame" && stage >= 2) { // a deck on four legs, two braced rings and two weapons straight on the deck
+    C.add(s, "deck", null, "XL");
+    for (const k of ["mount1", "mount2"]) C.add(s, "ring", { p: 0, k }, "L");
+    for (let i = 0; i < 4; i++) C.add(s, "strut", null, "L"); for (let i = 0; i < 4; i++) C.add(s, "foot");
+    const rings = s.build.map((m, i) => i).filter((i) => s.build[i].id === "ring");
+    for (const r of rings) C.add(s, "blade", { p: r, k: "end" }, "L");
+    for (const k of ["mount3", "mount4"]) C.add(s, "blade", { p: 0, k }, "L");
+    fill();
+  } else if (BOT === "frame" && stage >= 1) { // a braced ring: three legs
+    C.add(s, "ring", null, "L"); for (let i = 0; i < 3; i++) C.add(s, "strut"); for (let i = 0; i < 3; i++) C.add(s, "foot");
+    C.add(s, "blade", { p: 0, k: "end" }, "L"); fill();
+  } else {
+    C.add(s, "blade", null, big ? "L" : "M");
+    if (big) fill(); else for (const id of PARTS) if (C.slotsOf(s) > s.build.length) C.add(s, id);
+  }
   for (const m of s.build) m.lvl = Math.max(m.lvl, C.startLevel(s, m.id));
   if (C.pl(s, "hedda")) s.build.forEach((m, i) => { if (m.id === "lens") C.graft(s, i, "prism"); }); // a lens that is also a prism
   s.phase = "fight"; s.wave = s.best = C.startWave(s); sinceBest = 0; lastBest = s.best; C.noteWave(s);

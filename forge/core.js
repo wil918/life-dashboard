@@ -47,6 +47,30 @@ export const PARTS = {
   magnet:    { label: "Magnet",        look: "core",  scrapP: .30 },
 };
 
+// ---------- frame parts (mech plan, phase 3) ----------
+// The frame a weapon stands on. Frame parts have their own build points (framePointsLeft) and take no
+// weapon slots. A ring holds one weapon on its end and has three leg sockets underneath; a deck has
+// four mounts on top (for rings, or weapons at L and up) and four leg sockets; struts make legs and
+// a foot ends one. Ring and deck have levels; struts and feet are plain.
+//   carry   kg a stand with three feet takes off its weapon's mass limit (less with fewer feet)
+//   brace   a mounted weapon on a steady stand (three feet): damage ×10^(brace·level), the ring's
+//           size scaling it. Recoil goes into the stand, so the ring's levels pay like a second head.
+//   reactor a deck's power, shared by every weapon, and damage ×10^(reactor·level) for all of them
+export const FRAME = {
+  ring:  { label: "Turret ring", stage: 1, cost: 2, levels: true, root: true, hold: ["end"], legs: ["leg1", "leg2", "leg3"], carry: 10, brace: 0.012,
+    note: "Holds one weapon on its end. Struts and feet underneath make a stand that carries the weapon's weight and takes its recoil." },
+  strut: { label: "Strut", stage: 1, cost: 1, chain: ["end"],
+    note: "A plain length. Under a ring or a deck it makes a leg." },
+  foot:  { label: "Foot", stage: 1, cost: 1,
+    note: "Ends a leg. Three feet down make a steady stand." },
+  deck:  { label: "Deck", stage: 2, cost: 3, levels: true, root: true, hold: ["mount1", "mount2", "mount3", "mount4"], legs: ["leg1", "leg2", "leg3", "leg4"], carry: 6, pw: 4, reactor: 0.006,
+    note: "A platform with four mounts on top and four legs underneath. Its reactor powers every weapon on it." },
+};
+export const FRAME_POINTS = [0, 15, 45, 75, 105, 135]; // by stage
+export const isFrame = (id) => !!FRAME[id];
+export const hasFrame = (build) => build.some((m) => FRAME[m.id]);
+export const framePointsLeft = (s) => FRAME_POINTS[stageNow(s)] - s.build.reduce((a, m) => a + (FRAME[m.id] ? partCost(m.id, sizeOf(m)) : 0), 0);
+
 // ---------- sizes (mech plan, phase 2) ----------
 // Every module comes in four sizes, picked when it is bought. Size scales how big it is
 // on screen (and its length and sockets), its stats, its mass and its price in build points.
@@ -64,18 +88,21 @@ const sizeRank = (z) => SIZE_ORDER.indexOf(z);
 // The butt of the weapon (the hand, later a mount) takes any size.
 export const fitsOn = (z, parentZ) => parentZ == null || (sizeRank(z) <= sizeRank(parentZ) && sizeRank(z) >= sizeRank(parentZ) - 1);
 // Sizes open with the mech stages, the first time the all-time best wave passes a mark:
-// S and L with stage 1 (the mount), XL with stage 3 (legs). Test mode opens all of them.
+// S and L with stage 1 (the mount), XL with stage 3 (legs). Test mode opens all of them (s.allStages).
+// Frame parts come in every size as soon as they open: a deck is huge from the start.
 export const STAGE_AT = [1000, 2500, 5000, 10000, 20000];
 export const stageOf = (s) => STAGE_AT.filter((w) => (s.bestEver || 0) >= w).length;
 export const SIZE_STAGE = { S: 1, M: 0, L: 1, XL: 3 };
-export const sizeOpen = (s, z) => !!SIZES[z] && (s.allSizes || stageOf(s) >= SIZE_STAGE[z]);
+export const stageNow = (s) => (s.allStages || s.allSizes ? STAGE_AT.length : stageOf(s)); // test mode opens every stage
+export const sizeOpen = (s, z) => !!SIZES[z] && stageNow(s) >= SIZE_STAGE[z];
+const waveName = (w) => w.toLocaleString("en-GB");
 export const sizesOpen = (s) => SIZE_ORDER.filter((z) => sizeOpen(s, z));
 
 // What a stat is worth in build points. A module's price is the sum of its stats, times its size's price.
 const WORTH = { dmgP: 10, rateP: 12, crit: 25, critX: 3, pierce: 8, targets: 2, cleave: 4, scrapP: 6, taps: 2 };
 const worthOf = (id) => { let v = 0; for (const [k, x] of Object.entries(PARTS[id])) if (WORTH[k]) v += x * WORTH[k]; return v; };
 export function partCost(id, z = "M") {
-  const v = HEADS[id] ? HEAD_COST[id] : worthOf(id);
+  const v = HEADS[id] ? HEAD_COST[id] : FRAME[id] ? FRAME[id].cost : worthOf(id);
   return Math.max(1, Math.ceil(v * SIZES[z].cost - 1e-9));
 }
 // A module's physical numbers at its size.
@@ -180,6 +207,7 @@ export function ocExtras(s) {
 
 const STAT_NAMES = { dmgP: "damage", rateP: "rate", crit: "crit chance", critX: "crit ×", pierce: "pierce", targets: "extra targets", cleave: "cleave", scrapP: "scrap", taps: "strikes per tap" };
 export function describe(id, L = 0, z = "M") {
+  if (FRAME[id]) return FRAME[id].note;
   if (HEADS[id]) return z === "M" ? HEADS[id].note : `${HEADS[id].note} ${SIZES[z].label}: ×${SIZES[z].stat} damage.`;
   return Object.entries(partAt(id, L, z)).map(([k, x]) => {
     const sign = x < 0 ? "−" : "+";
@@ -351,10 +379,10 @@ export function tickAbility(s, f, st, dt, rand = Math.random) {
   return useAbility(s, f, st, rand);
 }
 export const headsOf = (build) => build.filter((m) => HEADS[m.id]);
-export function fusionOf(build) {
-  const hs = headsOf(build);
-  if (hs.length < 2) return null;
-  const [a, b] = hs, k = b.k;
+export function fusionOf(build) { // a second head fused onto a first (heads on separate weapons don't fuse)
+  const b = build.find((m) => HEADS[m.id] && HEADS[build[m.p]?.id]);
+  if (!b) return null;
+  const a = build[b.p], k = b.k;
   return FUSIONS.find((f) => f.match(baseOf(a.id), baseOf(b.id), k)) || { id: "fused", label: "Fused", note: `The second head strikes on its own at ${FUSE_EFF * 100}%.`, eff: FUSE_EFF };
 }
 export function mainChain(build) {
@@ -362,13 +390,14 @@ export function mainChain(build) {
   for (;;) { const i = build.findIndex((m) => m.p === p && m.k === "end"); if (i < 0) return out; out.push(i); p = i; }
 }
 // z: the size of the module being placed. Only sockets whose parent can carry that size are open.
-export function openSockets(build, id, z = "M") {
+// One weapon's sockets: its modules form a tree from the butt (-1).
+function openIn(build, id, z = "M") {
   const taken = new Set(build.map((m) => m.p + ":" + m.k)), chain = new Set(mainChain(build)), head = id && HEADS[id];
   const out = [], fits = (p) => fitsOn(z, p < 0 ? null : sizeOf(build[p]));
   if (!taken.has("-1:end")) out.push({ p: -1, k: "end" });
   // A spine module can always go just behind the head: the head moves forward (if the new module can carry it).
   const hi = build.findIndex((m) => HEADS[m.id]);
-  if (!head && hi >= 0 && build[hi].k === "end" && fits(build[hi].p) && fitsOn(sizeOf(build[hi]), z)) out.push({ p: build[hi].p, k: "end", insert: true });
+  if (!head && hi >= 0 && build[hi].k === "end" && fits(build[hi].p) && fitsOn(sizeOf(build[hi]), z)) out.push({ p: build[hi].p, k: "end", insert: true, head: hi });
   const heads = build.filter((m) => HEADS[m.id]).length;
   build.forEach((m, i) => {
     if (!fits(i)) return;
@@ -383,6 +412,60 @@ export function openSockets(build, id, z = "M") {
     }
   });
   return out;
+}
+// ---------- weapons on a frame (mech plan, phase 3) ----------
+// A weapon module on the butt, or straight on a frame part (a ring's end, a deck's mount), starts a
+// weapon. Everything hanging off it belongs to that weapon. Each weapon gets its own view of the
+// build (sub), re-indexed with its root on the butt, so every rule for one weapon works unchanged.
+const isRoot = (build, i) => !FRAME[build[i].id] && (build[i].p < 0 || !!FRAME[build[build[i].p]?.id]);
+export function weaponsOf(build) {
+  const rootOf = (i) => { while (!isRoot(build, i)) i = build[i].p; return i; };
+  return build.map((_, i) => i).filter((i) => isRoot(build, i)).map((r) => {
+    const idx = build.map((_, i) => i).filter((i) => !FRAME[build[i].id] && rootOf(i) === r), map = new Map(idx.map((i, n) => [i, n]));
+    const sub = idx.map((i) => (i === r ? { ...build[i], p: -1, k: "end" } : { ...build[i], p: map.get(build[i].p) }));
+    const h = idx.find((i) => HEADS[build[i].id] && !HEADS[build[build[i].p]?.id]);
+    return { root: r, idx, sub, head: h ?? null };
+  });
+}
+// Where a new weapon can start: the butt, a ring's end, a deck's mounts.
+function rootSockets(build, z) {
+  const taken = new Set(build.map((m) => m.p + ":" + m.k)), out = [];
+  if (!taken.has("-1:end")) out.push({ p: -1, k: "end" });
+  build.forEach((m, i) => { for (const k of FRAME[m.id]?.hold || []) if (!taken.has(i + ":" + k) && fitsOn(z, sizeOf(m))) out.push({ p: i, k }); });
+  return out;
+}
+// Frame parts: a ring or a deck at the base (sliding in under what is there: the weapon moves onto
+// the ring's end, a ring or weapon onto the deck's first mount), a ring on a deck's mount (under a
+// weapon already there), struts and feet on leg sockets and strut ends.
+function frameSockets(build, id, z) {
+  const taken = new Set(build.map((m) => m.p + ":" + m.k)), out = [], F = FRAME[id];
+  const holds = (m) => fitsOn(sizeOf(m), z) && (id === "ring" ? !FRAME[m.id] : m.id === "ring" || !FRAME[m.id]);
+  if (F.root) {
+    const r = build.findIndex((m) => m.p === -1 && m.k === "end");
+    if (r < 0) out.push({ p: -1, k: "end" });
+    else if (holds(build[r])) out.push({ p: -1, k: "end", under: r });
+  }
+  build.forEach((m, i) => {
+    const G = FRAME[m.id];
+    if (!G || !fitsOn(z, sizeOf(m))) return;
+    if (id === "ring" && m.id === "deck") for (const k of G.hold) {
+      const j = build.findIndex((x) => x.p === i && x.k === k);
+      if (j < 0) out.push({ p: i, k }); else if (!FRAME[build[j].id] && fitsOn(sizeOf(build[j]), z)) out.push({ p: i, k, under: j });
+    }
+    if (id === "strut" || id === "foot") for (const k of m.id === "strut" ? G.chain : G.legs || []) if (!taken.has(i + ":" + k)) out.push({ p: i, k });
+  });
+  return out;
+}
+export function openSockets(build, id, z = "M") {
+  if (FRAME[id]) return frameSockets(build, id, z);
+  if (!hasFrame(build)) return openIn(build, id, z); // a hand weapon: as it always was
+  const out = [];
+  for (const w of weaponsOf(build)) for (const o of openIn(w.sub, id, z)) {
+    if (o.p === -1 && !o.insert) continue;
+    const real = o.p === -1 ? { p: build[w.root].p, k: build[w.root].k } : { p: w.idx[o.p], k: o.k };
+    out.push(o.insert ? { ...real, insert: true, head: w.idx[o.head] } : real);
+  }
+  return out.concat(rootSockets(build, z));
 }
 // Where a module goes when you don't pick a socket: along the main line until
 // there is a head, then round the main line, nearest the grip first.
@@ -405,8 +488,45 @@ export function normalize(build) {
 const rank = (id) => (HEADS[id] ? 2 : PARTS[id]?.look === "grip" ? 0 : 1);
 const sameSock = (a, b) => a.p === b.p && a.k === b.k;
 
+// On a frame: which weapon a socket adds to (null: it starts a new one), and whether there is room.
+function placeOn(s, id, z, W = weaponsOf(s.build)) {
+  const b = s.build, slots = slotsOf(s), cost = partCost(id, z);
+  return openSockets(b, id, z).map((o) => {
+    const at = o.insert ? o.head : o.p;
+    const w = !o.insert && (o.p < 0 || FRAME[b[o.p]?.id]) ? null : W.find((x) => x.idx.includes(at));
+    const n = w ? w.idx.length : 0, fresh = !w && W.length > 0;
+    let why = null;
+    if (n >= slots) why = "No free slot";
+    else if (cost > s.points + (fresh ? startPoints(s) : 0)) why = "Not enough points";
+    else if (HEADS[id] && w?.head != null && (s.perks.heads || 0) < FUSE_RANK) why = "A second head fuses on in the prestige tree: Workshop, New heads rank 3";
+    else if (!HEADS[id] && !(w?.head != null) && n >= slots - 1) why = "Leave a slot for a head";
+    return { ...o, w, fresh, why };
+  });
+}
+function frameAuto(build, id, open) {
+  const isLeg = (o) => o.p >= 0 && FRAME[build[o.p].id]?.legs?.includes(o.k);
+  if (id === "foot") return open.find((o) => o.p >= 0 && build[o.p].id === "strut") || open[0]; // a foot ends a strut first
+  if (id === "strut") return open.find(isLeg) || open[0];
+  return open.find((o) => o.under != null) || open[0];
+}
 export function canAdd(s, id, at, z = "M") {
-  if (!sizeOpen(s, z)) return SIZES[z] ? `${SIZES[z].label} modules open at wave ${STAGE_AT[SIZE_STAGE[z] - 1].toLocaleString("en-GB")}` : "No such size";
+  if (!SIZES[z]) return "No such size";
+  if (!FRAME[id] && !sizeOpen(s, z)) return SIZES[z] ? `${SIZES[z].label} modules open at wave ${waveName(STAGE_AT[SIZE_STAGE[z] - 1])}` : "No such size";
+  if (FRAME[id]) {
+    if (stageNow(s) < FRAME[id].stage) return `${FRAME[id].label}s open at wave ${waveName(STAGE_AT[FRAME[id].stage - 1])}`;
+    if (partCost(id, z) > framePointsLeft(s)) return "Not enough frame points";
+    const open = openSockets(s.build, id, z);
+    if (!open.length) return openSockets(s.build, id).length ? `Nothing here can carry a ${SIZES[z].label.toLowerCase()} ${FRAME[id].label.toLowerCase()}` : "No free socket";
+    if (at && !open.some((o) => sameSock(o, at))) return "That socket is taken";
+    return null;
+  }
+  if (hasFrame(s.build)) { // on a frame: each weapon has its own slots, and a new one brings its own build points
+    if (HEADS[id]?.unlock > (s.perks.heads || 0)) return "Unlocks in the prestige tree: Workshop, New heads";
+    const all = placeOn(s, id, z), ok = all.filter((o) => !o.why);
+    if (at) { const o = all.find((o) => sameSock(o, at)); return o ? o.why : "That socket is taken"; }
+    if (ok.length) return null;
+    return all.length ? all[0].why : openSockets(s.build, id).length ? `Nothing here can carry a ${SIZES[z].label.toLowerCase()} module` : "No free socket";
+  }
   if (s.build.length >= slotsOf(s)) return "No free slot";
   if (partCost(id, z) > s.points) return "Not enough points";
   if (HEADS[id] && headOf(s)) {
@@ -422,21 +542,42 @@ export function canAdd(s, id, at, z = "M") {
 }
 export function add(s, id, at, z = "M") {
   if (canAdd(s, id, at, z)) return false;
-  const sock = at ? openSockets(s.build, id, z).find((o) => sameSock(o, at)) : autoSocket(s.build, id, z);
-  s.points -= partCost(id, z);
-  const n = s.build.push({ id, lvl: Math.max(2 * (s.perks.start || 0), startLevel(s, id)), p: sock.p, k: sock.k, ...(z !== "M" ? { z } : {}) }) - 1; // Head start, Running start
-  if (sock.insert) { const h = s.build.find((m) => HEADS[m.id]); h.p = n; } // the head moves to the new end
+  let sock;
+  if (FRAME[id]) { const open = openSockets(s.build, id, z); sock = at ? open.find((o) => sameSock(o, at)) : frameAuto(s.build, id, open); }
+  else if (hasFrame(s.build)) {
+    const ok = placeOn(s, id, z).filter((o) => !o.why);
+    if (at) sock = ok.find((o) => sameSock(o, at));
+    else { // the weapon with the fewest modules that has room, placed by the usual rule; else a new weapon
+      for (const w of weaponsOf(s.build).sort((a, b) => a.idx.length - b.idx.length)) {
+        const a = autoSocket(w.sub, id, z); if (!a) continue;
+        const real = a.p === -1 ? { p: s.build[w.root].p, k: s.build[w.root].k } : { p: w.idx[a.p], k: a.k };
+        sock = ok.find((o) => sameSock(o, real)); if (sock) break;
+      }
+      sock ||= ok.find((o) => !o.w) || ok[0];
+    }
+    if (sock?.fresh) s.points += startPoints(s); // a new weapon brings its own build points
+  } else sock = at ? openSockets(s.build, id, z).find((o) => sameSock(o, at)) : autoSocket(s.build, id, z);
+  if (!FRAME[id]) s.points -= partCost(id, z);
+  const lvl = FRAME[id] && !FRAME[id].levels ? 0 : Math.max(2 * (s.perks.start || 0), startLevel(s, id)); // Head start, Running start
+  const n = s.build.push({ id, lvl, p: sock.p, k: sock.k, ...(z !== "M" ? { z } : {}) }) - 1;
+  if (sock.insert) s.build[sock.head].p = n; // the head moves to the new end
+  if (sock.under != null) { const m = s.build[sock.under]; m.p = n; m.k = FRAME[id].hold[0]; } // what was there moves onto the new part
   return true;
 }
 // Only at the workbench, before the first fight of a run: a refund in full.
-// Taking a module off takes everything hanging from it too.
+// Taking a module off takes everything hanging from it too. A frame part's weapons go with it, and
+// so do the build points each extra weapon brought (if they were spent elsewhere, it stays on).
 export function remove(s, index) {
   if (s.phase !== "build" || !s.build[index]) return false;
   const gone = new Set([index]);
   for (let grew = true; grew;) { grew = false; s.build.forEach((m, i) => { if (!gone.has(i) && gone.has(m.p)) { gone.add(i); grew = true; } }); }
-  const map = new Map(); let n = 0;
-  s.build.forEach((m, i) => { if (gone.has(i)) s.points += partCost(m.id, sizeOf(m)); else map.set(i, n++); });
-  s.build = s.build.filter((_, i) => !gone.has(i)).map((m) => ({ ...m, p: m.p < 0 ? m.p : map.get(m.p) }));
+  const map = new Map(); let n = 0, back = 0;
+  const roots = (b) => b.filter((_, i) => isRoot(b, i)).length;
+  s.build.forEach((m, i) => { if (gone.has(i)) { if (!FRAME[m.id]) back += partCost(m.id, sizeOf(m)); } else map.set(i, n++); });
+  const next = s.build.filter((_, i) => !gone.has(i)).map((m) => ({ ...m, p: m.p < 0 ? m.p : map.get(m.p) }));
+  back -= startPoints(s) * (Math.max(0, roots(s.build) - 1) - Math.max(0, roots(next) - 1));
+  if (s.points + back < 0) return false;
+  s.points += back; s.build = next;
   return true;
 }
 export const ready = (s) => !!headOf(s);
@@ -452,9 +593,10 @@ export function spin(s, i) {
 // First price, growth per level. A bigger module's levels cost more by its size's price.
 const upCurve = (id, z = "M") => (HEADS[id] ? [10 * SIZES[z].cost, 1.16] : [(6 + 4 * partCost(id)) * SIZES[z].cost, 1.18]);
 export const upCost = (m) => { const [a, g] = upCurve(m.id, sizeOf(m)); return Big.fromLog(Math.log10(a) + m.lvl * Math.log10(g)).ceil(); };
+export const levels = (m) => !!m && (!FRAME[m.id] || !!FRAME[m.id].levels); // struts and feet are plain
 export function upgrade(s, index) {
   const m = s.build[index];
-  if (!m || scrapOf(s).lt(upCost(m))) return false;
+  if (!levels(m) || scrapOf(s).lt(upCost(m))) return false;
   s.scrap = scrapOf(s).sub(upCost(m)); m.lvl++;
   return true;
 }
@@ -463,7 +605,7 @@ export function upgrade(s, index) {
 // Returns { n, cost } for what would be bought; with n levels unaffordable, n is 0 and cost is their price.
 // Prices grow geometrically, so past a few hundred levels the sum comes from the series formula, not a loop.
 export function bulkUp(s, index, n) {
-  const m = s.build[index]; if (!m) return { n: 0, cost: B0() };
+  const m = s.build[index]; if (!levels(m)) return { n: 0, cost: B0() };
   const [, g] = upCurve(m.id, sizeOf(m)), c0 = upCost(m);
   if (n === Infinity) { // how many the scrap covers: c0 (g^k - 1) / (g - 1) <= scrap
     const x = scrapOf(s).mul(g - 1).div(c0), lx = x.e > 15 ? x.log10() : Math.log10(x.toNumber() + 1);
@@ -676,14 +818,14 @@ export function physics(build, s) {
   const headPath = head >= 0 ? up(head) : [];
   const hops = (path, n) => path.slice(0, n).filter((k) => build[k].k !== "field").length; // field links carry charge without loss
   const joints = (i) => { const a = up(i), common = a.find((k) => headPath.includes(k)); return common === undefined ? hops(a, a.length) + hops(headPath, headPath.length) : hops(a, a.indexOf(common)) + hops(headPath, headPath.indexOf(common)); };
-  let supply = 0, demand = 0;
+  let supply = s?._pw || 0, demand = 0; // a deck's reactor share arrives without loss
   build.forEach((m, i) => { const p = physOf(m.id, sizeOf(m)).pw; if (p > 0) supply += p * Math.pow(0.9, joints(i)); else demand -= p; });
   const net = supply - demand;
   // effects
   const tilt = balance - 0.5;
   const fx = {
     dmg: clampN(1 + 0.05 * (mass - 4), 0.85, 1.3) * (tilt > 0 ? 1 + 0.3 * tilt : 1),
-    rate: clampN(1 - 0.03 * (mass - 4), 0.8, 1.12) * (tilt < 0 ? 1 - 0.24 * tilt : 1) * (net > 0 ? 1 + Math.min(0.16, 0.04 * net) : 1),
+    rate: clampN(1 - 0.03 * (mass - 4), s?._carry > 0 ? 1 : 0.8, 1.12) * (tilt < 0 ? 1 - 0.24 * tilt : 1) * (net > 0 ? 1 + Math.min(0.16, 0.04 * net) : 1),
     crit: tilt < 0 ? -0.06 * tilt : 0,
     pierce: clampN((length - 100) / 1000, 0, 0.15),
     mods: net < 0 ? Math.max(0.7, 1 + 0.06 * net) : 1, // how much of each module's bonus gets through
@@ -694,8 +836,10 @@ export function physics(build, s) {
 const bend = (x, knee, slope) => (x <= knee ? x : knee + (x - knee) * slope); // slower past the knee
 const ease = (x, knee, top) => (x <= knee ? x : knee + (top - knee) * (1 - Math.exp(-(x - knee) / (top - knee)))); // towards a ceiling it never reaches
 // Over the frame's mass limit the weapon still works, it just swings slower: −5% rate per kg over.
-export const overweight = (s) => Math.max(0, s.build.reduce((a, m) => a + physOf(m.id, sizeOf(m)).kg, 0) * alloyOf(s) - massLimit(s));
-export function stats(s) {
+export const overweight = (s) => Math.max(0, s.build.reduce((a, m) => a + physOf(m.id, sizeOf(m)).kg, 0) * alloyOf(s) - massLimit(s) - (s._carry || 0));
+// One weapon's numbers. On a frame, stats() calls this once per weapon with that weapon's view of
+// the build and what the frame gives it: _carry (kg taken off), _pw (reactor power), _dmgLog (brace, reactor).
+function weaponStats(s) {
   const hm = headOf(s), h = HEADS[hm ? hm.id : "blade"], L = hm ? hm.lvl : 0;
   const t = s.name, tv = (id) => (t && t.trait === id ? t.value / 100 : 0);
   const sum = { dmgP: 0, rateP: 0, crit: 0, critX: 0, pierce: 0, targets: 0, cleave: 0, scrapP: 0, taps: 0 };
@@ -730,7 +874,7 @@ export function stats(s) {
     // Damage can pass 1e308, so its size is kept as a power of ten (dmgExp) and dmg is the rest:
     // the real figure is dmg × 10^dmgExp. Everything after this line multiplies dmg as usual.
     const dLog = Math.log10(h.dmg * (1 + 0.35 * L) * Math.max(0.2, 1 + sum.dmgP) * fx.dmg) + L * Math.log10(1.07) + Math.log10(headBoost)
-      + senL.dmg + twinN * Math.log10(2) + s.grade * Math.log10(1.13);
+      + senL.dmg + twinN * Math.log10(2) + s.grade * Math.log10(1.13) + (s._dmgLog || 0);
     const dmgExp = Math.floor(dLog);
     let dmg = Math.pow(10, dLog - dmgExp);
     let rate = h.rate * Math.max(0.2, 1 + sum.rateP) * fx.rate * (1 + add.rateM);
@@ -747,7 +891,7 @@ export function stats(s) {
   };
   // scrap per foe, like damage: scrapX × 10^scrapExp
   const sLog = Math.log10((1 + sum.scrapP) * (1 + 0.1 * (s.perks.edge || 0)) * (1 + tv("greedy"))) + twinN * Math.log10(2) + senL.scrap, scrapExp = Math.floor(sLog), scrapX = Math.pow(10, sLog - scrapExp);
-  const out = { ...strikes(hm, h), taps: 0.5 + sum.taps, scrapX, scrapExp,
+  const out = { ...strikes(hm, h), taps: 0.5 + sum.taps, scrapX, scrapExp, scrapSum: sum.scrapP,
     bounty: 1 + 0.5 * (s.perks.bounty || 0), sealP: 0.25 * (s.perks.seals || 0), warden: 1 + ox.warden };
   if (fu) out.fusion = fu.id;
   // evolved modules (and mastered types) add rules of their own
@@ -778,6 +922,40 @@ export function stats(s) {
   return out;
 }
 
+// What the frame gives each weapon: the stand under its ring or deck carries its weight, a steady
+// stand (three feet) braces it, and each deck's reactor feeds every weapon on the frame.
+export function frameOf(s, W = weaponsOf(s.build)) {
+  const b = s.build, down = (i) => b.reduce((a, m, j) => a + (m.p === i ? (m.id === "foot" ? 1 : m.id === "strut" ? down(j) : 0) : 0), 0);
+  const feet = (i) => down(i) + (b[i].p >= 0 && b[b[i].p].id === "deck" ? down(b[i].p) : 0); // a ring on a deck stands on the deck's legs
+  // a part's levels grow its effect like a head's: ×10^(rate·size·level), with milestones and overclocks on top
+  const grow = (m, rate) => rate * SIZES[sizeOf(m)].stat * m.lvl + Math.log10(milestoneMult(m.ms || 0) * ocMult(s, m.id));
+  let pw = 0, react = 0;
+  for (const m of b) if (m.id === "deck") { pw += FRAME.deck.pw * SIZES[sizeOf(m)].stat; react += grow(m, FRAME.deck.reactor); }
+  return W.map((w) => {
+    const h = b[w.root].p, H = h >= 0 ? b[h] : null, out = { carry: 0, dmgLog: react, pw: W.length ? pw / W.length : 0, feet: 0, braced: false };
+    if (!H) return out;
+    const f = Math.min(1, feet(h) / 3);
+    out.feet = feet(h); out.carry = FRAME[H.id].carry * SIZES[sizeOf(H)].kg * f; // a deck mount carries a little; a ring carries more
+    if (H.id === "ring" && out.feet >= 3) { out.braced = true; out.dmgLog += grow(H, FRAME.ring.brace); }
+    return out;
+  });
+}
+// The numbers fights use. A hand weapon: its own. On a frame, each weapon with a head fires its own
+// stream: the first one's numbers come back as usual, the rest in .streams, each like a weapon of its own.
+export function stats(s) {
+  if (!hasFrame(s.build)) return weaponStats(s);
+  const W = weaponsOf(s.build), fr = frameOf(s, W);
+  const outs = W.map((w, k) => weaponStats({ ...s, build: w.sub, _carry: fr[k].carry, _pw: fr[k].pw, _dmgLog: fr[k].dmgLog }));
+  const armed = W.map((_, k) => k).filter((k) => W[k].head != null);
+  if (!armed.length) return outs[0] || weaponStats({ ...s, build: [] });
+  const main = outs[armed[0]];
+  main.streams = armed.slice(1).map((k, j) => { const o = outs[k]; o.stream = o.sid = j + 1; if (o.alt) o.alt.sid = j + 1; return o; });
+  const tot = outs.reduce((a, o) => a + (o.scrapSum || 0), 0), sLog = Math.log10(main.scrapX) + main.scrapExp + Math.log10((1 + tot) / (1 + (main.scrapSum || 0))); // magnets on any weapon count
+  main.scrapExp = Math.floor(sLog); main.scrapX = Math.pow(10, sLog - main.scrapExp);
+  main.frame = fr[armed[0]];
+  return main;
+}
+
 // ---------- monsters ----------
 export const FOES = {
   crawler: { label: "Crawler", hp: 1,   armour: .1,  scrap: 1,   r: 17 },
@@ -789,10 +967,14 @@ export const FOES = {
   brute:   { label: "Brute",   hp: 4.2, armour: 0,   scrap: 3.2, r: 30 },
   bulwark: { label: "Bulwark", hp: 1.2, armour: .5,  scrap: 2,   r: 24, guard: 4 },
 };
-export const hpAt = (n) => 8 * Math.pow(1.19, n - 1);
+// Past each stage's mark foes get tougher faster: extra log10 health per wave past it (stage 1, 2, ...).
+// The parts that stage opens (a braced mount, a deck's reactor and its streams) are what keeps pace.
+export const STAGE_HP = [0.03, 0.03];
+const steep = (n) => STAGE_AT.reduce((a, w, k) => a + (n > w ? (STAGE_HP[k] || 0) * (n - w) : 0), 0);
+export const hpAt = (n) => 8 * Math.pow(1.19, n - 1) * Math.pow(10, steep(n));
 // In a fight, foes' health, armour and scrap are counted in units of the wave's own scale
 // (10^hpLog, 10^scrapLog), so a wave past 4,000 never needs a number above 1e308.
-export const hpLog = (n) => Math.log10(8) + (n - 1) * Math.log10(1.19);
+export const hpLog = (n) => Math.log10(8) + (n - 1) * Math.log10(1.19) + steep(n);
 // Past wave 100 scrap per foe climbs faster (fully by 500), so the scrap a deep wave pays, spent on
 // levels, keeps most of the pace with foe health. The climb is then mostly bought, and what a close
 // gives (Seniority) sets where the buying runs out, rather than carrying the weapon by itself.
@@ -808,9 +990,11 @@ export const timeFor = (n) => (isBoss(n) ? (n % 25 === 0 ? 40 : 30) : 24);
 // Deterministic per wave, so a wave you fall back to looks the same.
 function rng(seed) { let x = seed * 2654435761 >>> 0 || 1; return () => ((x ^= x << 13, x ^= x >>> 17, x ^= x << 5) >>> 0) / 4294967296; }
 
+// Past stage 2's mark (wave 2,500) swarms come: twice the foes, each with 60% of the health and scrap.
+export const SWARM = { from: STAGE_AT[1], count: 2, hp: 0.6 };
 export function waveFoes(n) {
   if (isBoss(n)) return [{ type: "warden" }, { type: "crawler" }, { type: "crawler" }];
-  const r = rng(n), count = Math.min(14, 6 + Math.floor(n / 4)), out = [];
+  const r = rng(n), count = Math.min(14, 6 + Math.floor(n / 4)) * (n > SWARM.from ? SWARM.count : 1), out = [];
   const shellP = Math.min(.45, .05 + n * .012), swarmP = n > 3 ? .2 : 0;
   const bruteP = n >= 15 ? Math.min(.12, .03 + (n - 15) * .002) : 0, guardP = n >= 20 ? Math.min(.12, .03 + (n - 20) * .002) : 0;
   while (out.length < count) {
@@ -826,8 +1010,8 @@ export function waveFoes(n) {
 
 export function spawn(n) { // in wave units: health 1 = hpAt(n), scrap 1 = scrapAt(n)
   return waveFoes(n).map((f) => {
-    const F = FOES[f.type], hard = f.type === "warden" && isMilestoneWarden(n), hp = F.hp * (hard ? 2.2 : 1);
-    return { type: f.type, hp, max: hp, armour: 0.06 * F.armour * (hard ? 1.4 : 1), scrap: F.scrap * (hard ? 2 : 1), guard: F.guard || 0, hard };
+    const F = FOES[f.type], hard = f.type === "warden" && isMilestoneWarden(n), sw = n > SWARM.from && f.type !== "warden" ? SWARM.hp : 1, hp = F.hp * (hard ? 2.2 : 1) * sw;
+    return { type: f.type, hp, max: hp, armour: 0.06 * F.armour * (hard ? 1.4 : 1), scrap: F.scrap * (hard ? 2 : 1) * sw, guard: F.guard || 0, hard };
   });
 }
 
@@ -849,21 +1033,28 @@ export function fightOpts(s, st) {
 }
 
 // `w` is the head striking: the stats themselves, or st.alt for a hybrid's second head.
+// On a frame, `w` can also be another weapon's stream (w.stream), which brings its own extras.
+export const CROSSFIRE = 0.25; // each other weapon that hit a foe in the last second: +25% on it
 function strike(f, st, rand, power = 1, w = st) {
   const front = f.foes[0];
   if (!front) return;
-  const alt = w !== st, crit = rand() < w.crit;
-  if (!alt && st.every4 && ++f.hits % 4 === 0) power *= st.every4; // an escapement: every 4th strike lands hard
+  const alt = w !== st && !w.stream, crit = rand() < w.crit, sid = w.sid || 0;
+  if (!alt && w.every4) { const c = sid ? ((f.hs ||= [])[sid] = (f.hs[sid] || 0) + 1) : ++f.hits; if (c % 4 === 0) power *= w.every4; } // an escapement: every 4th strike lands hard
+  if (st.streams?.length) { // Crossfire: weapons that hit the same foe open it up for each other
+    const by = (front.by ||= {}), now = f.el || 0; by[sid] = now;
+    let n = 0; for (const k in by) if (+k !== sid && now - by[k] <= 1) n++;
+    power *= 1 + CROSSFIRE * n;
+  }
   const dmg = Math.min(1e300, w.dmg * power * (crit ? w.critX : 1) * Math.pow(10, (w.dmgExp || 0) - (f.hl || 0))); // in this wave's units
   const hit = (foe, d, main) => {
     if (foe.guard > 0) { foe.guard = alt && w.guardBreak ? 0 : foe.guard - 1; f.events.push({ k: "hit", foe, dealt: 0, crit: false, main, guarded: true, alt }); return; } // the guard takes it
     const dealt = hitOn(foe.type === "warden" ? d * (w.warden || 1) : d, foe, w.pierce);
     foe.hp -= dealt;
-    f.events.push({ k: "hit", foe, dealt, crit: crit && main, main, alt, ghost: !!w.ghost });
+    f.events.push({ k: "hit", foe, dealt, crit: crit && main, main, alt, ghost: !!w.ghost, stream: sid });
   };
   hit(front, dmg, true);
   for (let i = 1; i <= w.targets && i < f.foes.length; i++) hit(f.foes[i], dmg * w.cleave, false);
-  if (!alt) for (const c of st.spray || []) for (let i = 1; i <= c.n && i < f.foes.length; i++) hit(f.foes[i], dmg * c.p, false); // prism array, arc coil
+  if (!alt) for (const c of w.spray || []) for (let i = 1; i <= c.n && i < f.foes.length; i++) hit(f.foes[i], dmg * c.p, false); // prism array, arc coil
   const kill = (i) => {
     const foe = f.foes[i];
     f.foes.splice(i, 1);
@@ -882,7 +1073,7 @@ function strike(f, st, rand, power = 1, w = st) {
     spill = nx.hp <= 0 ? -nx.hp * st.carry : 0;
     if (nx.hp <= 0) kill(0);
   }
-  if (!alt && (st.alt?.allShot || (crit && st.alt?.critShot))) strike(f, st, rand, 1, st.alt); // Gunblade: a crit cut (or any, overheated) fires a shot at once
+  if (!alt && (w.alt?.allShot || (crit && w.alt?.critShot))) strike(f, st, rand, 1, w.alt); // Gunblade: a crit cut (or any, overheated) fires a shot at once
 }
 
 export const STRIKE_CAP = 60;
@@ -897,6 +1088,14 @@ export function step(f, st, dt, rand = Math.random) {
   if (st.alt) { f.cd2 = (f.cd2 ?? 0.25) - dt; while (f.cd2 <= 0 && f.foes.length) { strike(f, st, rand, per(st.alt), st.alt); f.cd2 += per(st.alt) / st.alt.rate; } }
   if (st.ghost) { f.cd3 = (f.cd3 ?? 0.6) - dt; while (f.cd3 <= 0 && f.foes.length) { strike(f, st, rand, 1, st.ghost); f.cd3 += 1 / st.ghost.rate; } } // Ottilie's echo
   if (st.pulse) { f.pt = (f.pt ?? st.pulse.every) - dt; if (f.pt <= 0 && f.foes.length) { strike(f, st, rand, st.pulse.power); f.pt += st.pulse.every; f.events.push({ k: "pulse" }); } } // a cell bank lets go
+  (st.streams || []).forEach((w, j) => { // the other weapons on a frame, each on its own clock
+    const c = (f.cs ||= []), c2 = (f.cs2 ||= []), pt = (f.pts ||= []);
+    c[j] = (c[j] ?? 0.12 + 0.09 * j) - dt;
+    while (c[j] <= 0 && f.foes.length) { strike(f, st, rand, per(w), w); c[j] += per(w) / w.rate; }
+    if (w.alt) { c2[j] = (c2[j] ?? 0.25) - dt; while (c2[j] <= 0 && f.foes.length) { strike(f, st, rand, per(w.alt), w.alt); c2[j] += per(w.alt) / w.alt.rate; } }
+    if (w.pulse) { pt[j] = (pt[j] ?? w.pulse.every) - dt; if (pt[j] <= 0 && f.foes.length) { strike(f, st, rand, w.pulse.power, w); pt[j] += w.pulse.every; f.events.push({ k: "pulse", stream: j + 1 }); } }
+  });
+  f.el = (f.el || 0) + dt;
   if (!f.foes.length) return "won";
   return f.t <= 0 ? "lost" : null;
 }
