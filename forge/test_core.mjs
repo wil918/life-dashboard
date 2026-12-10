@@ -331,12 +331,153 @@ console.log("overclocks ok");
   s.wave = s.best = 5000; s.build[0].lvl = 12300; // ~10^367 damage against ~10^378 health
   const st = C.stats(s); assert.ok(st.dmgExp > 300 && st.dmg >= 1 && st.dmg < 10);
   assert.ok(C.hpLog(5000) > 308);
+  const per = C.FOE_TRAITS.map((T) => T.per); C.FOE_TRAITS.forEach((T) => { T.per = 0; }); // the numbers alone, without the foe traits past the marks
   s.build[0].lvl = 13000; const st2 = C.stats(s), ct = C.clearTime(s, 5000, st2);
   assert.ok(isFinite(ct), "a strong enough weapon clears wave 5000");
   const f = C.newFight(5000); let r; do { r = C.step(f, st2, 0.1); f.events.length = 0; } while (!r);
   assert.equal(r, "won"); assert.ok(f.gained.log10() > 308, "scrap past 1e308");
+  C.FOE_TRAITS.forEach((T, k) => { T.per = per[k]; });
   s.scrap = f.gained; const back = C.upgradeSave(JSON.parse(JSON.stringify(s)));
   assert.ok(back.scrap instanceof C.Big && Math.abs(back.scrap.log10() - f.gained.log10()) < 1e-9, "saved and loaded as a string");
   assert.ok(C.upgrade(back, 1), "and spent");
   console.log("big numbers ok");
+}
+
+{ // sizes: S, M, L and XL, picked when bought
+  const s = C.newState(); s.points = 99; s.perks.slots = 5;
+  assert.equal(C.canAdd(s, "blade", null, "L"), "Large modules open at wave 1,000", "sizes wait for the first stage");
+  s.bestEver = 1000; assert.deepEqual(C.sizesOpen(s), ["S", "M", "L"]);
+  s.bestEver = 5000; assert.deepEqual(C.sizesOpen(s), ["S", "M", "L", "XL"]);
+  assert.equal(C.partCost("blade", "L"), 8); assert.equal(C.partCost("flywheel", "S"), 2); assert.equal(C.partCost("flywheel", "XL"), 15);
+  assert.equal(C.partCost("flywheel"), 3, "medium costs what it always did");
+  // stats, mass, length and power scale with size; whole-number stats stay whole
+  assert.ok(Math.abs(C.partAt("flywheel", 0, "L").dmgP - 0.55) < 1e-9);
+  assert.equal(C.partAt("coil", 0, "S").targets, 1, "a small coil still reaches one more");
+  assert.equal(C.partAt("coil", 0, "L").targets, 2);
+  assert.ok(Math.abs(C.physOf("ballast", "XL").kg - 20) < 1e-9 && Math.abs(C.physOf("capacitor", "L").pw - 6.6) < 1e-9);
+  // a module goes on a parent of its size or one bigger; the butt takes any size
+  assert.ok(C.add(s, "standard", null, "L") && s.build[0].z === "L");
+  const p0 = s.points;
+  assert.ok(C.canAdd(s, "flywheel", { p: 0, k: "top" }, "S"), "an L grip can't carry a small part");
+  assert.ok(C.add(s, "flywheel", { p: 0, k: "top" }, "M")); assert.equal(p0 - s.points, 3);
+  assert.ok(!C.openSockets(s.build, "lens", "XL").some((o) => o.p === 0), "nor a huge one");
+  assert.ok(C.add(s, "lens", { p: 1, k: "top" }, "S"), "a medium part carries a small one");
+  assert.ok(C.add(s, "blade", null, "L")); assert.equal(C.headOf(s).p, 0);
+  // inserting behind the head: the new module must fit its parent and carry the head
+  assert.ok(!C.openSockets(s.build, "flywheel", "M").some((o) => o.insert), "a medium spine part can't carry a large head");
+  assert.ok(C.openSockets(s.build, "flywheel", "L").some((o) => o.insert));
+  // a larger head hits harder; larger modules weigh more
+  const t = C.newState(); t.points = 99; t.bestEver = 5000; C.add(t, "blade"); const d1 = C.stats(t).dmg;
+  const u = C.newState(); u.points = 99; u.bestEver = 5000; C.add(u, "blade", null, "L");
+  assert.ok(Math.abs(C.dmgLog(C.stats(u)) - C.dmgLog(C.stats(t)) - Math.log10(2.2 * C.physics(u.build, u).fx.dmg / C.physics(t.build, t).fx.dmg)) < 1e-9, "×2.2 damage, plus the mass effect");
+  assert.ok(d1 > 0 && C.physics(u.build, u).mass > 3 * C.physics(t.build, t).mass - 1e-9);
+  // levels of a bigger module cost more; refunds give back what was paid
+  assert.ok(C.upCost({ id: "flywheel", lvl: 3, z: "L" }).gt(C.upCost({ id: "flywheel", lvl: 3 })));
+  const before = s.points; C.remove(s, 0); assert.equal(s.points, before + C.partCost("standard", "L") + 3 + C.partCost("lens", "S") + 8, "everything hanging off the grip comes back");
+  // saves: no size = medium; retired weapons keep their sizes
+  assert.equal(C.sizeOf({ id: "blade" }), "M");
+  const r = C.newState(); r.bestEver = 1000; r.points = 99; C.add(r, "blade", null, "L"); r.best = 30; C.retire(r); assert.equal(r.rack[0].build[0].z, "L");
+  const w = C.newState(); w.allSizes = true; assert.deepEqual(C.sizesOpen(w), C.SIZE_ORDER, "test mode opens every size");
+  console.log("sizes ok");
+}
+
+{ // frames (phase 3): a mount under the weapon, a steady stand, a deck with several weapons
+  const s = C.newState(); s.points = 40; s.perks.slots = 5;
+  assert.equal(C.canAdd(s, "ring"), "Turret rings open at wave 1,000");
+  s.bestEver = 1000; assert.equal(C.framePointsLeft(s), 15);
+  C.add(s, "standard"); C.add(s, "flywheel"); C.add(s, "blade");
+  const d0 = C.dmgLog(C.stats(s));
+  assert.ok(C.add(s, "ring", null, "L"), "a ring slides in under the weapon");
+  const r = s.build.findIndex((m) => m.id === "ring");
+  assert.equal(s.build[r].p, -1); assert.equal(s.build[0].p, r); assert.equal(s.build[0].k, "end");
+  assert.equal(C.framePointsLeft(s), 10); assert.equal(s.points, 40 - 2 - 3 - 3, "frame parts don't take weapon points");
+  assert.equal(C.weaponsOf(s.build).length, 1); assert.ok(!C.stats(s).frame.braced, "no stand yet");
+  for (let i = 0; i < 3; i++) assert.ok(C.add(s, "strut"));
+  for (let i = 0; i < 3; i++) assert.ok(C.add(s, "foot"));
+  assert.ok(s.build.filter((m) => m.id === "foot").every((m) => s.build[m.p].id === "strut"), "each foot ends a strut");
+  assert.equal(C.framePointsLeft(s), 4);
+  const fr = C.stats(s).frame; assert.ok(fr.braced && fr.stance.feet.length === 3 && fr.carry === 30);
+  s.build[r].lvl = 0; const b0 = C.dmgLog(C.stats(s)); s.build[r].lvl = 10; const b10 = C.dmgLog(C.stats(s));
+  assert.ok(Math.abs(b10 - b0 - C.FRAME.ring.brace * 2.2 * 10) < 1e-9, "a braced ring's levels grow the weapon's damage");
+  assert.ok(Math.abs(b0 - d0) < 0.2, "on a stand at level 0 it hits about as before");
+  s.scrap = C.Big.of(1e9); const st = s.build.findIndex((m) => m.id === "strut");
+  assert.ok(!C.upgrade(s, st), "struts are plain"); assert.ok(C.upgrade(s, r), "rings level");
+  // heavy weapons: the stand carries the weight
+  const t = C.newState(); t.bestEver = 1000; t.points = 99; t.perks.slots = 5; C.add(t, "ballast", null, "L"); C.add(t, "ballast", null, "L"); C.add(t, "weight", null, "L");
+  assert.ok(C.overweight(t) > 0); const hr = C.stats(t).rate;
+  C.add(t, "ring", null, "L"); for (let i = 0; i < 3; i++) C.add(t, "strut"); for (let i = 0; i < 3; i++) C.add(t, "foot");
+  assert.ok(C.stats(t).brace > 0.5 && C.stats(t).rate > hr * 1.3, "carried, it swings faster");
+  assert.ok(!C.stats(t).braced, "a hammer this front-heavy leans past the front edge of the stand");
+  t.phase = "build"; const ri = t.build.findIndex((m) => m.id === "ring"); C.spin(t, ri); C.spin(t, ri);
+  assert.ok(C.stats(t).braced, "turned 30°, a leg sits under it and it's braced");
+  // taking the ring off takes its weapon and stand with it, everything refunded
+  s.phase = "build"; assert.ok(C.remove(s, r)); assert.equal(s.build.length, 0); assert.equal(s.points, 40);
+}
+
+{ // stance: spread, load and footing, not a count of feet
+  const mk = () => { const s = C.newState(); s.allStages = true; s.perks.slots = 5; s.points = 999; s.phase = "build"; return s; };
+  const gunOn = (s, at, head, extra = []) => { const n = s.build.length; C.add(s, "flywheel", at, "L"); C.add(s, head, { p: n, k: "end" }, "L"); for (const id of extra) C.add(s, id); };
+  const ring = ({ legs = 3, len = 1, strut = "M", foot = "M", head = "blade", extra = [], r = 0 } = {}) => {
+    const s = mk(); C.add(s, "ring", null, "L"); s.build[0].r = r;
+    for (let l = 0; l < legs; l++) { let p = 0, k = "leg" + (l + 1); for (let i = 0; i < len; i++) { C.add(s, "strut", { p, k }, strut); p = s.build.length - 1; k = "end"; } C.add(s, "foot", { p, k }, foot); }
+    gunOn(s, { p: 0, k: "end" }, head, extra); return s;
+  };
+  const S = (s) => C.stanceOf(s);
+  assert.equal(S(ring({ legs: 2 })).footprint, 0, "two legs don't stand");
+  assert.ok(!C.stats(ring({ legs: 2 })).braced && C.stats(ring()).braced);
+  assert.ok(S(ring({ len: 2 })).footprint > S(ring()).footprint, "the same three feet, spread further: a wider footprint");
+  assert.ok(S(ring({ strut: "L", foot: "L" })).stance > S(ring()).stance, "bigger struts and feet stand better");
+  const heavy = ["ballast", "ballast", "ballast", "coil"], turns = [0, 1, 2, 3, 4, 5, 6, 7].map((r) => S(ring({ head: "barrel", extra: heavy, r })).stance);
+  assert.ok(Math.max(...turns) - Math.min(...turns) > 0.1, "turning the ring puts a leg where a heavy gun leans");
+  const t = ring({ head: "barrel", extra: heavy }); assert.ok(C.canSpin(t.build[0], t.build) && C.spin(t, 0), "a standing ring turns");
+  assert.ok(!C.canSpin(t.build[1], t.build), "struts sit square");
+  const lv = (s, L) => { s.build.forEach((m) => { if (C.levels(m)) m.lvl = L; }); return s; };
+  assert.ok(S(lv(ring({ head: "barrel", extra: heavy, r: 6 }), 1e5)).footing < S(ring({ head: "barrel", extra: heavy, r: 6 })).footing, "a levelled gun kicks harder");
+  // a deck: the same four legs, but feet too small for the weight it carries
+  const deck = (foot) => { const s = mk(); C.add(s, "deck", null, "XL"); C.add(s, "ring", { p: 0, k: "mount1" }, "L"); C.add(s, "ring", { p: 0, k: "mount2" }, "L");
+    for (let l = 0; l < 4; l++) { C.add(s, "strut", { p: 0, k: "leg" + (l + 1) }, "L"); C.add(s, "foot", { p: s.build.length - 1, k: "end" }, foot); }
+    gunOn(s, { p: 1, k: "end" }, "blade"); gunOn(s, { p: 2, k: "end" }, "barrel"); gunOn(s, { p: 0, k: "mount3" }, "barrel"); return s; };
+  assert.ok(S(deck("M")).load < 1 && S(deck("L")).load === 1, "four feet, but medium ones are overloaded under a deck");
+  assert.ok(!C.openSockets(deck("L").build, "strut", "L").some((o) => o.p === 1), "a ring on a deck takes no legs: the deck stands");
+  console.log("stance ok");
+}
+
+{ // a deck: weapons on its mounts, each its own stream, sharing the reactor
+  const s = C.newState(); s.bestEver = 2500; s.perks.slots = 5; s.perks.heads = 2;
+  assert.equal(C.framePointsLeft(s), 45);
+  assert.ok(C.add(s, "deck", null, "XL")); const d = 0;
+  assert.ok(C.add(s, "ring", { p: d, k: "mount1" }, "L")); const r = 1;
+  assert.ok(!C.add(s, "blade", { p: d, k: "mount2" }), "a medium module is too small for a huge deck");
+  assert.ok(C.add(s, "blade", { p: r, k: "end" })); assert.equal(s.points, 7);
+  assert.ok(C.add(s, "barrel", { p: d, k: "mount2" }, "L")); assert.equal(s.points, 7 + 10 - 8, "a second weapon brings its own build points");
+  s.points += 20;
+  assert.ok(C.add(s, "capacitor")); assert.ok(C.add(s, "flywheel", null, "L"));
+  const W = C.weaponsOf(s.build); assert.equal(W.length, 2); assert.ok(W.every((w) => w.idx.length === 2), "auto-fit spreads modules over the weapons");
+  assert.equal(C.canAdd(s, "lens", { p: s.build.findIndex((m) => m.id === "flywheel"), k: "top" }), null, "a medium module fits on a large one");
+  for (let i = 0; i < 4; i++) assert.ok(C.add(s, "strut", null, "L")); for (let i = 0; i < 4; i++) assert.ok(C.add(s, "foot"));
+  const st = C.stats(s); assert.equal(st.streams.length, 1); assert.ok(st.frame.braced, "the ring stands on the deck's legs");
+  assert.ok(st.streams[0].dmg > 0 && st.streams[0].stream === 1);
+  s.phase = "fight"; const f = C.newFight(30); let k = 0;
+  const seen = new Set(); while (!C.step(f, st, 0.05, () => 0.5) && k++ < 2000) { for (const e of f.events) if (e.k === "hit") seen.add(e.stream); f.events.length = 0; }
+  assert.ok(seen.has(0) && seen.has(1), "both weapons strike");
+  assert.equal(C.abilityOf(s), null, "heads on two weapons are not a fused pair");
+  s.phase = "build"; assert.ok(C.remove(s, d)); assert.equal(s.build.length, 0); assert.equal(s.points, 30);
+}
+
+{ // foes past the marks: a trait per stage, answered by that stage's parts
+  assert.equal(C.traitLog(0, 1000), 0); assert.ok(Math.abs(C.traitLog(0, 1010) - 100 * C.FOE_TRAITS[0].per) < 1e-9);
+  assert.equal(C.traitLog(1, 2500), 0); assert.ok(C.traitLog(1, 2510) > 0);
+  const first = (s, n) => { // the first hit's damage, with no crit, in units of the wave
+    const st = C.stats(s), f = C.newFight(n); st.crit = 0; st.dmgExp = f.hl + 4; for (const o of st.streams || []) o.dmgExp = st.dmgExp;
+    for (let k = 0; k < 400; k++) { C.step(f, st, 0.05, () => 0.5); const e = f.events.find((e) => e.k === "hit" && e.dealt > 0); if (e) return e.dealt; f.events.length = 0; }
+  };
+  const hand = C.newState(); hand.points = 99; hand.bestEver = 1000; C.add(hand, "blade");
+  const stand = C.newState(); stand.points = 99; stand.bestEver = 1000; C.add(stand, "ring"); for (let i = 0; i < 3; i++) C.add(stand, "strut"); for (let i = 0; i < 3; i++) C.add(stand, "foot"); C.add(stand, "blade", { p: 0, k: "end" });
+  assert.ok(C.stats(stand).braced && !C.stats(hand).braced);
+  const gap = (n) => Math.log10(first(stand, n) / first(hand, n));
+  assert.ok(Math.abs(gap(990)) < 0.01, "before the mark a braced blade and a held one hit the same");
+  assert.ok(Math.abs(gap(1010) - C.traitLog(0, 1010)) < 0.01, "past it, heavy foes shrug off unbraced hits");
+  assert.ok(Math.abs(Math.log10(first(stand, 2490) / first(stand, 2510)) - C.traitLog(1, 2510)) < 0.05, "a lone stream can't break cover");
+  assert.equal(C.waveFoes(2501).length, 2 * 14); assert.equal(C.waveFoes(2499).length, 14);
+  console.log("frames ok");
 }

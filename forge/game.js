@@ -44,7 +44,7 @@ function dur(sec) {
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
   return h ? `${h}h ${m}m` : `${m}m`;
 }
-const label = (id) => (C.HEADS[id] ? `${C.HEADS[id].label} · ${C.HEADS[id].kind}` : C.PARTS[id].label);
+const label = (id) => (C.HEADS[id] ? `${C.HEADS[id].label} · ${C.HEADS[id].kind}` : C.FRAME[id] ? C.FRAME[id].label : C.PARTS[id].label);
 
 // ---------- fight ----------
 let fight = null, pauseT = 0, view = [];
@@ -99,7 +99,7 @@ if (new URLSearchParams(location.search).get("flat") !== "1") {
   import("./arena3d.js").then((m) => {
     try {
       A3 = m.createArena($("arena3d")); window.forge3d = A3;
-      A3.onSocket = (sock) => { if (held && C.add(s, held, sock)) { held = null; restat(); save(); } };
+      A3.onSocket = (sock) => { if (held && C.add(s, held, sock, heldZ)) { held = null; restat(); save(); } };
       if (W) A3.resize(W, H, dpr); draw(0); refresh();
       const qb = $("quality"), showQ = () => { qb.textContent = A3.quality === "high" ? "High quality" : "Low quality"; qb.setAttribute("aria-pressed", A3.quality === "high"); };
       qb.hidden = false; showQ();
@@ -289,12 +289,12 @@ function hud3d(dt) {
   cx.clearRect(0, 0, W, H);
   cx.font = `500 11px "Helvetica Neue", Helvetica, Arial, sans-serif`; cx.textBaseline = "top"; cx.fillStyle = COL.muted;
   const L = layout(s.build);
-  const o = { L, build: s.build, held, now: performance.now(), peak: s.peak, view, dt, t: t0, swing, swingDur, tracer, glow, rate, shots, alt: st?.alt ? { head: st.alt.head, rate: st.alt.rate, tracer: altTracer, shots: altShots } : null, grade: s.grade, melee: L.head !== "barrel" && !st?.gun, ab: s.ab && C.abilityOf(s) ? { id: C.abilityOf(s).id, on: s.ab.on, form: s.ab.form, burst: abBurst } : null, foes: C.FOES, hl: linkHover, oc: s.oc, echo: !!st?.ghost, echoHit, calm: st?.calm || 0 };
+  const o = { L, build: s.build, held, heldZ, now: performance.now(), peak: s.peak, view, dt, t: t0, swing, swingDur, tracer, glow, rate, shots, alt: st?.alt ? { head: st.alt.head, rate: st.alt.rate, tracer: altTracer, shots: altShots } : null, grade: s.grade, melee: L.head !== "barrel" && !st?.gun, ab: s.ab && C.abilityOf(s) ? { id: C.abilityOf(s).id, on: s.ab.on, form: s.ab.form, burst: abBurst } : null, foes: C.FOES, hl: linkHover, oc: s.oc, echo: !!st?.ghost, echoHit, calm: st?.calm || 0 };
   if (s.phase === "build") {
     const free = C.slotsOf(s) - s.build.length;
     A3.frame({ ...o, phase: "build", ghost: free, view: [] });
-    cx.fillText(`THE WORKBENCH  ·  ${s.build.length} OF ${C.slotsOf(s)} SLOTS  ·  ${s.points} POINTS LEFT`, 16, 16);
-    const m = held ? `Click a glowing socket to fit the ${label(held).split(" · ")[0].toLowerCase()}. Click it in the list again to fit it automatically. Esc puts it back.`
+    cx.fillText(benchLine(), 16, 16);
+    const m = held ? `Click a glowing socket to fit the ${heldZ === "M" ? "" : C.SIZES[heldZ].label.toLowerCase() + " "}${label(held).split(" · ")[0].toLowerCase()}. Click it in the list again to fit it automatically. Esc puts it back.`
       : !L.head ? "Every weapon needs a head. Pick one from the shop." : "Pick a module from the shop, then click where it goes. Drag to turn the weapon.";
     cx.fillText(m, (W - cx.measureText(m).width) / 2, H - 34);
     return;
@@ -306,7 +306,7 @@ function hud3d(dt) {
     cx.fillStyle = f < 0.25 ? COL.accent : COL.dark; cx.fillRect(0, 0, W * f, 3);
     cx.fillStyle = COL.muted;
   }
-  const lab = fight ? (C.isBoss(fight.n) ? `WAVE ${fight.n}  ·  WARDEN` : `WAVE ${fight.n}  ·  ${fight.foes.length} LEFT`) : `WAVE ${s.wave}`;
+  const lab = (fight ? (C.isBoss(fight.n) ? `WAVE ${fight.n}  ·  WARDEN` : `WAVE ${fight.n}  ·  ${fight.foes.length} LEFT`) : `WAVE ${s.wave}`) + traitTag(fight);
   cx.fillText(lab, 16, 16);
   if (fight) { const tt = Math.max(0, fight.t).toFixed(1) + " s"; cx.fillText(tt, W - 16 - cx.measureText(tt).width, 16); }
   if (s.grade) { cx.fillStyle = COL.fg; cx.font = `300 28px "Helvetica Neue", Helvetica, Arial, sans-serif`; cx.fillText("+" + s.grade, 16, 36); cx.font = `500 11px "Helvetica Neue", Helvetica, Arial, sans-serif`; }
@@ -345,7 +345,7 @@ function draw(dt) {
     const free = C.slotsOf(s) - s.build.length;
     const total = L.len + free * (CORE_W + 0.4) + 0.6;
     const u = Math.min(46, (W * 0.8) / Math.max(8, total));
-    cx.fillText(`THE WORKBENCH  ·  ${s.build.length} OF ${C.slotsOf(s)} SLOTS  ·  ${s.points} POINTS LEFT`, 16, 16);
+    cx.fillText(benchLine(), 16, 16);
     cx.save(); cx.translate((W - total * u) / 2, ground - 2.4 * u);
     drawWeapon(u, L, free);
     cx.restore();
@@ -359,7 +359,7 @@ function draw(dt) {
     cx.fillStyle = f < 0.25 ? COL.accent : COL.dark; cx.fillRect(0, 0, W * f, 3);
     cx.fillStyle = COL.muted;
   }
-  const lab = fight ? (C.isBoss(fight.n) ? `WAVE ${fight.n}  ·  WARDEN` : `WAVE ${fight.n}  ·  ${fight.foes.length} LEFT`) : `WAVE ${s.wave}`;
+  const lab = (fight ? (C.isBoss(fight.n) ? `WAVE ${fight.n}  ·  WARDEN` : `WAVE ${fight.n}  ·  ${fight.foes.length} LEFT`) : `WAVE ${s.wave}`) + traitTag(fight);
   cx.fillText(lab, 16, 16);
   if (fight) { const tt = Math.max(0, fight.t).toFixed(1) + " s"; cx.fillText(tt, W - 16 - cx.measureText(tt).width, 16); }
 
@@ -538,7 +538,24 @@ function setPush(on) { s.push = on; $("push").checked = on; if (on) $("banner").
 
 // ---------- workbench ----------
 // How many levels an Upgrade buys: 1, 10, 100 or as many as the scrap allows. Kept between visits.
+// The size the shop sells at (sizes open with the mech stages). Kept between visits.
+let size = (() => { try { return localStorage.getItem("dash.forge.size") || "M"; } catch { return "M"; } })(), heldZ = "M";
+const sizeNow = () => (C.sizeOpen(s, size) ? size : "M");
+const szTag = (m) => (C.sizeOf(m) !== "M" || C.sizesOpen(s).length > 1 ? `<span class="sz" title="${C.SIZES[C.sizeOf(m)].label}">${C.sizeOf(m)}</span>` : "");
+const sizeRow = () => {
+  const open = C.sizesOpen(s);
+  if (open.length < 2) return "";
+  const tip = (z) => { const Z = C.SIZES[z]; return `${Z.label}: stats ×${Z.stat}, mass ×${Z.kg}, points ×${Z.cost}`; };
+  return `<div class="buy-row size-row"><span class="hint">Size</span><span class="buyn">${open.map((z) => `<button class="${z === sizeNow() ? "on" : ""}" data-act="size" data-arg="${z}" title="${tip(z)}">${z}</button>`).join("")}</span>
+    <span class="hint">${esc(tip(sizeNow()))}. A module goes on a part its size or one bigger.</span></div>`;
+};
 let buyN = (() => { const v = localStorage.getItem("dash.forge.buy"); return v === "max" ? Infinity : +v || 1; })();
+// The stream a head fires: on a frame, the weapon it sits on.
+function streamOf(i) {
+  if (!st?.streams?.length) return st;
+  const W = C.weaponsOf(s.build), k = W.findIndex((w) => w.idx.includes(i)), armed = W.map((w, j) => j).filter((j) => W[j].head != null), a = armed.indexOf(k);
+  return a <= 0 ? st : st.streams[a - 1] || st;
+}
 function upButton(i, c) {
   if (buyN === 1) return `<button class="btn" data-act="up" data-arg="${i}" ${s.scrap.lt(c) ? "disabled" : ""} title="Upgrade (${i + 1})">Upgrade · ${fmt(c)}</button>`;
   const b = C.bulkUp(s, i, buyN), lbl = buyN === Infinity ? (b.n ? `+${b.n}` : "Max") : `×${buyN}`;
@@ -561,11 +578,13 @@ function act(what, arg) {
     case "add":
       // At the bench in 3D: take the module in hand and click a socket on the weapon.
       // Clicking it again in the list fits it wherever it goes by default.
-      if (A3 && s.phase === "build" && held !== arg) { if (!C.canAdd(s, arg)) { held = arg; refresh(); } break; }
+      if (A3 && s.phase === "build" && (held !== arg || heldZ !== sizeNow())) { if (!C.canAdd(s, arg, null, sizeNow())) { held = arg; heldZ = sizeNow(); refresh(); } break; }
       held = null;
-      if (C.add(s, arg)) { if (s.phase === "fight") setPush(true); restat(); save(); } else refresh();
+      if (C.add(s, arg, null, sizeNow())) { if (s.phase === "fight") setPush(true); restat(); save(); } else refresh();
       break;
     case "remove": if (C.remove(s, +arg)) restat(); break;
+    case "wsel": benchW = +arg; refresh(); break;
+    case "size": size = arg; held = null; try { localStorage.setItem("dash.forge.size", arg); } catch {} refresh(); break;
     case "spin": if (C.spin(s, +arg)) save(); break;
     case "up": if (C.upgradeN(s, +arg, buyN)) { setPush(true); restat(); } break;
     case "buyn": buyN = arg === "max" ? Infinity : +arg; try { localStorage.setItem("dash.forge.buy", arg); } catch {} refresh(); break;
@@ -627,26 +646,47 @@ document.addEventListener("click", (e) => {
   if (b && !b.disabled) act(b.dataset.act, b.dataset.arg);
 });
 
-const SOCK_WORD = { end: "On the end of the", top: "On top of the", bottom: "Under the", near: "On the near side of the", far: "On the far side of the", field: "Floating off the" };
+const SOCK_WORD = { end: "On the end of the", top: "On top of the", bottom: "Under the", near: "On the near side of the", far: "On the far side of the", field: "Floating off the",
+  leg1: "A leg under the", leg2: "A leg under the", leg3: "A leg under the", leg4: "A leg under the", mount1: "On a mount of the", mount2: "On a mount of the", mount3: "On a mount of the", mount4: "On a mount of the" };
 function shopHTML(onlyAffordable) {
   const row = (id) => {
-    const why = C.canAdd(s, id), cost = C.partCost(id);
+    const z = sizeNow(), why = C.canAdd(s, id, null, z), cost = C.partCost(id, z), inHand = held === id && heldZ === z;
     if (onlyAffordable && why) return "";
-    return `<li class="item${why ? " off" : ""}"><div><b>${esc(label(id))}</b><small>${esc(C.describe(id))}</small></div>
-      <button class="btn${held === id ? " held" : ""}" data-act="add" data-arg="${id}" ${why ? `disabled title="${esc(why)}"` : ""}>${held === id ? "In hand" : cost + " pt"}</button></li>`;
+    return `<li class="item${why ? " off" : ""}"><div><b>${esc(label(id))}</b><small>${esc(C.describe(id, 0, z))}</small></div>
+      <button class="btn${inHand ? " held" : ""}" data-act="add" data-arg="${id}" ${why ? `disabled title="${esc(why)}"` : ""}>${inHand ? "In hand" : cost + " pt"}</button></li>`;
   };
   const fuse = C.headOf(s) && (s.perks.heads || 0) >= C.FUSE_RANK && C.headsOf(s.build).length < 2; // a second head, fused onto the first
   const heads = C.headOf(s) && !fuse ? "" : `<h4>${fuse ? "Fuse a second head" : "Heads"}</h4>${fuse ? `<p class="hint">Goes on a side of the head, or floats beside it. Both heads strike. ${esc(C.FUSIONS.map((f) => f.label).join(", "))} have their own moves.</p>` : ""}<ul class="shop">${Object.keys(C.HEADS).map(row).join("")}</ul>`;
   const parts = Object.keys(C.PARTS).map(row).join("");
-  return heads + (parts ? `<h4>Modules</h4><ul class="shop">${parts}</ul>` : "");
+  const fp = C.framePointsLeft(s), frame = C.stageNow(s) < 1 ? "" : Object.keys(C.FRAME).map((id) => {
+    const F = C.FRAME[id], z = sizeNow(), why = C.canAdd(s, id, null, z), inHand = held === id && heldZ === z;
+    if (onlyAffordable && why) return "";
+    return `<li class="item${why ? " off" : ""}"><div><b>${esc(F.label)}</b><small>${esc(F.note)}</small></div>
+      <button class="btn${inHand ? " held" : ""}" data-act="add" data-arg="${id}" ${why ? `disabled title="${esc(why)}"` : ""}>${inHand ? "In hand" : C.partCost(id, z) + " fp"}</button></li>`;
+  }).join("");
+  const frameHead = frame ? `<h4>Frame <span class="count"><b>${fp}</b> frame points</span></h4><p class="hint">Frame parts have their own points and take no slots. A weapon on a ring or a deck gets its own slots and points.</p><ul class="shop">${frame}</ul>` : "";
+  return sizeRow() + heads + (parts ? `<h4>Modules</h4><ul class="shop">${parts}</ul>` : "") + frameHead;
 }
 
 
 // The frame: the weapon's physical numbers, each with a gauge, and what they do.
 const sgn = (x) => (x >= 0 ? "+" : "−") + Math.round(Math.abs(x) * 100) + "%";
+let benchW = 0; // which weapon on a frame the gauges show
+// What the stand does for a weapon, and what holds it back: the weakest of footprint, load and footing.
+function standNote(F) {
+  const T = F.stance, parts = [["Footprint", T.footprint], ["Load", T.load], ["Footing", T.footing]];
+  const low = parts.slice().sort((a, b) => a[1] - b[1])[0][0];
+  const fix = T.feet.length < 3 ? "It needs three legs or more, spread around it, to stand"
+    : low === "Footprint" ? (T.margin > 0 ? `Its weight leans ${Math.round(T.margin)} cm inside the feet: longer legs${T.root === "ring" ? ", or turn the ring (↻) so a leg sits where it leans" : ", or legs on the side it leans to"}` : "Its weight leans outside its feet: spread the legs that way")
+    : low === "Load" ? "The leg nearest the weight is overloaded: bigger struts and feet" : "Recoil shoves it: bigger feet, or a heavier frame";
+  const brace = F.braced ? "Braced: heavy foes take its hits in full" : F.brace > 0 ? `Partly braced (${pct(F.brace)}): past wave 1,000 heavy foes still shrug off part of its hits` : "Not braced: heavy foes past wave 1,000 shrug off its hits";
+  return `${brace}. ${parts.map(([k, v]) => `${k} ${pct(v)}`).join(", ")}. ${fix}. +${Math.round(C.STANCE.rate * T.stance * 100)}% rate, carries ${Math.round(F.carry)} kg${F.dmgLog > 0.005 ? `, frame adds ×${fmt(C.Big.fromLog(F.dmgLog))} damage` : ""}`;
+}
 function frameHTML() {
   if (!s.build.length) return "";
-  const p = C.physics(s.build, s), fx = p.fx, lim = C.massLimit(s);
+  const B = C.hasFrame(s.build) ? C.benchWeapons(s) : null, w = B && B[Math.min(benchW, B.length - 1)];
+  if (B && !w) return "";
+  const p = w ? C.physics(w.sub, w.s) : C.physics(s.build, s), fx = p.fx, lim = C.massLimit(s) + (w ? w.fr.carry : 0);
   const gauge = (frac, mark = false, over = false) => `<span class="gauge${mark ? " mark" : ""}${over ? " over" : ""}"><i style="${mark ? "left" : "width"}:${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%"></i></span>`;
   const tilt = p.balance - 0.5;
   const balNote = Math.abs(tilt) < 0.04 ? "Even" : tilt > 0 ? `Tip-heavy: ${sgn(fx.dmg / Math.max(0.85, Math.min(1.3, 1 + 0.05 * (p.mass - 4))) - 1)} damage` : `Grip-heavy: ${sgn(-0.24 * tilt)} rate, ${sgn(fx.crit)} crit`;
@@ -658,7 +698,12 @@ function frameHTML() {
     ["Balance", `${Math.round(p.balance * 100)}% to tip`, gauge(p.balance, true), balNote],
     ["Power", `${p.net > -0.05 ? "+" : "−"}${Math.abs(p.net).toFixed(1)}`, gauge(0.5 + p.net / 12, true), `${powNote}. Made ${p.supply.toFixed(1)}, drawn ${p.demand.toFixed(1)}; 10% lost per joint`],
   ];
-  return `<section class="panel frame"><div class="panel-head"><h3>Frame</h3></div><ul class="phys">${rows.map(([k, v, g, n]) =>
+  if (w) {
+    const F = w.fr, H = s.build[s.build[w.root].p];
+    rows.unshift(["Stand", H && F.stance ? pct(F.stance.stance) : "Hand", gauge(F.stance ? F.stance.stance : 0), !H || !F.stance ? "Held, not mounted. Heavy foes past wave 1,000 shrug off unbraced hits" : standNote(F)]);
+  }
+  const pick = B && B.length > 1 ? `<span class="buyn">${B.map((_, k) => `<button class="${k === Math.min(benchW, B.length - 1) ? "on" : ""}" data-act="wsel" data-arg="${k}">${k + 1}</button>`).join("")}</span>` : "";
+  return `<section class="panel frame"><div class="panel-head"><h3>${B ? "Weapon " + (Math.min(benchW, B.length - 1) + 1) : "Frame"}</h3>${pick}</div><ul class="phys">${rows.map(([k, v, g, n]) =>
     `<li><span class="k">${k}</span><b>${v}</b>${g}<small>${esc(n)}</small></li>`).join("")}</ul></section>`;
 }
 
@@ -740,15 +785,34 @@ function safety() {
   return out.join(". ") + ".";
 }
 
+// Past the stage marks: what the foes ask for, and whether this build answers it.
+const cutTxt = (L) => (L < 2 ? `−${Math.round(100 * (1 - 10 ** -L))}%` : `×1/${fmt(C.Big.fromLog(L))}`);
+const traitTag = (f) => {
+  if (!f || !(f.heavy || f.cover)) return "";
+  const out = [];
+  if (f.heavy) out.push(st?.braced ? "HEAVY FOES, BRACED" : `HEAVY FOES: UNBRACED HITS ${cutTxt(f.heavy)}`);
+  if (f.cover) out.push(st?.streams?.length ? "SWARMS IN COVER, CROSSFIRE" : `SWARMS IN COVER: LONE HITS ${cutTxt(f.cover)}`);
+  return "  ·  " + out.join("  ·  ");
+};
+const benchLine = () => C.hasFrame(s.build)
+  ? `THE WORKBENCH  ·  ${C.weaponsOf(s.build).length} WEAPON${C.weaponsOf(s.build).length === 1 ? "" : "S"} ON THE FRAME  ·  ${s.points} POINTS  ·  ${C.framePointsLeft(s)} FRAME POINTS LEFT`
+  : `THE WORKBENCH  ·  ${s.build.length} OF ${C.slotsOf(s)} SLOTS  ·  ${s.points} POINTS LEFT`;
+// Points and slots. On a frame each weapon has its own slots, and the frame its own points.
+function countLine(fight) {
+  const slots = C.slotsOf(s);
+  if (!C.hasFrame(s.build)) return `${fight && !s.points ? "" : `<b>${s.points}</b> points · `}<b>${s.build.length}/${slots}</b> slots`;
+  const W = C.weaponsOf(s.build);
+  return `${fight && !s.points ? "" : `<b>${s.points}</b> points · `}<b>${C.framePointsLeft(s)}</b> frame points · ${W.length ? `slots <b>${W.map((w) => w.idx.length + "/" + slots).join(" · ")}</b>` : "no weapon yet"}`;
+}
 function benchHTML() {
-  const slots = C.slotsOf(s), free = slots - s.build.length;
+  const slots = C.slotsOf(s), free = C.hasFrame(s.build) ? 1 : slots - s.build.length; // on a frame the shop itself says what still fits
   if (s.phase === "build") {
-    const where = (m) => m.p < 0 ? "At the grip end" : `${SOCK_WORD[m.k]} ${label(s.build[m.p].id).split(" · ")[0].toLowerCase()}`;
-    const fitted = s.build.map((m, i) => `<li class="fit"><div><b>${esc(label(m.id))}</b><small>${esc(where(m))} · ${esc(C.describe(m.id))}</small></div>
-      ${C.canSpin(m) ? `<button class="x spin" data-act="spin" data-arg="${i}" title="Turn it on its socket by 15°${m.r ? ` (now ${m.r * 15}°)` : ""}" aria-label="Turn ${esc(label(m.id))}">↻</button>` : ""}
+    const where = (m) => m.p < 0 ? (C.FRAME[m.id] ? "Standing on the floor" : "At the grip end") : `${SOCK_WORD[m.k] || "On the"} ${label(s.build[m.p].id).split(" · ")[0].toLowerCase()}`;
+    const fitted = s.build.map((m, i) => `<li class="fit"><div><b>${szTag(m)}${esc(label(m.id))}</b><small>${esc(where(m))} · ${esc(C.describe(m.id, 0, C.sizeOf(m)))}</small></div>
+      ${C.canSpin(m, s.build) ? `<button class="x spin" data-act="spin" data-arg="${i}" title="Turn it on its socket by 15°${m.r ? ` (now ${m.r * 15}°)` : ""}" aria-label="Turn ${esc(label(m.id))}">↻</button>` : ""}
       <button class="x" data-act="remove" data-arg="${i}" title="Take it off, with anything fitted to it (full refund)" aria-label="Remove ${esc(label(m.id))}">×</button></li>`).join("");
     return `<section class="panel">
-      <div class="panel-head"><h3>Workbench</h3><span class="count"><b>${s.points}</b> points · <b>${s.build.length}/${slots}</b> slots</span></div>
+      <div class="panel-head"><h3>Workbench</h3><span class="count">${countLine()}</span></div>
       <p class="hint">Spend build points on modules: one head, then anything else.${A3 ? " Pick one, then click a socket on the weapon: the end of a line, any side, or a field link." : ""} The build locks when you forge it; after that, upgrades cost scrap.</p>
       ${fitted ? `<ul class="fitted">${fitted}</ul>` : ""}
       <button class="btn go wide" data-act="forge" ${C.ready(s) ? "" : "disabled"}>${C.ready(s) ? "Forge it and fight" : "Pick a head first"}</button>
@@ -764,11 +828,11 @@ function benchHTML() {
   const lr = lastRoll ? ROLL[lastRoll.out](lastRoll) : null;
   const rows = s.build.map((m, i) => {
     const c = C.upCost(m), oc = C.ocOf(s, m.id), mk = C.markOf(m.lvl), ready = !C.canMilestone(s, i);
-    const sec = C.HEADS[m.id] && C.HEADS[s.build[m.p]?.id], fu = sec && C.fusionOf(s.build), w = sec ? st.alt : st;
-    const what = !C.HEADS[m.id] ? C.describe(m.id, m.lvl) : w ? `${fmt(C.dmgBig(w))} damage · ${w.rate.toFixed(2)}/s${fu ? " · " + fu.label : ""}` : `${fu.label}: ${fu.note}`;
+    const sec = C.HEADS[m.id] && C.HEADS[s.build[m.p]?.id], fu = sec && C.fusionOf(s.build), w = sec ? st.alt : streamOf(i);
+    const what = !C.HEADS[m.id] ? C.describe(m.id, m.lvl, C.sizeOf(m)) : w ? `${fmt(C.dmgBig(w))} damage · ${w.rate.toFixed(2)}/s${fu ? " · " + fu.label : ""}` : `${fu.label}: ${fu.note}`;
     return `<li class="mod${oc ? " oc" : ""}${openMod === i ? " open" : ""}"><div class="mod-top"><span class="key">${i + 1}</span>
-      <button class="name" data-act="menu" data-arg="${i}" title="Open this module"><b>${esc(m.evo ? C.EVOLVE[m.id].label : label(m.id))}</b><span class="mk">${m.evo ? "Evolved" : C.MARK_NAMES[mk]}</span>${m.g ? `<span class="mk" title="Grafted">+ ${esc(C.PARTS[m.g].label)}</span>` : ""}${oc ? `<span class="ocx">×${oc}</span>` : ""}${ready ? `<span class="ms-dot" title="A milestone upgrade is ready"></span>` : ""}</button><span class="lvl">Lv ${m.lvl}</span>
-      ${upButton(i, c)}</div>
+      <button class="name" data-act="menu" data-arg="${i}" title="Open this module"><b>${esc(m.evo ? C.EVOLVE[m.id].label : label(m.id))}</b><span class="mk">${szTag(m)}${m.evo ? "Evolved" : C.MARK_NAMES[mk]}</span>${m.g ? `<span class="mk" title="Grafted">+ ${esc(C.PARTS[m.g].label)}</span>` : ""}${oc ? `<span class="ocx">×${oc}</span>` : ""}${ready ? `<span class="ms-dot" title="A milestone upgrade is ready"></span>` : ""}</button><span class="lvl">Lv ${m.lvl}</span>
+      ${C.levels(m) ? upButton(i, c) : `<span class="hint">Plain</span>`}</div>
       <small>${esc(what)}</small>${openMod === i ? modMenu(i) : ""}</li>`;
   }).join("");
   const add = free > 0 && s.points > 0 ? shopHTML(true) : "";
@@ -780,7 +844,7 @@ function benchHTML() {
     <p class="hint">${lr ? `<span class="${lr[1] ? "bad" : ""}">Last: ${esc(lr[0])}${lastRoll.sealed ? " (a seal stopped the drop)" : ""}.</span> ` : ""}${safety()}</p>
   </section>
   <section class="panel">
-    <div class="panel-head"><h3>Modules</h3><span class="count"><b>${s.build.length}/${slots}</b> slots${s.points ? ` · <b>${s.points}</b> points` : ""}</span></div>
+    <div class="panel-head"><h3>Modules</h3><span class="count">${countLine(true)}</span></div>
     <div class="buy-row"><span class="hint">Buy</span>${buyRow()}</div>
     <ul class="mods-list">${rows}</ul>
     ${add ? `<details class="addmore"><summary>Add a module to a free slot</summary>${add}</details>` : ""}
@@ -877,7 +941,7 @@ function refresh() {
 let naming = false;
 function plate() {
   const h = C.headOf(s);
-  const parts = s.build.filter((m) => !C.HEADS[m.id]).map((m) => C.PARTS[m.id].label);
+  const parts = s.build.filter((m) => !C.HEADS[m.id] && !C.FRAME[m.id]).map((m) => C.PARTS[m.id].label);
   const fu = C.fusionOf(s.build);
   $("kind").textContent = [fu ? fu.label : h ? C.HEADS[h.id].kind + (C.HEADS[h.id].base ? ` (${C.HEADS[h.id].label})` : "") : "No head yet", ...parts].join(" · ");
   $("kind").title = fu ? fu.note : "";

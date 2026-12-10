@@ -20,12 +20,17 @@ mech8.J = J
 from mech6 import V, ball, ring, rod, plate, helm, sculpt, cut, SHOULDER, ELBOW, WRIST, WAIST, NECK, HEAD
 # legs per the user's sketch: thigh tops high and wide under the hips, tapering hard so the knees nearly meet
 HIP = lambda s: V(s * 0.84, 0.08, 7.75)
-KNEE = lambda s: V(s * 0.37, -0.04, 4.45)
-ANKLE = lambda s: V(s * 0.33, 0.16, 1.35)
+KNEE0 = lambda s: V(s * 0.37, -0.04, 4.45)     # the thigh's taper is still laid out on these
+LEG_DROP = 0.27    # 2026-12-09: the whole leg below the hip moved down with the thigh (user)
+KNEE = lambda s: KNEE0(s) - V(0, 0, LEG_DROP)
+ANKLE = lambda s: V(s * 0.33, 0.16, 1.35 - LEG_DROP)
 SHOULDER = lambda s: M.SHOULDER(s) + V(s * 0.08, 0, 0)    # shoulders set a little further out
 ELBOW = lambda s: M.ELBOW(s) + V(s * 0.08, 0, 0)
 WRIST = lambda s: M.WRIST(s) + V(s * 0.08, 0, 0)
+THIGH_DROP = 0.27   # user's move in Blender (2026-12-09): thighs sit 0.27 lower, 0.006 further in
+TOFF = lambda s: V(-s * 0.006, 0, -THIGH_DROP)
 CHEST_DROP = 0.35   # the chest, arms and head sit this much lower: a shorter torso
+SHELLS = {}   # (part, side) -> the limb's base shell object, for templates and hard-surface passes
 
 def slice_(ob, p, n):
     """Remove everything on the +n side of the plane through p."""
@@ -106,20 +111,22 @@ def torso():
 
 def leg(s):
     h, k, a = HIP(s), KNEE(s), ANKLE(s)
-    X = lambda z: h.x + (k.x - h.x) * (h.z - z) / (h.z - k.z)
+    X = lambda z: h.x + (KNEE0(s).x - h.x) * (h.z - z) / (h.z - KNEE0(s).z)
     TR = [(z, rx, ry, dy, X(z)) for z, rx, ry, dy in [(4.6, 0.3, 0.33, -0.01), (5.4, 0.42, 0.46, 0.02), (6.3, 0.55, 0.6, 0.07),
           (7.2, 0.64, 0.68, 0.1), (7.85, 0.64, 0.66, 0.09), (8.2, 0.52, 0.54, 0.05), (8.38, 0.22, 0.24, 0.02)]]
     TB = [(-s * 90, 0, 7.9, 0.06, 38, 0.32), (s * 90, 0, 6.9, 0.05, 40, 0.6), (180, 0, 7.0, 0.04, 50, 0.5)]
-    th = sculpt(TR, TB, L)
-    slice_(th, V(X(5.0), -0.4, 4.85), (0, 0.45, -1))           # thigh ends lower at the front, over the knee
-    # hip pivot showing in the gap at the top of the thigh
+    # hip pivot showing in the gap at the top of the thigh (stays at the hip)
     rod(V(X(7.6) - s * 0.1, 0.08, 7.6), V(X(7.6) + s * 0.62, 0.08, 7.6), 0.16, D)
+    before = set(bpy.data.objects)
+    th = sculpt(TR, TB, L); SHELLS[("thigh", s)] = th
+    slice_(th, V(X(5.0), -0.4, 4.85), (0, 0.45, -1))           # thigh ends lower at the front, over the knee
     # lines: a diagonal from the inner top down across the front, a long side line, the twist cut
     groove(TR, TB, [(-s * 70, 7.45), (-s * 20, 6.7), (s * 40, 6.45), (s * 80, 6.5)])
     groove(TR, TB, [(s * 80, 6.5), (s * 120, 6.6), (s * 180, 6.75), (-s * 120, 6.6), (-s * 70, 7.45)])
     groove(TR, TB, [(s * 75, 6.4), (s * 72, 5.4), (s * 40, 5.05)])
     groove(TR, TB, [(-s * 55, 6.55), (-s * 50, 5.3), (-s * 25, 4.98)])
     dot(V(X(6.95) - s * 0.15, -0.6, 6.95), (0, -1, 0))
+    for o in set(bpy.data.objects) - before: o.location += TOFF(s)     # the thigh shell and its lines move as one
     # knee section: an axle across, side discs, a light angled cap, pistons behind
     rod(k + V(-0.34, 0.02, 0), k + V(0.34, 0.02, 0), 0.2, J)
     for q in (-1, 1):
@@ -134,7 +141,7 @@ def leg(s):
     SR = [(zb + Ln * (1 - t), rx, ry, dy + Y(zb + Ln * (1 - t)), XS(zb + Ln * (1 - t))) for t, rx, ry, dy in
           [(1.0, 0.16, 0.17, 0), (0.85, 0.18, 0.19, 0.01), (0.62, 0.23, 0.27, 0.04), (0.42, 0.3, 0.38, 0.11), (0.24, 0.33, 0.45, 0.15), (0.08, 0.31, 0.38, 0.07), (0.0, 0.29, 0.32, 0.01)]]
     CB = [(s * 150, 0, zk - Ln * 0.3, 0.05, 22, 0.35), (-s * 150, 0, zk - Ln * 0.26, 0.06, 22, 0.35)]   # the calf's two heads, inner one higher
-    sh = sculpt(SR, CB, L)
+    sh = sculpt(SR, CB, L); SHELLS[("calf", s)] = sh
     slice_(sh, V(XS(zk), Y(zk), zk - 0.15), (0, 0.55, 1))
     slice_(sh, V(XS(zb), Y(zb), zb + 0.4), (0, -0.5, -1))
     groove(SR, [], [(-40, zk - 0.35), (0, zk - 0.85), (40, zk - 0.35)])
@@ -145,7 +152,7 @@ def leg(s):
     rod(V(a.x, a.y, a.z + 0.55), V(a.x, a.y, a.z), 0.1, J)
     ball(a, 0.19, J)
     toe = a + V(0, -0.32, -1.35)
-    ft = M.limb(a - V(0, 0, 0.12), toe, [(0, 0.22, 0.24, 0), (0.55, 0.18, 0.16, 0), (1.0, 0.05, 0.05, 0)], m=L, side=(1, 0, 0))
+    ft = M.limb(a - V(0, 0, 0.12), toe, [(0, 0.22, 0.24, 0), (0.55, 0.18, 0.16, 0), (1.0, 0.05, 0.05, 0)], m=L, side=(1, 0, 0)); SHELLS[("foot", s)] = ft
     plate(a + V(0, 0.14, 0.0), a + V(0, 0.3, -1.0), 0.22, 0.06, V(0, 1, 0), V(1, 0, 0), th=0.05, m=D, tip=0.06, cham=0.5)
     for q in (-1, 1):
         plate(a + V(q * 0.16, 0.08, 0.15), a + V(q * 1.08, 0.55, 0.98), 0.42, 0.1, V(q * 0.45, -0.95, 0), V(0, 0, 1), th=0.04, m=L, tip=0.12, cham=0.5)   # swept back
@@ -164,7 +171,7 @@ def arm(s):
         return out
     UA = vrows(sh + V(0, 0, -0.15), el + V(0, 0, 0.05), [(0, 0.27, 0.27), (0.5, 0.25, 0.25), (1, 0.2, 0.2)])
     FA = vrows(el + V(0, 0, -0.05), wr + V(0, 0, 0.1), [(0, 0.19, 0.19), (0.25, 0.23, 0.22), (1, 0.15, 0.14)])
-    ua = sculpt(UA, [], L); fa = sculpt(FA, [], L)
+    ua = sculpt(UA, [], L); fa = sculpt(FA, [], L); SHELLS[("upperarm", s)] = ua; SHELLS[("forearm", s)] = fa
     slice_(ua, el + V(0, 0, 0.22), (0, -0.6, -1))       # upper arm ends higher at the front
     slice_(fa, el + V(0, 0, -0.2), (0, -0.6, 1))        # forearm starts lower at the front
     # elbow hinge: an axle and side plates in the gap
@@ -293,7 +300,7 @@ def details(s):
     h, k, a = HIP(s), KNEE(s), ANKLE(s)
     el, wr, sh = ELBOW(s), WRIST(s), SHOULDER(s)
     # outer thigh: two slim units side by side on brackets
-    X = lambda z: h.x + (k.x - h.x) * (h.z - z) / (h.z - k.z)
+    X = lambda z: h.x + (KNEE0(s).x - h.x) * (h.z - z) / (h.z - KNEE0(s).z)
     # calf: one unit down the back
     pill(k + V(s * 0.05, 0.5, -0.9), a + V(s * 0.03, 0.36, 1.3), 0.06)
     for t in (0.25, 0.75):
@@ -310,7 +317,7 @@ def details(s):
 
 def thigh_rows(s):
     h, k = HIP(s), KNEE(s)
-    X = lambda z: h.x + (k.x - h.x) * (h.z - z) / (h.z - k.z)
+    X = lambda z: h.x + (KNEE0(s).x - h.x) * (h.z - z) / (h.z - KNEE0(s).z)
     TR = [(z, rx, ry, dy, X(z)) for z, rx, ry, dy in [(4.6, 0.3, 0.33, -0.01), (5.4, 0.42, 0.46, 0.02), (6.3, 0.55, 0.6, 0.07),
           (7.2, 0.64, 0.68, 0.1), (7.85, 0.64, 0.66, 0.09), (8.2, 0.52, 0.54, 0.05), (8.38, 0.22, 0.24, 0.02)]]
     TB = [(-s * 90, 0, 7.9, 0.06, 38, 0.32), (s * 90, 0, 6.9, 0.05, 40, 0.6), (180, 0, 7.0, 0.04, 50, 0.5)]
@@ -326,27 +333,39 @@ def muscles(s):
     k = KNEE(s)
     lerp = lambda z, z0, z1, a, b: a + (b - a) * min(1, max(0, (z - z0) / (z1 - z0)))
     # gluteus maximus: a diagonal shell, from beside the spine down and out toward the strap
-    band(Pv, PB, lambda z: s * lerp(z, 7.85, 9.0, 112, 150), lambda z: s * lerp(z, 7.85, 9.0, 168, 177), 7.85, 9.0, "whiteS", off=0.07, th=0.05)
-    band(TR, TB, lambda z: s * lerp(z, 7.2, 8.0, 100, 118), lambda z: s * lerp(z, 7.2, 8.0, 135, 172), 7.2, 8.0, "whiteS", off=0.07, th=0.05)
+    gp = band(Pv, PB, lambda z: s * lerp(z, 7.85, 9.0, 112, 150), lambda z: s * lerp(z, 7.85, 9.0, 168, 177), 7.85, 9.0, "whiteS", off=0.07, th=0.05)
+    gt = band(TR, TB, lambda z: s * lerp(z, 7.2, 8.0, 100, 118), lambda z: s * lerp(z, 7.2, 8.0, 135, 172), 7.2, 8.0, "whiteS", off=0.07, th=0.05)
+    TO = TOFF(s); gt.location += TO      # everything built on the thigh's surface moves with the thigh
+    # keep a clear gap where the buttock plate meets the top of the thigh: each plate is cut back by an inflated
+    # copy of the other body part, so the two read as separate pieces with a dark line between them
+    GAP = 0.09
+    for plate_, rows_, bumps_ in ((gp, TR, TB), (gt, Pv, PB)):
+        big = [(r[0], r[1] + GAP + 0.05, r[2] + GAP + 0.05, *r[3:]) for r in rows_]
+        cu = sculpt(big, bumps_, "dark"); cu.hide_render = True; cu.hide_viewport = True
+        if rows_ is TR: cu.location += TO
+        mb = plate_.modifiers.new("gap", 'BOOLEAN'); mb.operation = 'DIFFERENCE'; mb.object = cu; mb.solver = 'EXACT'
     for t in (0.3, 0.62):      # fibre lines: thin chrome inlays running the same diagonal
-        z0, z1 = 7.5 + 0.2 * t, 8.75 + 0.15 * t
+        z0, z1 = 7.98 + 0.12 * t, 8.75 + 0.15 * t
         pts = [surf(Pv, PB, z1 - (z1 - z0) * u, s * (172 - 50 * u - 10 * t), 0.08) for u in [i / 8 for i in range(9)]]
         fly.cable(pts, 0.012, "chrome")
     # gluteus medius: a hub over the hip pivot with a frosted fan up to the hip crest and chrome ribs
-    hub = V(X(7.6) + s * 0.72, 0.1, 7.6)
+    # seated on the outer thigh's surface (facing along its normal), level with the hip pivot
+    TO_ = TOFF(s); sp, sn = at(TR, TB, s * 92, 7.6 + THIGH_DROP, 0.0); sp = sp + TO_
+    hub = sp + sn * 0.05
     bpy.ops.mesh.primitive_cylinder_add(vertices=40, radius=0.27, depth=0.1, location=hub); o = bpy.context.object
-    o.rotation_euler = (0, math.pi / 2, 0); smooth(link(o, "chrome"), 0.02)
-    ball(hub + V(s * 0.05, 0, 0), 0.2, "frostS", (0.45, 1, 1))
-    ring(hub + V(s * 0.08, 0, 0), 0.12, 0.014, (1, 0, 0), m="light")
+    o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = sn.to_track_quat('Z', 'Y'); smooth(link(o, "chrome"), 0.02)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, location=hub + sn * 0.05); cap = bpy.context.object
+    cap.rotation_mode = 'QUATERNION'; cap.rotation_quaternion = sn.to_track_quat('Z', 'Y'); cap.scale = (0.2, 0.2, 0.09); smooth(link(cap, "frostS"))
+    ring(hub + sn * 0.08, 0.12, 0.014, sn, m="light")
     band(Pv, PB, lambda z: s * lerp(z, 8.15, 9.15, 96, 70), lambda z: s * lerp(z, 8.15, 9.15, 112, 150), 8.15, 9.15, "frostS", off=0.05, th=0.03)
     for a in (72, 92, 112, 132, 148):
         q = surf(Pv, PB, 9.1, s * a, 0.07)
         rod(hub + (q - hub).normalized() * 0.26, q, 0.016, "chrome"); ball(q, 0.035, "chrome")
     # iliotibial tract: a white strap from under the hub to the outer knee, anchored on the knee disc
-    band(TR, TB, lambda z: s * (90 - lerp(z, 4.75, 7.35, 7, 15)), lambda z: s * (96 + lerp(z, 4.75, 7.35, 7, 13)), 4.75, 7.35, "chrome", off=0.035, th=0.035)
-    p, _ = at(TR, TB, s * 93, 4.8, 0.04); rod(p, k + V(s * 0.33, 0.02, 0), 0.045, "chrome")
+    band(TR, TB, lambda z: s * (90 - lerp(z, 4.75, 7.35, 7, 15)), lambda z: s * (96 + lerp(z, 4.75, 7.35, 7, 13)), 4.75, 7.35, "chrome", off=0.035, th=0.035).location += TO
+    p, _ = at(TR, TB, s * 93, 4.8, 0.04); rod(p + TO, k + V(s * 0.33, 0.02, 0), 0.045, "chrome")
     # tensor fasciae latae: a short frosted actuator from the front of the hip bone round to the top of the strap
-    a_, _ = at(Pv, PB, s * 52, 8.9, 0.07); b_, _ = at(TR, TB, s * 80, 7.15, 0.07)
+    a_, _ = at(Pv, PB, s * 52, 8.9, 0.07); b_, _ = at(TR, TB, s * 80, 7.15, 0.07); b_ = b_ + TO
     M.limb(a_, b_, [(0, 0.05, 0.05, 0), (0.15, 0.1, 0.08, 0), (0.55, 0.13, 0.1, 0), (0.9, 0.08, 0.07, 0), (1, 0.04, 0.04, 0)], m="frostS", side=(0, -1, 0))
     rod(a_ + (b_ - a_) * 0.35, a_ + (b_ - a_) * 0.75, 0.03, "chrome")
     for e in (a_, b_): ball(e, 0.06, "chrome")
@@ -354,13 +373,13 @@ def muscles(s):
     top, _ = at(Pv, PB, s * 50, 9.05, 0.12)
     pts = [top]
     for a, z, off in ((s * 48, 8.25, 0.22), (s * 18, 7.1, 0.2), (-s * 25, 5.95, 0.16), (-s * 70, 5.0, 0.1)):
-        pts.append(at(TR, TB, a, z, off)[0])
+        pts.append(at(TR, TB, a, z, off)[0] + TO)
     pts.append(k + V(-s * 0.33, 0.02, -0.05))
     fly.cable(pts, 0.05, "cablek")
     for p_, d_ in ((pts[0], pts[1] - pts[0]), (pts[-1], pts[-2] - pts[-1])):
         rod(p_, p_ + d_.normalized() * 0.14, 0.072, "chrome")
     for i, (a, z) in enumerate(((s * 18, 7.1), (-s * 25, 5.95))):    # standoffs holding it off the thigh
-        p, n = at(TR, TB, a, z, 0.0); q = pts[2 + i]
+        p, n = at(TR, TB, a, z, 0.0); p = p + TO; q = pts[2 + i]
         rod(p, q, 0.018, "chrome"); ring(q, 0.07, 0.016, q - pts[1 + i], m="chrome")
     # a chrome plate leaves the cable at its side, sweeps up and out onto the outer thigh, wraps a little round
     # the back of it, and ends in a spearhead at the top of the thigh (user's sketch)
@@ -371,7 +390,7 @@ def muscles(s):
     C_ = [(6.85, 10), (7.1, 38), (7.4, 68), (7.8, 92), (8.3, 102)]
     H_ = [(6.85, 0), (7.1, 8), (7.45, 16), (7.75, 14), (8.3, 0)]
     O_ = [(6.85, 0.19), (7.05, 0.1), (7.35, 0.04), (8.3, 0.04)]
-    band(TR, TB, lambda z: s * (pw(C_, z) - pw(H_, z)), lambda z: s * (pw(C_, z) + pw(H_, z)), 6.85, 8.3, "chrome", off=lambda z: pw(O_, z), th=0.035)
+    band(TR, TB, lambda z: s * (pw(C_, z) - pw(H_, z)), lambda z: s * (pw(C_, z) + pw(H_, z)), 6.85, 8.3, "chrome", off=lambda z: pw(O_, z), th=0.035).location += TO
 
 def band(rows, bumps, lo, hi, z0, z1, m, off=0.045, th=0.05):
     """A plate between two edges that vary with height: lo(z), hi(z) in degrees."""

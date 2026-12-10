@@ -2,16 +2,53 @@
 // modules, collects overclocks. Each day: two 1.5 h sessions, 6 h and then 15 h away.
 // Reports each close and each day, plus the fastest attack rate seen (a load check).
 // node forge/sim_full.mjs [days]
+// BOT=base (default: medium modules in the hand, as before the mech stages), BOT=sizes (large heads
+// and modules once they open), BOT=frame (sizes, plus a braced ring at stage 1 and a deck with four
+// weapons at stage 2), BOT=mount (the braced ring only, never a deck). The stage gate compares them.
 import * as C from "./core.js";
 const DAYS = +process.argv[2] || 21, SESSION = 1.5 * 3600, AWAY = [6 * 3600, 15 * 3600];
 const PARTS = ["standard", "flywheel", "capacitor", "lens", "prism", "ratchet", "coil", "ballast", "magnet", "flywheel", "capacitor", "lens", "prism", "coil"];
 const s = C.newState();
 let t = 0, sinceBest = 0, lastBest = 0, retires = 0, runBests = [], maxRate = 0, log = [], closeLog = [], broke = null;
 const H = () => (t / 3600).toFixed(1);
+const BOT = process.env.BOT || "base";
+// Tuning knobs: TRAIT=0.025,0.025 (foe traits, log10 per wave² past each mark), BRACE, REACT (frame growth per level).
+if (process.env.TRAIT) process.env.TRAIT.split(",").forEach((v, k) => { if (C.FOE_TRAITS[k]) C.FOE_TRAITS[k].per = +v; });
+if (process.env.BRACE) C.FRAME.ring.brace = +process.env.BRACE;
+if (process.env.REACT) C.FRAME.deck.reactor = +process.env.REACT;
+// The biggest size the points allow, keeping an even share for the slots still to fill.
+const sized = (id, left, at) => { for (const z of ["XL", "L", "M", "S"]) if (C.sizeOpen(s, z) && C.partCost(id, z) <= Math.max(C.partCost(id, "S"), left) && !C.canAdd(s, id, at, z)) return z; return null; };
+const fill = (heads) => { // modules round each weapon, a fair share of points each
+  for (let k = 0; k < 200; k++) {
+    const W = C.weaponsOf(s.build), w = W.sort((a, b) => a.idx.length - b.idx.length)[0];
+    if (!w || w.idx.length >= C.slotsOf(s)) break;
+    const free = W.reduce((a, x) => a + C.slotsOf(s) - x.idx.length, 0), id = PARTS[(k + w.root) % PARTS.length];
+    const z = BOT === "base" ? "M" : sized(id, s.points / free);
+    if (!z || !C.add(s, id, null, z)) { if (!C.add(s, id, null, "M") && !C.add(s, id, null, "S")) break; }
+  }
+};
+const gun = (at) => { // an L spine module, then the L head on its end (an L head needs an L or XL part under it)
+  const n = s.build.length; if (!C.add(s, "flywheel", at, "L")) return C.add(s, "blade", at, "M");
+  return C.add(s, "blade", { p: n, k: "end" }, "L") || C.add(s, "blade", { p: n, k: "end" }, "M");
+};
 const build = () => {
-  C.add(s, "blade");
-  for (const id of PARTS) if (C.slotsOf(s) > s.build.length) C.add(s, id);
-  for (const m of s.build) m.lvl = Math.max(m.lvl, C.startLevel(s, m.id));
+  const stage = C.stageNow(s), big = BOT !== "base" && stage >= 1;
+  if (BOT === "frame" && stage >= 2) { // a deck on four legs, two braced rings and two weapons straight on the deck
+    C.add(s, "deck", null, "XL");
+    for (const k of ["mount1", "mount2"]) C.add(s, "ring", { p: 0, k }, "L");
+    for (let i = 0; i < 4; i++) C.add(s, "strut", null, "L"); for (let i = 0; i < 4; i++) C.add(s, "foot");
+    const rings = s.build.map((m, i) => i).filter((i) => s.build[i].id === "ring");
+    for (const r of rings) gun({ p: r, k: "end" });
+    for (const k of ["mount3", "mount4"]) gun({ p: 0, k });
+    fill();
+  } else if ((BOT === "frame" || BOT === "mount") && stage >= 1) { // a braced ring: three legs
+    C.add(s, "ring", null, "L"); for (let i = 0; i < 3; i++) C.add(s, "strut"); for (let i = 0; i < 3; i++) C.add(s, "foot");
+    gun({ p: 0, k: "end" }); fill();
+  } else if (big) { gun(null); fill(); }
+  else { C.add(s, "blade"); for (const id of PARTS) if (C.slotsOf(s) > s.build.length) C.add(s, id); }
+  const R = s.build.find((m) => m.p === -1 && m.id === "ring"); // turn a standing ring to where its weapon leans
+  if (R) { let best = 0, bs = -1; for (let r = 0; r < 8; r++) { R.r = r; const v = C.stanceOf(s)?.stance || 0; if (v > bs) { bs = v; best = r; } } R.r = best; }
+  for (const m of s.build) if (C.levels(m)) m.lvl = Math.max(m.lvl, C.startLevel(s, m.id));
   if (C.pl(s, "hedda")) s.build.forEach((m, i) => { if (m.id === "lens") C.graft(s, i, "prism"); }); // a lens that is also a prism
   s.phase = "fight"; s.wave = s.best = C.startWave(s); sinceBest = 0; lastBest = s.best; C.noteWave(s);
 };
@@ -33,7 +70,7 @@ const spend = () => { let tries = 0; for (let k = 0; k < 800; k++) {
   const e = s.build.findIndex((_, i) => !C.canEvolve(s, i)); if (e >= 0) { C.evolve(s, e); continue; }
   const i = s.build.findIndex((_, i) => !C.canMilestone(s, i)); if (i >= 0) { C.buyMilestone(s, i); continue; }
   if (tries < 40 && s.grade < C.GRADE_MAX && C.enhanceCost(s.grade).lt(C.scrapOf(s).mul(0.2))) { tries++; C.enhance(s); continue; }
-  const j = s.build.map((m, i) => [C.upCost(m), i]).sort((a, b) => a[0].cmp(b[0]))[0][1];
+  const j = s.build.map((m, i) => [C.upCost(m), i]).filter(([, i]) => C.levels(s.build[i])).sort((a, b) => a[0].cmp(b[0]))[0][1];
   const r = C.bulkUp(s, j, Infinity).n; if (!r) break; // big piles of scrap: buy in chunks, spread across modules
   if (!C.upgradeN(s, j, Math.max(1, Math.ceil(r / (2 * s.build.length))))) break; } };
 const fight = (n, st) => {
@@ -70,7 +107,7 @@ const endRun = (how) => {
 const retire = () => { endRun("retire"); runBests.push(s.best); C.retire(s); retires++; perks(); build(); startRun(); };
 const close = () => {
   endRun("close");
-  const info = `lvls ${s.build.map((m) => m.lvl).join("/")} scrapLog ${C.scrapOf(s).log10().toFixed(0)} dmgLog ${C.dmgLog(C.stats(s)).toFixed(0)} rate ${C.stats(s).rate.toFixed(0)} hpLog ${(C.hpLog(s.best) + Math.log10(C.fightOpts(s, C.stats(s)).hp || 1)).toFixed(0)} sen ${C.seniorityLog(s).scrap.toFixed(0)}`;
+  const info = `parts ${s.build.length} (${s.build.map((m) => C.sizeOf(m)).join("")}) lvls ${s.build.filter(C.levels).map((m) => m.lvl).slice(0, 4).join("/")} scrapLog ${C.scrapOf(s).log10().toFixed(0)} dmgLog ${C.dmgLog(C.stats(s)).toFixed(0)} rate ${C.stats(s).rate.toFixed(0)} hpLog ${(C.hpLog(s.best) + Math.log10(C.fightOpts(s, C.stats(s)).hp || 1)).toFixed(0)} sen ${C.seniorityLog(s).scrap.toFixed(0)}`;
   const g = C.closeWorkshop(s);
   closeLog.push(`  close #${s.closes} at ${H()} h (day ${Math.floor(t / 86400) + 1}): workshop best ${Math.max(...runBests, 0)}, +${g} Patents (ever ${s.patentsEver}), ${retires} runs | ${info}`);
   runBests = []; patents(); perks(); build(); startRun();

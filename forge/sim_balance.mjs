@@ -55,7 +55,7 @@ export function balance(BUILDS = 40, s0 = 1) {
   // Investment: the lowest module level at which any head's best build clears the
   // wave ("par"), plus 20%. Every head gets the same level, so the race is fair.
   // Only the most promising builds (by a quick damage-per-second guess) are fought out.
-  const proxy = (st) => st.dmg * st.rate * (1 + st.crit * (st.critX - 1)) * (1 + st.pierce) * (1 + st.targets * st.cleave);
+  const proxy = (st) => C.dmgLog(st) + Math.log10(st.rate * (1 + st.crit * (st.critX - 1)) * (1 + st.pierce) * (1 + st.targets * st.cleave)); // log10: damage is a mantissa (dmg) and a power of ten (dmgExp)
   const bestAt = (h, n, lvl) => {
     const cands = pool[h].map((b) => invest(structuredClone(b), n, lvl)).map((s) => [s, proxy(C.stats(s))]).sort((a, b) => b[1] - a[1]).slice(0, 8);
     return Math.min(...cands.map(([s]) => C.clearTime(s, n)));
@@ -85,7 +85,7 @@ export function balance(BUILDS = 40, s0 = 1) {
 // no bonus link turns up in all ten, so no single rule is a must-have.
 export function audit(waves = [25, 55, 85]) {
   const all = Object.values(balance.pool).flat(), out = [];
-  const proxy = (st) => st.dmg * st.rate * (1 + st.crit * (st.critX - 1)) * (1 + st.pierce) * (1 + st.targets * st.cleave);
+  const proxy = (st) => C.dmgLog(st) + Math.log10(st.rate * (1 + st.crit * (st.critX - 1)) * (1 + st.pierce) * (1 + st.targets * st.cleave)); // log10: damage is a mantissa (dmg) and a power of ten (dmgExp)
   for (const n of waves) {
     const lvl = Math.ceil(balance.par(n) * 1.2) + 1;
     const top = all.map((b) => invest(structuredClone(b), n, lvl)).map((s) => [s, proxy(C.stats(s))]).sort((a, b) => b[1] - a[1]).slice(0, 40)
