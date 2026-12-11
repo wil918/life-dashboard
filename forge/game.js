@@ -48,11 +48,14 @@ const label = (id) => (C.HEADS[id] ? `${C.HEADS[id].label} · ${C.HEADS[id].kind
 
 // ---------- fight ----------
 let fight = null, pauseT = 0, view = [];
+let surge = null, swept = 0; // Kestrel: overkill left when a wave falls breaks over the next one
 function startWave() {
   if (s.phase !== "fight") { fight = null; return; }
   fight = C.newFight(s.wave, C.fightOpts(s, st));
   if (fight.rush) banner(`Rush wave: three waves at once. Clear it for ×${C.rushPay(C.pl(s, "ludo"))} scrap.`);
   view = fight.foes.map((foe, i) => ({ foe, x: null, i, flash: 0, bob: Math.random() * 6 }));
+  const sg = surge; surge = null;
+  if (sg != null && C.applySurge(fight, C.liveStats(s, st), sg) === "won") { absorbEvents(); onWon(); }
 }
 // After a cleared wave: a Rush pays out, Mk V modules attune, evolved ones grow mastery.
 function wonExtras() {
@@ -62,6 +65,8 @@ function wonExtras() {
   return out;
 }
 function onWon() {
+  surge = fight?.surge ?? null;
+  swept = fight?.swept ? swept + 1 : 0;
   const extra = wonExtras();
   const d = fight ? C.ocDrop(s, fight.n) : null;
   if (d) { const F = C.OC_FAMILY[d.fam]; extra.unshift(`Overclock${d.k > 1 ? ` +${d.k}` : ""}: ${label(d.id)} ×${C.ocOf(s, d.id)}${d.fresh ? ` · ${F.label} found: ${F.note}` : ""}`); }
@@ -72,11 +77,12 @@ function onWon() {
     return;
   }
   if (s.push) { s.wave++; C.noteWave(s); }
-  banner(s.push ? `Wave ${s.wave - 1} cleared` : `Wave ${s.wave} cleared. Holding here.`);
-  pauseT = 1.1; fight = null;
+  const n = s.push ? s.wave - 1 : s.wave;
+  banner(swept ? `Wave ${n} swept by overkill${swept > 1 ? ` · ${swept} in a row` : ""}` : s.push ? `Wave ${n} cleared` : `Wave ${n} cleared. Holding here.`);
+  pauseT = swept ? 0.3 : surge != null ? 0.6 : 1.1; fight = null;
 }
 function onLost() {
-  const n = s.wave;
+  const n = s.wave; surge = null; swept = 0;
   s.wave = Math.max(1, n - 1); s.push = false; $("push").checked = false;
   banner(`Stalled at wave ${n}. Upgrade or enhance, then advance.`, true);
   pauseT = 1.6; fight = null;
@@ -1030,7 +1036,7 @@ if (s.phase === "fight" && !s.name) nameWeapon();
   if (TEST) {
     const t = mountTest({ s, $, restat, save,
       toFight: () => { s.phase = "fight"; s.reworking = false; pauseT = 0; startWave(); },
-      toBench: () => { s.phase = "build"; fight = null; pauseT = 0; held = null; } });
+      toBench: () => { s.phase = "build"; fight = null; pauseT = 0; held = null; surge = null; swept = 0; } });
     const lbl = document.createElement("span"); lbl.className = "testbadge"; lbl.textContent = "Test save"; document.querySelector(".bar h1").after(lbl);
   }
 }

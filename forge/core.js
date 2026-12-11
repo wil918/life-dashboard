@@ -1136,6 +1136,41 @@ export function fightOpts(s, st) {
   return { hp: s.pacts?.hard ? PACT_HP : 1, time: s.pacts?.swift ? PACT_TIME : 1, rush: pl(s, "ludo") ? 1 + pl(s, "ludo") : 0, wardenT: st?.wardenT || 0 };
 }
 
+function killFoe(f, st, rand, i) {
+  const foe = f.foes[i];
+  f.foes.splice(i, 1);
+  const bounty = foe.type === "warden" ? st.bounty || 1 : 1; // Warden bounty
+  const got = Big.fromLog(Math.log10(foe.scrap * st.scrapX * bounty) + (st.scrapExp || 0) + (f.sl || 0));
+  f.gained = Big.of(f.gained || 0).add(got);
+  f.events.push({ k: "kill", foe, scrap: got });
+  if (foe.type === "warden" && st.sealP && rand() < st.sealP) f.events.push({ k: "seal" }); // Warden seals
+}
+// Kestrel: what a kill had left over runs on into the next foe, and on down the line.
+// When it outlives the whole wave, the rest is kept as a surge (log10, in absolute health)
+// that breaks over the next wave as it starts, and can clear wave after wave on its own.
+function runOn(f, st, rand, spill, alt = false) {
+  while (spill > 0 && f.foes.length) {
+    const nx = f.foes[0];
+    nx.hp -= spill;
+    f.events.push({ k: "hit", foe: nx, dealt: spill, crit: false, main: false, alt, carry: true });
+    spill = nx.hp <= 0 ? -nx.hp * st.carry : 0;
+    if (nx.hp <= 0) killFoe(f, st, rand, 0);
+  }
+  if (spill > 0 && isFinite(spill)) {
+    const lg = Math.log10(spill) + (f.hl || 0);
+    f.surge = f.surge == null ? lg : Math.max(f.surge, lg) + Math.log10(1 + Math.pow(10, -Math.abs(f.surge - lg)));
+  }
+}
+// Let a surge carried from the last wave break over this one. Returns "won" if it cleared it.
+export function applySurge(f, st, surge, rand = Math.random) {
+  if (surge == null || !st.carry || !f.foes.length) return null;
+  f.events.push({ k: "surge", log: surge });
+  runOn(f, st, rand, Math.pow(10, Math.min(300, surge - (f.hl || 0))));
+  if (f.foes.length) return null;
+  f.swept = true;
+  return "won";
+}
+
 // `w` is the head striking: the stats themselves, or st.alt for a hybrid's second head.
 // On a frame, `w` can also be another weapon's stream (w.stream), which brings its own extras.
 export const CROSSFIRE = 0.25; // each other weapon that hit a foe in the last second: +25% on it
@@ -1161,24 +1196,9 @@ function strike(f, st, rand, power = 1, w = st) {
   hit(front, dmg, true);
   for (let i = 1; i <= w.targets && i < f.foes.length; i++) hit(f.foes[i], dmg * w.cleave, false);
   if (!alt) for (const c of w.spray || []) for (let i = 1; i <= c.n && i < f.foes.length; i++) hit(f.foes[i], dmg * c.p, false); // prism array, arc coil
-  const kill = (i) => {
-    const foe = f.foes[i];
-    f.foes.splice(i, 1);
-    const bounty = foe.type === "warden" ? st.bounty || 1 : 1; // Warden bounty
-    const got = Big.fromLog(Math.log10(foe.scrap * st.scrapX * bounty) + (st.scrapExp || 0) + (f.sl || 0));
-    f.gained = Big.of(f.gained || 0).add(got);
-    f.events.push({ k: "kill", foe, scrap: got });
-    if (foe.type === "warden" && st.sealP && rand() < st.sealP) f.events.push({ k: "seal" }); // Warden seals
-  };
   let spill = 0;
-  for (let i = f.foes.length - 1; i >= 0; i--) if (f.foes[i].hp <= 0) { spill += -f.foes[i].hp * (st.carry || 0); kill(i); }
-  while (spill > 0 && f.foes.length) { // Kestrel: what a kill had left over runs on into the next foe, and on down the line
-    const nx = f.foes[0];
-    nx.hp -= spill;
-    f.events.push({ k: "hit", foe: nx, dealt: spill, crit: false, main: false, alt, carry: true });
-    spill = nx.hp <= 0 ? -nx.hp * st.carry : 0;
-    if (nx.hp <= 0) kill(0);
-  }
+  for (let i = f.foes.length - 1; i >= 0; i--) if (f.foes[i].hp <= 0) { spill += -f.foes[i].hp * (st.carry || 0); killFoe(f, st, rand, i); }
+  runOn(f, st, rand, spill, alt);
   if (!alt && (w.alt?.allShot || (crit && w.alt?.critShot))) strike(f, st, rand, 1, w.alt); // Gunblade: a crit cut (or any, overheated) fires a shot at once
 }
 
@@ -1350,7 +1370,7 @@ export function rework(s) {
 export const PATRONS = {
   ottilie: { name: "Ottilie Marr", trade: "Ghost-smith", rule: "Your last retired weapon comes back as a frosted echo and fights beside you.",
     per: (n) => `the echo hits for ${n * 5}% of that weapon's final damage` },
-  kestrel: { name: "Kestrel Dunne", trade: "Breaker", rule: "Overkill carries: what a kill had left over hits the next foe, and can run on down the wave.",
+  kestrel: { name: "Kestrel Dunne", trade: "Breaker", rule: "Overkill carries: what a kill had left over hits the next foe, runs on down the wave, and breaks over the next wave when this one is gone.",
     per: (n) => `${Math.round(carryOf(n) * 100)}% of overkill carries` },
   bram:    { name: "Bram Kettle", trade: "Gambler", rule: "Enhance can hit a jackpot that skips the odds table.",
     per: (n) => `${(jackpotOf(n) * 100).toFixed(1)}% jackpot chance, +${jackpotJump(n)} grades` },

@@ -289,6 +289,16 @@ console.log("overclocks ok");
   const n0 = f.foes.length; C.step(f, st, 0.5, () => 0.5);
   assert.equal(f.foes.length, 0, "one huge hit carries down the whole wave");
   assert.ok(n0 > 1);
+  assert.ok(f.surge > 0, "what's left after the last foe is kept as a surge");
+  { // the surge breaks over the next wave, and a big one sweeps it and carries on
+    const g = C.newFight(5), hp = g.foes.reduce((a, x) => a + x.hp, 0);
+    assert.equal(C.applySurge(g, st, Math.log10(hp * 0.5) + g.hl), null, "half a wave's health doesn't sweep it");
+    assert.ok(g.foes.length && g.surge == null);
+    const h = C.newFight(5);
+    assert.equal(C.applySurge(h, st, Math.log10(hp * 100) + h.hl), "won", "a big surge sweeps the wave");
+    assert.ok(h.swept && h.surge > Math.log10(hp * 90) + h.hl, "and keeps the rest for the wave after");
+    assert.equal(C.applySurge(C.newFight(5), { ...st, carry: 0 }, 99), null, "no carry, no surge");
+  }
   assert.equal(C.ghostOf(s), null);
   s.patrons.ottilie = 2; s.rack.unshift({ dmg: 100, rate: 3, crit: 0.1, critX: 2 });
   assert.equal(C.stats(s).ghost.dmg, 10);

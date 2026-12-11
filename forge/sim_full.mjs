@@ -73,11 +73,15 @@ const spend = () => { let tries = 0; for (let k = 0; k < 800; k++) {
   const j = s.build.map((m, i) => [C.upCost(m), i]).filter(([, i]) => C.levels(s.build[i])).sort((a, b) => a[0].cmp(b[0]))[0][1];
   const r = C.bulkUp(s, j, Infinity).n; if (!r) break; // big piles of scrap: buy in chunks, spread across modules
   if (!C.upgradeN(s, j, Math.max(1, Math.ceil(r / (2 * s.build.length))))) break; } };
+let surge = null, swept = 0; // Kestrel's overkill carried from one wave into the next (SURGE=0 turns it off)
 const fight = (n, st) => {
   const f = C.newFight(n, C.fightOpts(s, st)); let el = 0, r;
   if (!isFinite(f.foes[0]?.hp)) { broke ||= `foe health overflows at wave ${n} (${H()} h)`; return ["lost", 30, 0, f]; }
-  do { r = C.step(f, st, 0.1); el += 0.1; f.events.length = 0; } while (!r);
-  return [r, el + 1.5, f.gained.add(C.rushBonus(s, f)), f];
+  r = process.env.SURGE === "0" ? null : C.applySurge(f, st, surge); surge = null;
+  if (r) { swept++; f.events.length = 0; }
+  while (!r) { r = C.step(f, st, 0.1); el += 0.1; f.events.length = 0; }
+  if (r === "won") surge = f.surge ?? null;
+  return [r, el + (f.swept ? 0.3 : surge != null ? 0.6 : 1.5), f.gained.add(C.rushBonus(s, f)), f];
 };
 // Per run: when every module reaches Mk V, when most / all fitted types carry an overclock,
 // and how the run's best wave climbs (to see where it levels off).
@@ -146,6 +150,7 @@ for (let day = 0; day < DAYS && !broke; day++) {
 }
 console.log(closeLog.join("\n")); console.log(log.join("\n"));
 if (broke) console.log("stopped: " + broke);
+console.log(`waves swept by carried overkill: ${swept}`);
 const hm = (x) => (x == null ? "never" : x < 3600 ? `${Math.round(x / 60)} min` : `${(x / 3600).toFixed(1)} h`);
 console.log("\nruns (time is time since the run started, active and away):");
 for (const r of runs) console.log(`  day ${r.day}, ${r.closes} closes: wave ${r.start} → ${r.best} over ${hm(r.len)} | 90% of its climb by ${hm(r.at90)} | all Mk V ${hm(r.mk5)} | 80% of types overclocked ${hm(r.oc80)}, all ${hm(r.oc100)} | without buying ~${r.passive} | ended by ${r.how}`);
