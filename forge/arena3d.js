@@ -949,7 +949,7 @@ export function createArena(canvas) {
   }
   const K = 0.034; // foe radius (2D units) -> world units
 
-  let W = 1, H = 1, lastDpr = 1;
+  let W = 1, H = 1, lastDpr = 1, camZ0 = 12, camY0 = 2.2;
   function resize(w, h, dpr) {
     W = w; H = h; lastDpr = dpr;
     const pr = quality === "high" ? Math.min(1.75, dpr) : 1;
@@ -960,7 +960,8 @@ export function createArena(canvas) {
     cam.aspect = w / h;
     // keep about 19 units of floor in view across the width
     const halfW = 8.6, z = halfW / (Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.aspect);
-    cam.position.set(0, 2.2 + z * 0.08, Math.max(12, z));
+    camZ0 = Math.max(12, z); camY0 = 2.2 + z * 0.08;
+    cam.position.set(0, camY0, camZ0);
     cam.lookAt(0, 1.6, 0);
     if (scene.fog) { scene.fog.near = cam.position.z + 6; scene.fog.far = cam.position.z + 40; }
     cam.updateProjectionMatrix();
@@ -1024,12 +1025,14 @@ export function createArena(canvas) {
     light.color.copy(BLUE).multiplyScalar(12 + o.glow * 10 + Math.min(4, o.grade * 0.12)); // well above the lit room, so only these bloom
 
     if (parts.plan) parts.plan.visible = o.phase === "build"; // the stance plan shows at the bench only
+    const wide = o.phase === "build" && parts.framed; // a frame at the bench gets room: the camera steps back and up
+    cam.position.set(0, wide ? camY0 + 1.4 : camY0, wide ? camZ0 * 1.2 : camZ0); cam.lookAt(0, wide ? 3.0 : 1.6, 0);
     if (o.phase === "build") {
       let s = Math.min(1.3, 6.2 / Math.max(1, parts.size.length() / 2)); // fits however it is turned
       body.position.copy(parts.center).negate();
-      if (parts.framed) s = Math.min(s, 4.8 / Math.max(1, parts.size.y), 8.6 / Math.max(1, Math.hypot(parts.size.x, parts.size.z))); // a frame stands on the floor: its whole height in view, feet above the ground
+      if (parts.framed) s = Math.min(s, 7.4 / Math.max(1, parts.size.y), 12 / Math.max(1, Math.hypot(parts.size.x, parts.size.z))); // a frame stands on the floor: its whole height in view, feet above the ground
       root.scale.setScalar(s);
-      root.position.set(0, parts.framed ? (parts.center.y - parts.minY) * s + 0.25 + 0.5 * Math.abs(pitch) * Math.hypot(parts.size.x, parts.size.z) * s : 2.2, 0);
+      root.position.set(0, parts.framed ? (parts.center.y - parts.minY) * s + 0.1 + 0.5 * Math.abs(pitch) * parts.size.z * s : 2.2, 0);
       const idle = o.now - touched > 6000 ? Math.sin(t * 0.35) * 0.25 : 0;
       root.rotation.set(pitch, yaw + idle, 0, "XYZ");
       tracer.visible = muzzle.visible = impact.visible = false; muzzleLight.intensity = 0;
