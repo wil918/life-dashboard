@@ -53,7 +53,7 @@ def along(origin, direction, scale):
 # the along-the-bone parts need a rotation too: do their vertices by hand
 def build_rot(name, groups, origin, direction, scale, shift_min_x=False):
     objs = [o for g in groups for o in K[g].objects]
-    d = game(direction).normalized(); up = V((0, 1, 0)); zz = d.cross(up).normalized(); yy = zz.cross(d)
+    d = game(direction).normalized(); up = V((0, 1, 0)) if abs(d.y) < 0.95 else V((1, 0, 0)); zz = d.cross(up).normalized(); yy = zz.cross(d)
     loc = lambda p: V(((p - at(origin)).dot(d), (p - at(origin)).dot(yy), (p - at(origin)).dot(zz))) * scale
     pts = [loc(game(o.matrix_world @ V(c))) for o in objs for c in o.bound_box]
     sx = min(p.x for p in pts) if shift_min_x else 0
@@ -71,13 +71,22 @@ def build_rot(name, groups, origin, direction, scale, shift_min_x=False):
     bpy.ops.object.modifier_apply(modifier="d")
     print(name, "x extent", round(max(p.x for p in pts) - min(p.x for p in pts), 2), "y", round(max(p.y for p in pts) - min(p.y for p in pts), 2), "z", round(max(p.z for p in pts) - min(p.z for p in pts), 2))
     return ob
-build_rot("frame_strut", ["thighL"], a, b - a, f_bone, shift_min_x=True)
-ua, ub = SEGS["uarmL"][2], SEGS["uarmL"][3]   # the figure's upper arm: the arm strut (a medium limb), baked so its bone is as long as a strut (1.25 at M)
-build_rot("frame_arm", ["uarmL"], ua, ub - ua, STRUT / (game(ub) - game(ua)).length, shift_min_x=True)
-kn = J["kneeL"]; build_rot("frame_joint", ["j:kneeL"], kn, SEGS["shinL"][3] - SEGS["shinL"][2], f_bone, shift_min_x=True)
+# Every limb part of the figure, armour on, each a style of the game's strut (baked to the strut's length, 1.25 at M)
+# or actuator (true proportions: a joint at its owner's native size is baked at M).
+STRUTS = {"thigh": ("thighL", "A:thighL"), "shin": ("shinL", "A:calfL"), "uarm": ("uarmL", "A:upperarmL"), "farm": ("farmL", "A:forearmL")}
+for k, (seg, arm) in STRUTS.items():
+    sa, sb = SEGS[seg][2], SEGS[seg][3]
+    _d = game(sb - sa).normalized(); _p = [(game(o.matrix_world @ V(c)) - game(sa)).dot(_d) for g in (seg, arm) for o in K[g].objects for c in o.bound_box]
+    build_rot("frame_strut_" + k, [seg, arm], sa, sb - sa, STRUT / (max(_p) - min(_p)), shift_min_x=True)   # the whole part, armour and all, is one strut long
+JOINTS = {"hip": ("j:hipL", "thighL", "thigh"), "knee": ("j:kneeL", "shinL", "shin"), "ankle": ("j:ankleL", "footL", "foot"),
+          "shoulder": ("j:shoulderL", "uarmL", "uarm"), "elbow": ("j:elbowL", "farmL", "farm"), "wrist": ("j:wristL", "farmL", "farm"), "waist": ("j:waist", "chest", "pelvis")}
+for k, (grp, seg, own) in JOINTS.items():
+    d = SEGS[seg][3] - SEGS[seg][2]
+    if k == "wrist": d = SEGS[seg][3] - SEGS[seg][2]
+    build_rot("frame_joint_" + k, [grp], J[grp[2:]], d, U / kit.SIZE[kit.NATIVE[own]], shift_min_x=True)
 # foot: origin at the ankle, upright (the kit's own axes)
 an = J["ankleL"]
-build("frame_foot", ["footL"], lambda pts, objs: (at(an), f_bone))
+build("frame_foot", ["footL", "A:footL"], lambda pts, objs: (at(an), f_bone))
 def top_mid(pts, objs, w):  # deck: origin at the top face middle, side-to-side width w
     lo, hi = bounds(pts); return V(((lo.x + hi.x) / 2, hi.y, (lo.z + hi.z) / 2)), w / (hi.z - lo.z)
 def top_mid2(pts, objs):
@@ -101,7 +110,7 @@ info = {"deck": {"w": (phi.z - plo.z) * bd, "d": (phi.x - plo.x) * bd, "h": (phi
 json.dump(info, open(out.replace(".glb", ".json"), "w"), indent=1); print(info)
 for o in list(bpy.data.objects):
     if not o.name.startswith("frame_") or "_" in o.name[6:] and not o.name.startswith("frame_") : bpy.data.objects.remove(o)
-keep = {"frame_arm", "frame_strut", "frame_joint", "frame_foot", "frame_deck", "frame_torso", "frame_head"}
+keep = {"frame_strut_" + k for k in STRUTS} | {"frame_joint_" + k for k in JOINTS} | { "frame_foot", "frame_deck", "frame_torso", "frame_head"}
 for o in list(bpy.data.objects):
     if o.name not in keep: bpy.data.objects.remove(o, do_unlink=True)
 bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", use_selection=False, export_apply=True)

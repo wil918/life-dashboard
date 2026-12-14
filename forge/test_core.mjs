@@ -575,5 +575,14 @@ console.log("overclocks ok");
     const n = t.build.length; assert.ok(C.add(t, "flywheel", { p: a + 2, k: "end" }, "M") && C.add(t, "blade", { p: n, k: "end" }, "M"), "with a weapon");
     const S = C.stats(t); assert.ok(S.braced && S.streams?.length === 1 && [S, ...S.streams].some((x) => x.arm), "the spine is braced and the arm is a stream");
   }
+  { // styles follow the figure: thigh/knee/shin/ankle on a leg, shoulder/upper arm/elbow/forearm/wrist on an arm
+    const t = C.newState(); t.bestEver = 21000; t.points = 999; t.perks.slots = 5;
+    C.add(t, "torso", null, "XL");
+    C.add(t, "strut", { p: 0, k: "leg1" }, "L"); C.add(t, "joint", { p: 1, k: "end" }, "L"); C.add(t, "strut", { p: 2, k: "end" }, "L"); C.add(t, "joint", { p: 3, k: "end" }, "L"); C.add(t, "foot", { p: 4, k: "end" }, "L");
+    assert.deepEqual([1, 2, 3, 4].map((i) => C.styleOf(t.build, i)), ["thigh", "knee", "shin", "ankle"]);
+    const a = t.build.length; C.add(t, "joint", { p: 0, k: "arm1" }, "L"); C.add(t, "strut", { p: a, k: "end" }, "L"); C.add(t, "joint", { p: a + 1, k: "end" }, "L"); C.add(t, "strut", { p: a + 2, k: "end" }, "M");
+    assert.deepEqual([a, a + 1, a + 2, a + 3].map((i) => C.styleOf(t.build, i)), ["shoulder", "uarm", "elbow", "farm"]);
+    t.phase = "build"; assert.ok(C.restyle(t, 1) && C.styleOf(t.build, 1) === "thigh" && t.build[1].v === "thigh"); C.restyle(t, 1); assert.equal(C.styleOf(t.build, 1), "shin");
+  }
   console.log("frames ok");
 }

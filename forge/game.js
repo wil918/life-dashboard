@@ -592,6 +592,7 @@ function act(what, arg) {
     case "wsel": benchW = +arg; refresh(); break;
     case "size": size = arg; held = null; try { localStorage.setItem("dash.forge.size", arg); } catch {} refresh(); break;
     case "spin": if (C.spin(s, +arg)) save(); break;
+    case "style": if (C.restyle(s, +arg)) save(); break;
     case "up": if (C.upgradeN(s, +arg, buyN)) { setPush(true); restat(); } break;
     case "buyn": buyN = arg === "max" ? Infinity : +arg; try { localStorage.setItem("dash.forge.buy", arg); } catch {} refresh(); break;
     case "menu": openMod = openMod === +arg ? null : +arg; lastBench = ""; break;
@@ -813,11 +814,13 @@ function countLine(fight) {
   const W = C.weaponsOf(s.build);
   return `${fight && !s.points ? "" : `<b>${s.points}</b> points · `}<b>${C.framePointsLeft(s)}</b> frame points · ${W.length ? `slots <b>${W.map((w) => w.idx.length + "/" + slots).join(" · ")}</b>` : "no weapon yet"}`;
 }
+const STYLE_WORD = { thigh: "thigh", shin: "shin", uarm: "upper arm", farm: "forearm", hip: "hip", knee: "knee", ankle: "ankle", shoulder: "shoulder", elbow: "elbow", wrist: "wrist", waist: "waist" };
 function benchHTML() {
   const slots = C.slotsOf(s), free = C.hasFrame(s.build) ? 1 : slots - s.build.length; // on a frame the shop itself says what still fits
   if (s.phase === "build") {
     const where = (m) => m.p < 0 ? (C.FRAME[m.id] ? "Standing on the floor" : "At the grip end") : `${SOCK_WORD[m.k] || "On the"} ${label(s.build[m.p].id).split(" · ")[0].toLowerCase()}`;
     const fitted = s.build.map((m, i) => `<li class="fit"><div><b>${szTag(m)}${esc(label(m.id))}</b><small>${esc(where(m))} · ${esc(C.describe(m.id, 0, C.sizeOf(m)))}</small></div>
+      ${C.STYLES[m.id] ? `<button class="x spin" data-act="style" data-arg="${i}" title="Drawn as the figure's ${STYLE_WORD[C.styleOf(s.build, i)]}${m.v ? "" : " (picked by where it sits)"}: click for the next part" aria-label="Change how ${esc(label(m.id))} looks">◐</button>` : ""}
       ${C.canSpin(m, s.build) ? `<button class="x spin" data-act="spin" data-arg="${i}" title="Turn it on its socket by 15°${m.r ? ` (now ${m.r * 15}°)` : ""}" aria-label="Turn ${esc(label(m.id))}">↻</button>` : ""}
       <button class="x" data-act="remove" data-arg="${i}" title="Take it off, with anything fitted to it (full refund)" aria-label="Remove ${esc(label(m.id))}">×</button></li>`).join("");
     return `<section class="panel">

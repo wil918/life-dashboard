@@ -14,7 +14,7 @@ import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { BokehPass } from "three/addons/postprocessing/BokehPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { openSockets, mainChain, HEADS, synergies, baseOf, markOf, physics, fusionOf, SIZES, sizeOf, FRAME, hasFrame, weaponsOf, stanceOf, MODULE_HUBS } from "./core.js";
+import { openSockets, mainChain, HEADS, synergies, baseOf, markOf, physics, fusionOf, SIZES, sizeOf, FRAME, hasFrame, weaponsOf, stanceOf, MODULE_HUBS, STYLES, styleOf } from "./core.js";
 
 const BG = 0xeff0f2;
 const BLUE = new THREE.Color(0x4d74ff);
@@ -60,7 +60,7 @@ const ocTier = (n) => OC_TIERS.filter((x) => (n || 0) >= x).length;
 // the joint kit ("joint_<kind>", built at radius 0.3, its length in extras). Parts keep their own
 // proportions at one shared scale and meet socket to socket. Until it loads (or with ?blockout=1)
 // the blockout shapes stand in.
-const WEAPON_ON_FRAME = 0.62;
+const WEAPON_ON_FRAME = 0.62, DECK_K = 1.6;
 const DARK = new URLSearchParams(location.search).get("dark") !== "0";
 const KIT_FRAME = new URLSearchParams(location.search).get("kit") !== "0"; // the figure kit's parts are the default; ?kit=0 shows the old blockouts
 const KIT_DECK = { w: 1.2, d: 2.0, h: 0.22 }; // with the kit models the platform is cut down to the figure's own proportions (legs 1.25 long, torso 1.4 tall at M)
@@ -85,9 +85,9 @@ function loadModels(onReady) {
     }
     modelsReady = true; onReady();
   }, undefined, () => { modelsReady = false; });
-  fetch(new URL("./models/frame.json", import.meta.url)).then((r) => r.json()).then((j) => { FINFO = j; if (j.deck) Object.assign(KIT_DECK, { w: j.deck.d * SIZES.XL.scale * 1.4, d: j.deck.w * SIZES.XL.scale * 1.15, h: j.deck.h * SIZES.XL.scale * 0.7 }); /* the platform is the pelvis itself: legs and mounts sit on it */ onReady(); }).catch(() => {});
+  fetch(new URL("./models/frame.json", import.meta.url)).then((r) => r.json()).then((j) => { FINFO = j; if (j.deck) Object.assign(KIT_DECK, { w: j.deck.d * 1.4 * DECK_K, d: j.deck.w * 1.15 * DECK_K, h: j.deck.h * 0.7 * DECK_K }); /* the platform is the pelvis itself: legs and mounts sit on it */ onReady(); }).catch(() => {});
   new GLTFLoader().load(new URL("./models/frame.glb", import.meta.url).href, (gl) => { // deck = pelvis, torso = chest, strut = thigh, joint = knee, foot, head
-    gl.scene.traverse((o) => { if (/^frame_[a-z]+$/.test(o.name)) FRAMEMODELS.set(o.name.slice(6), o); });
+    gl.scene.traverse((o) => { if (/^frame_[a-z_]+$/.test(o.name)) FRAMEMODELS.set(o.name.slice(6), o); });
     for (const o of FRAMEMODELS.values()) { o.removeFromParent(); o.position.set(0, 0, 0); o.updateMatrixWorld(true); o.traverse((m) => { m.userData.shared = true; }); }
     onReady();
   }, undefined, () => {});
@@ -615,15 +615,15 @@ export function createArena(canvas) {
 
   function disposeTree(o) { o.traverse((m) => { if (m.geometry && !m.userData.shared) m.geometry.dispose(); }); }
   loadModels(() => { wkey = ""; });
-  const makePart = (id) => (FRAME[id] || id === "arm" ? framePart(id) : HEAD[id] ? HEAD[id](light) : GRIP_LEN[id] ? grip(id, light) : CORE[id](light));
+  const makePart = (id) => (FRAME[id.split(":")[0]] ? framePart(id) : HEAD[id] ? HEAD[id](light) : GRIP_LEN[id] ? grip(id, light) : CORE[id](light));
   // Frame parts, blockout shapes until the phase 4 models: at M, scaled with their size. A ring and a deck
   // have their origin at the middle of their top face; a strut runs along x from 0 to len; a foot hangs below 0.
   const FR = { ring: { r: 0.62, h: 0.24 }, deck: { w: 2.4, d: 3.6, h: 0.32 }, strut: 1.25 };
   function framePart(id) {
     const g = new THREE.Group();
-    if (id === "arm") { const m = FRAMEMODELS.get("arm").clone(true); m.scale.set(1, 1.35, 1.35); frameSkin(m, light); g.add(m); return { g, len: FR.strut }; } // the figure's upper arm for a medium strut: an arm limb
-    const fm = KIT_FRAME && id !== "deck" ? FRAMEMODELS.get(id) : null; // a kit part: the figure's own model (?kit=1 while its sockets are being fitted)
-    if (fm) { const m = fm.clone(true); if (id === "strut" || id === "joint") m.scale.set(1, 1.5, 1.5); /* the render's legs are stout armoured limbs */ frameSkin(m, light); g.add(m); const b = new THREE.Box3().setFromObject(m); return { g, len: id === "strut" ? FR.strut : id === "joint" ? b.max.x : 0 }; }
+    const [base, st] = id.split(":"); id = base; // "strut:shin": a strut drawn as the figure's shin (core STYLES)
+    const fm = KIT_FRAME && id !== "deck" ? FRAMEMODELS.get(st ? id + "_" + st : id) || FRAMEMODELS.get(id) || FRAMEMODELS.get({ strut: "strut_thigh", joint: "joint_knee" }[id]) : null; // a kit part: the figure's own model (?kit=1 while its sockets are being fitted)
+    if (fm) { const m = fm.clone(true); frameSkin(m, light); g.add(m); const b = new THREE.Box3().setFromObject(m); return { g, len: id === "strut" ? FR.strut : id === "joint" ? b.max.x : 0 }; }
     if (id === "ring") { // a slewing ring: the flywheel model laid flat as the turntable (as in the renders), else a dark race under a white turntable
       const { r, h } = FR.ring;
       const fe = KIT_FRAME && MODELS.has("flywheel_1") ? extOf("flywheel", 1) : null;
@@ -643,7 +643,7 @@ export function createArena(canvas) {
     if (id === "deck") { // a flat platform: white top, dark under-tray, a light line down each side
       const { w, d, h } = KIT_FRAME ? KIT_DECK : FR.deck;
       const hub = KIT_FRAME ? FRAMEMODELS.get("deck") : null; // the kit's pelvis alone, true size, top face at the origin: no slab on it
-      if (hub) { const m = hub.clone(true); frameSkin(m, light); g.add(m); return { g, len: 0 }; }
+      if (hub) { const m = hub.clone(true); m.scale.setScalar(DECK_K); frameSkin(m, light); g.add(m); return { g, len: 0 }; } // a body big enough to carry the spine
       g.add(box(w, h * 0.6, d, MAT.panel, 0, -h * 0.3, 0, 0.08));
       g.add(box(w * 0.92, h * 0.4, d * 0.92, MAT.dark, 0, -h * 0.8, 0, 0.05));
       for (const z of [-1, 1]) g.add(box(w * 0.7, 0.03, 0.03, light, 0, -h * 0.3, z * (d / 2 + 0.005), 0.01));
@@ -691,7 +691,7 @@ export function createArena(canvas) {
     if (id === "deck") {
       const { w, d, h } = KIT_FRAME ? KIT_DECK : FR.deck;
       if (k.startsWith("side")) { const sz = k === "side1" ? 1 : -1; return { at: new THREE.Vector3(0, -h * 0.4, sz * d * 0.5), out: new THREE.Vector3(0, 0, sz), limb: true }; } // a side: an arm or a boom
-      if (k.startsWith("mount")) return { at: new THREE.Vector3(-w * 0.12, 0, [0.16, -0.16, 0.47, -0.47][+k.slice(5) - 1] * d) }; // in a row across the deck, all facing the foes
+      if (k.startsWith("mount")) return { at: new THREE.Vector3(-w * 0.12, 0, (KIT_FRAME ? [0.75, -0.75, 0.3, -0.3] : [0.16, -0.16, 0.47, -0.47])[+k.slice(5) - 1] * d) }; // on the kit pelvis the first two sit out at its sides, as the twin turrets do in the render // in a row across the deck, all facing the foes
       const n = +k.slice(3) - 1, sx = n < 2 ? 1 : -1, sz = n % 2 ? -1 : 1;
       return { at: new THREE.Vector3(sx * w * 0.4, -h, sz * d * 0.4), out: new THREE.Vector3(sx, 0, sz).normalize() };
     }
@@ -704,10 +704,10 @@ export function createArena(canvas) {
   }
   const extCache = new Map();
   function extOf(id, mk = 1) { // a module's bounds in its own frame: from its model at this Mark, else the blockout's (thickness included)
-    const me = FRAME[id] ? null : modelExt(id, mk);
+    const me = FRAME[id.split(":")[0]] ? null : modelExt(id, mk);
     if (me) return me;
     if (!extCache.has(id)) {
-      const p = makePart(id); if (!FRAME[id]) p.g.scale.set(1, THICK, THICK); p.g.updateMatrixWorld(true);
+      const p = makePart(id); if (!FRAME[id.split(":")[0]]) p.g.scale.set(1, THICK, THICK); p.g.updateMatrixWorld(true);
       extCache.set(id, { b: new THREE.Box3().setFromObject(p.g), len: p.len }); disposeTree(p.g);
     }
     return extCache.get(id);
@@ -759,19 +759,27 @@ export function createArena(canvas) {
   const X = new THREE.Vector3(1, 0, 0), DOWN = new THREE.Vector3(0, -1, 0);
   function frameSeat(pid, cid, par, k, ext, f) {
     const pf = par.f || 1, fq = par.fq || new THREE.Quaternion();
-    if (!FRAME[pid] && MODULE_HUBS[pid]) { // a weapon module as a hub: legs on its rim (round the disc), limbs out of its two faces
+    if (!FRAME[pid] && MODULE_HUBS[pid]) { // a weapon module as a hub (the strider's render): legs out of its sides, thighs up and out like a spider's; arms up and forward; a tail up and back
       const R = Math.max(par.b.max.y, -par.b.min.y, par.b.max.z, -par.b.min.z), cx = par.len / 2, n = +k.replace("leg", "");
       if (!Number.isNaN(n) && k.startsWith("leg")) {
-        const a = [-0.65, 0.65, -1.25, 1.25][n - 1] || 0, out = new THREE.Vector3(0, -Math.cos(a), Math.sin(a));
-        const q = new THREE.Quaternion().setFromUnitVectors(X, out.clone().multiplyScalar(0.45).add(DOWN).normalize());
-        return { pos: new THREE.Vector3(cx, -Math.cos(a) * R * 0.9, Math.sin(a) * R * 0.9), q, fq: q.clone(), leg: true };
+        const sd = n % 2 ? 1 : -1, fore = n > 2 ? 0.55 : -0.55; // leg1/leg2 reach back, leg3/leg4 forward
+        const d = new THREE.Vector3(fore, Math.sin(THREE.MathUtils.degToRad(28)), sd * Math.cos(THREE.MathUtils.degToRad(28))).normalize();
+        const q = new THREE.Quaternion().setFromUnitVectors(X, d);
+        return { pos: new THREE.Vector3(cx, 0, sd * R * 0.85), q, fq: q.clone(), leg: true };
       }
-      const sd = k === "far" ? -1 : 1, q = new THREE.Quaternion().setFromUnitVectors(X, new THREE.Vector3(0, -0.45, sd).normalize());
-      return { pos: new THREE.Vector3(cx, 0, sd * R * 0.9), q, fq: q.clone() };
+      if (k === "top") { const q = new THREE.Quaternion().setFromUnitVectors(X, new THREE.Vector3(-0.42, 0.91, 0).normalize()); return { pos: new THREE.Vector3(cx, R * 0.9, 0), q, fq: q.clone(), arm: true }; }
+      const sd = k === "far" ? -1 : 1, q = new THREE.Quaternion().setFromUnitVectors(X, new THREE.Vector3(0.35, 0.9, sd * 0.3).normalize());
+      return { pos: new THREE.Vector3(cx, 0, sd * R * 0.9), q, fq: q.clone(), arm: true };
     }
     if (pid === "strut" || pid === "joint") { // along the leg: another strut carries on, a foot turns flat to the floor
       if (pid === "joint" && cid === "strut" && par.leg) { // a knee: the lower leg bends down, so a leg splays out and then drops, like the render's spider legs
         const dir = X.clone().applyQuaternion(fq), nd = dir.multiplyScalar(0.8).add(DOWN.clone().multiplyScalar(1.3)).normalize().applyQuaternion(fq.clone().invert());
+        const q = new THREE.Quaternion().setFromUnitVectors(X, nd);
+        return { pos: new THREE.Vector3(par.len, 0, 0), q, fq: fq.clone().multiply(q) };
+      }
+      if (pid === "joint" && cid === "strut" && par.arm) { // an elbow: the forearm folds forward and down, as the renders hold their weapons
+        const out = X.clone().applyQuaternion(fq); out.x = 0; out.y = 0; // keep a little of the arm's sideways lean
+        const nd = new THREE.Vector3(0.72, -0.68, 0).add(out.multiplyScalar(0.1)).normalize().applyQuaternion(fq.clone().invert());
         const q = new THREE.Quaternion().setFromUnitVectors(X, nd);
         return { pos: new THREE.Vector3(par.len, 0, 0), q, fq: fq.clone().multiply(q) };
       }
@@ -782,8 +790,8 @@ export function createArena(canvas) {
     const s = frameSock(pid, k, par.r || 0); if (!s) return null;
     const at = s.at.clone().multiplyScalar(pf);
     if (s.out && s.limb) { // a shoulder or a deck's side: the limb reaches out to the side and a little down
-      const q = new THREE.Quaternion().setFromUnitVectors(X, s.out.clone().add(new THREE.Vector3(0, -0.45, 0)).normalize());
-      return { pos: at, q, fq: q.clone() };
+      const q = new THREE.Quaternion().setFromUnitVectors(X, pid === "torso" ? s.out.clone().multiplyScalar(0.15).add(DOWN).normalize() : s.out.clone().add(new THREE.Vector3(0, -0.45, 0)).normalize()); // a torso's arms hang at its sides; a deck's booms reach out
+      return { pos: at, q, fq: q.clone(), arm: pid === "torso" };
     }
     if (s.out) { // a leg socket: down and a little out
       if (cid === "foot") return { pos: at, q: new THREE.Quaternion(), fq: new THREE.Quaternion() };
@@ -828,7 +836,7 @@ export function createArena(canvas) {
       if (j < 0) break;
       const i = pending.splice(j, 1)[0], m = build[i], par = nodes.get(m.p);
       if (hyb && HEADS[m.id] && HEADS[build[m.p]?.id]) continue; // fused: the second head is part of the hybrid model
-      const f = SIZES[sizeOf(m)].scale, vid = hyb && i === hi ? hyb : m.id, ext = sizedExt(extOf(vid, markOf(m.lvl || 0)), f); // two fused heads draw as one hybrid head
+      const f = SIZES[sizeOf(m)].scale, vid = hyb && i === hi ? hyb : STYLES[m.id] ? m.id + ":" + styleOf(build, i) : m.id, ext = sizedExt(extOf(vid, markOf(m.lvl || 0)), f); // two fused heads draw as one hybrid head
       const jf = Math.min(f, par.f || 1), pid = build[m.p]?.id, onFrame = !!FRAME[pid] || (!!MODULE_HUBS[pid] && !!FRAME[m.id]), isFrame = !!FRAME[m.id];
       let jl = 0.46 * jf;
       if (onFrame) {} // frame sockets need no joint: legs and posts are drawn by frameSeat's caller
@@ -842,7 +850,8 @@ export function createArena(canvas) {
       const st = fs || seat(par, m.k, ext, main.has(i), jl, ext.model ? droop : BEND, f);
       const holder = new THREE.Group(); holder.position.copy(st.pos); holder.rotation.z = st.bend || 0;
       if (fs?.q) holder.quaternion.copy(fs.q);
-      if (KIT_FRAME && !isFrame && (onFrame || pid === "strut" || pid === "joint")) holder.scale.setScalar(WEAPON_ON_FRAME); // weapons sized to the figure, as in the render (0.62 of the module size)
+      if (KIT_FRAME && W && !isFrame && (onFrame || pid === "strut" || pid === "joint" || m.p < 0)) holder.scale.setScalar(WEAPON_ON_FRAME); // weapons sized to the figure, as in the renders (0.62 of the module size), a spine body too
+      else if (KIT_FRAME && W && isFrame && m.p >= 0 && !FRAME[pid]) holder.scale.setScalar(1 / WEAPON_ON_FRAME); // legs and arms off a spine body keep their own size
       if (fs?.post) { const w = Math.min(0.34 * f, ext.len * 0.5), post = box(w, fs.post + 0.04, w, MAT.metal, fs.at.x + Math.min(ext.len * 0.5, 0.5 * f), fs.at.y + fs.post / 2, fs.at.z, 0.03); par.holder.add(post); }
       if (m.r && m.k !== "end" && !onFrame) { // spun on its socket in 15 degree steps, about the axis out of the parent through the attach point
         const [dx, dy, dz] = DIR[m.k], axis = new THREE.Vector3(dx, dy, dz).normalize(), q = new THREE.Quaternion().setFromAxisAngle(axis, m.r * Math.PI / 12);
@@ -852,7 +861,7 @@ export function createArena(canvas) {
       let mount = holder;
       if (m.k === "field") { mount = new THREE.Group(); holder.add(mount); floats.push(mount); }
       par.holder.add(holder);
-      const p = makePart(m.id === "strut" && sizeOf(m) === "M" && FRAMEMODELS.has("arm") && KIT_FRAME ? "arm" : m.id), real = isFrame ? null : realPart(vid, markOf(m.lvl || 0), ext, glows[ocTier(oc[m.id]) >= 6 ? 2 : ocTier(oc[m.id])], oc[m.id] || 0, !!m.evo, f);
+      const p = makePart(isFrame ? vid : m.id), real = isFrame ? null : realPart(vid, markOf(m.lvl || 0), ext, glows[ocTier(oc[m.id]) >= 6 ? 2 : ocTier(oc[m.id])], oc[m.id] || 0, !!m.evo, f);
       if (real) {
         mount.add(real); disposeTree(p.g);
         real.traverse((c) => {
@@ -875,7 +884,7 @@ export function createArena(canvas) {
         const ticks = Math.min(15, Math.floor(peak / 2)); // a light for every two grades ever reached
         if (!real) for (let t = 0; t < ticks; t++) p.g.add(box(0.06, 0.16, 0.03, light, 0.2 + t * 0.12 + (baseOf(m.id) === "blade" ? 0.9 : 0.4), -0.12, m.id === "weight" ? 0.62 : m.id === "cleaver" ? 0.4 : 0.26, 0.01));
       }
-      nodes.set(i, { holder, mount, len: ext.len, b: ext.b, sock: ext.sock, model: !!ext.model, f, fq: fs?.fq || par.fq, leg: fs?.leg ?? par.leg, r: m.r || 0 });
+      nodes.set(i, { holder, mount, len: ext.len, b: ext.b, sock: ext.sock, model: !!ext.model, f, fq: fs?.fq || par.fq, leg: fs?.leg ?? par.leg, arm: fs?.arm ?? par.arm, r: m.r || 0 });
     }
     let plan = null;
     if (W && build.some((m) => m.p < 0 && FRAME[m.id])) { // the stance on the floor: the outline of the feet, and where the weight leans
@@ -1019,7 +1028,7 @@ export function createArena(canvas) {
   function frame(o) {
     const held = o.phase === "build" ? o.held : null;
     const heldZ = held ? o.heldZ || "M" : null;
-    const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k, markOf(m.lvl || 0), ocTier((o.oc || {})[m.id]), m.r || 0, !!m.evo, sizeOf(m)]), Math.min(15, Math.floor(o.peak / 2)), held, heldZ, o.hl ?? null, MODELS.size, FRAMEMODELS.size]);
+    const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k, markOf(m.lvl || 0), ocTier((o.oc || {})[m.id]), m.r || 0, !!m.evo, sizeOf(m), m.v || ""]), Math.min(15, Math.floor(o.peak / 2)), held, heldZ, o.hl ?? null, MODELS.size, FRAMEMODELS.size]);
     if (key !== wkey) { wkey = key; if (echo) { root.remove(echo); echo = null; } buildWeapon(o.build, o.peak, held, o.hl ?? null, o.oc, heldZ || "M"); probeDirty = true; }
     const wantEcho = o.phase === "fight" && !!o.echo;
     if (wantEcho && !echo) {
@@ -1081,7 +1090,7 @@ export function createArena(canvas) {
       root.scale.setScalar(s);
       root.position.set(0, parts.framed ? (parts.center.y - parts.minY) * s + 0.03 : 2.2, 0); // body sits at minus its centre, so its lowest point is the centre height below the root
       const idle = o.now - touched > 6000 ? Math.sin(t * 0.35) * 0.25 : 0;
-      root.rotation.set(pitch, yaw + idle, 0, "XYZ");
+      root.rotation.set(parts.framed ? 0 : pitch, yaw + idle + (parts.framed ? -0.45 : 0), 0, "XYZ"); // a frame stands upright, seen three-quarters from the front as in the renders
       if (parts.framed) { root.updateMatrixWorld(true); benchBox.setFromObject(body); root.position.y += 0.03 - benchBox.min.y; } // however it is turned, its lowest point rests on the floor
       tracer.visible = muzzle.visible = impact.visible = false; muzzleLight.intensity = 0;
       foes.clear(); drawFoes([]);
@@ -1162,5 +1171,5 @@ export function createArena(canvas) {
     applyQuality();
   }
   applyQuality();
-  return { resize, frame, screen, pointer, sockets, setQuality, get quality() { return quality; }, set onSocket(f) { onSocket = f; }, dispose: () => renderer.dispose() };
+  return { resize, frame, screen, pointer, sockets, setQuality, get quality() { return quality; }, set onSocket(f) { onSocket = f; }, dispose: () => renderer.dispose(), get debug() { return { scene, body }; } };
 }
