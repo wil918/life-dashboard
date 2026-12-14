@@ -72,6 +72,8 @@ def build_rot(name, groups, origin, direction, scale, shift_min_x=False):
     print(name, "x extent", round(max(p.x for p in pts) - min(p.x for p in pts), 2), "y", round(max(p.y for p in pts) - min(p.y for p in pts), 2), "z", round(max(p.z for p in pts) - min(p.z for p in pts), 2))
     return ob
 build_rot("frame_strut", ["thighL"], a, b - a, f_bone, shift_min_x=True)
+ua, ub = SEGS["uarmL"][2], SEGS["uarmL"][3]   # the figure's upper arm: the arm strut (a medium limb), baked so its bone is as long as a strut (1.25 at M)
+build_rot("frame_arm", ["uarmL"], ua, ub - ua, STRUT / (game(ub) - game(ua)).length, shift_min_x=True)
 kn = J["kneeL"]; build_rot("frame_joint", ["j:kneeL"], kn, SEGS["shinL"][3] - SEGS["shinL"][2], f_bone, shift_min_x=True)
 # foot: origin at the ankle, upright (the kit's own axes)
 an = J["ankleL"]
@@ -99,7 +101,7 @@ info = {"deck": {"w": (phi.z - plo.z) * bd, "d": (phi.x - plo.x) * bd, "h": (phi
 json.dump(info, open(out.replace(".glb", ".json"), "w"), indent=1); print(info)
 for o in list(bpy.data.objects):
     if not o.name.startswith("frame_") or "_" in o.name[6:] and not o.name.startswith("frame_") : bpy.data.objects.remove(o)
-keep = {"frame_strut", "frame_joint", "frame_foot", "frame_deck", "frame_torso", "frame_head"}
+keep = {"frame_arm", "frame_strut", "frame_joint", "frame_foot", "frame_deck", "frame_torso", "frame_head"}
 for o in list(bpy.data.objects):
     if o.name not in keep: bpy.data.objects.remove(o, do_unlink=True)
 bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", use_selection=False, export_apply=True)

@@ -613,8 +613,16 @@ export function createArena(canvas) {
     const g = new THREE.Group();
     const fm = KIT_FRAME && id !== "deck" ? FRAMEMODELS.get(id) : null; // a kit part: the figure's own model (?kit=1 while its sockets are being fitted)
     if (fm) { const m = fm.clone(true); if (id === "strut" || id === "joint") m.scale.set(1, 1.5, 1.5); /* the render's legs are stout armoured limbs */ frameSkin(m, light); g.add(m); const b = new THREE.Box3().setFromObject(m); return { g, len: id === "strut" ? FR.strut : id === "joint" ? b.max.x : 0 }; }
-    if (id === "ring") { // a slewing ring: dark race under a white turntable, a light band round the joint
+    if (id === "ring") { // a slewing ring: the flywheel model laid flat as the turntable (as in the renders), else a dark race under a white turntable
       const { r, h } = FR.ring;
+      const fe = KIT_FRAME && MODELS.has("flywheel_1") ? extOf("flywheel", 1) : null;
+      const fw = fe ? realPart("flywheel", 1, fe, light, 0, false, 1) : null;
+      if (fw) {
+        const bb = new THREE.Box3().setFromObject(fw), R = Math.max(bb.max.y, -bb.min.y, bb.max.z, -bb.min.z), k = r * 1.15 / R, cx = (bb.min.x + bb.max.x) / 2;
+        const pivot = new THREE.Group(); pivot.add(fw); fw.position.x = -cx; pivot.rotation.z = Math.PI / 2; pivot.scale.setScalar(k); pivot.position.y = -h * 0.3;
+        g.add(pivot);
+        return { g, len: 0 };
+      }
       g.add(mesh(new THREE.CylinderGeometry(r * 1.06, r * 1.1, h * 0.45, 40), MAT.dark, 0, -h * 0.78, 0));
       g.add(mesh(new THREE.CylinderGeometry(r, r, h * 0.55, 40), MAT.panel, 0, -h * 0.28, 0));
       g.add(ring(r * 1.03, 0.022, light, 0, -h * 0.55, 0, "y"));
@@ -623,12 +631,12 @@ export function createArena(canvas) {
     }
     if (id === "deck") { // a flat platform: white top, dark under-tray, a light line down each side
       const { w, d, h } = KIT_FRAME ? KIT_DECK : FR.deck;
+      const hub = KIT_FRAME ? FRAMEMODELS.get("deck") : null; // the kit's pelvis alone, true size, top face at the origin: no slab on it
+      if (hub) { const m = hub.clone(true); frameSkin(m, light); g.add(m); return { g, len: 0 }; }
       g.add(box(w, h * 0.6, d, MAT.panel, 0, -h * 0.3, 0, 0.08));
       g.add(box(w * 0.92, h * 0.4, d * 0.92, MAT.dark, 0, -h * 0.8, 0, 0.05));
       for (const z of [-1, 1]) g.add(box(w * 0.7, 0.03, 0.03, light, 0, -h * 0.3, z * (d / 2 + 0.005), 0.01));
-      const hub = KIT_FRAME ? FRAMEMODELS.get("deck") : null; // the kit's pelvis, true size, as the reactor hub under the platform
-      if (hub) { const m = hub.clone(true); frameSkin(m, light); m.position.y = -h * 0.8; g.add(m); }
-      else g.add(box(w * 0.3, h * 0.25, d * 0.3, MAT.metal, 0, -h * 1.05, 0, 0.04)); // the reactor's housing underneath
+      g.add(box(w * 0.3, h * 0.25, d * 0.3, MAT.metal, 0, -h * 1.05, 0, 0.04)); // the reactor's housing underneath
       return { g, len: 0 };
     }
     if (id === "torso") { // a torso shell stood on a mount: a dark waist, a white chest with a light band, a reactor housing at the back
