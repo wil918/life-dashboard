@@ -608,6 +608,14 @@ export function createArena(canvas) {
       g.add(box(w * 0.3, h * 0.25, d * 0.3, MAT.metal, 0, -h * 1.05, 0, 0.04)); // the reactor's housing underneath
       return { g, len: 0 };
     }
+    if (id === "torso") { // a torso shell stood on a mount: a dark waist, a white chest with a light band, a reactor housing at the back
+      g.add(box(0.8, 0.5, 0.9, MAT.dark, 0, 0.25, 0, 0.05));
+      g.add(box(0.95, 0.95, 1.5, MAT.panel, 0, 0.95, 0, 0.1));
+      g.add(box(0.5, 0.5, 0.9, MAT.metal, -0.62, 0.95, 0, 0.04));
+      g.add(box(0.02, 0.05, 1.2, light, 0.48, 1.15, 0, 0.005));
+      g.add(mesh(new THREE.SphereGeometry(0.16, 16, 12), MAT.frost, 0.1, 1.55, 0)); // a head-like sensor bulb
+      return { g, len: 0 };
+    }
     if (id === "strut") { // a plain leg segment: a satin tube between two dark collars
       const L = FR.strut;
       g.add(cyl(0.075, L, MAT.satin, L / 2));
@@ -638,6 +646,7 @@ export function createArena(canvas) {
       const n = +k.slice(3) - 1, sx = n < 2 ? 1 : -1, sz = n % 2 ? -1 : 1;
       return { at: new THREE.Vector3(sx * w * 0.4, -h, sz * d * 0.4), out: new THREE.Vector3(sx, 0, sz).normalize() };
     }
+    if (id === "torso") return { at: new THREE.Vector3(0, 1.3, (k === "arm1" ? 1 : -1) * 0.78), out: new THREE.Vector3(0, 0, k === "arm1" ? 1 : -1) }; // a shoulder
     return null;
   }
   const extCache = new Map();
@@ -698,17 +707,22 @@ export function createArena(canvas) {
   function frameSeat(pid, cid, par, k, ext, f) {
     const pf = par.f || 1, fq = par.fq || new THREE.Quaternion();
     if (pid === "strut" || pid === "joint") { // along the leg: another strut carries on, a foot turns flat to the floor
-      const q = cid === "foot" ? fq.clone().invert() : new THREE.Quaternion();
-      return { pos: new THREE.Vector3(par.len, 0, 0), q, fq: cid === "foot" ? new THREE.Quaternion() : fq.clone() };
+      const flat = cid === "foot" || !FRAME[cid]; // a foot lies flat; an arm's weapon turns back to face the foes
+      const q = flat ? fq.clone().invert() : new THREE.Quaternion();
+      return { pos: new THREE.Vector3(par.len, 0, 0), q, fq: flat ? new THREE.Quaternion() : fq.clone() };
     }
     const s = frameSock(pid, k, par.r || 0); if (!s) return null;
     const at = s.at.clone().multiplyScalar(pf);
+    if (s.out && pid === "torso") { // a shoulder: the arm hangs out to the side and a little down
+      const q = new THREE.Quaternion().setFromUnitVectors(X, s.out.clone().add(new THREE.Vector3(0, -0.45, 0)).normalize());
+      return { pos: at, q, fq: q.clone() };
+    }
     if (s.out) { // a leg socket: down and a little out
       if (cid === "foot") return { pos: at, q: new THREE.Quaternion(), fq: new THREE.Quaternion() };
       const q = new THREE.Quaternion().setFromUnitVectors(X, s.out.clone().multiplyScalar(0.45).add(DOWN).normalize());
       return { pos: at, q, fq: q.clone() };
     }
-    if (cid === "ring") return { pos: at.add(new THREE.Vector3(0, FR.ring.h * f, 0)), q: new THREE.Quaternion() }; // a ring on a deck: its turntable on top
+    if (cid === "ring" || cid === "torso") return { pos: at.add(new THREE.Vector3(0, FR.ring.h * f, 0)), q: new THREE.Quaternion() }; // a ring on a deck: its turntable on top
     const lift = 0.16 * Math.min(pf, f); // a weapon: on a short post, its underside clear of the top
     return { pos: at.add(new THREE.Vector3(0, lift - ext.b.min.y, 0)), q: new THREE.Quaternion(), post: lift, at: s.at.clone().multiplyScalar(pf) };
   }

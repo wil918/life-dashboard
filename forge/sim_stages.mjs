@@ -10,8 +10,8 @@ const run = (bot) => new Promise((done) => {
   p.on("close", () => { const days = [...out.matchAll(/^day (\d+): all-time best (\d+)/gm)].map((m) => [+m[1], +m[2]]); done({ bot, days, best: days.length ? days[days.length - 1][1] : 0 }); });
 });
 // [bot, the stages whose parts it uses, what it should do]
-const BOTS = [["base", 0], ["sizes", 0], ["mount", 1], ["frame", 2]];
-const res = await Promise.all([...BOTS.map(([b]) => run(b)), run("legs")]);
+const BOTS = [["base", 0], ["sizes", 0], ["mount", 1], ["frame", 2], ["legs", 3]];
+const res = await Promise.all([...BOTS.map(([b]) => run(b)), run("arms")]);
 let pass = true;
 for (const [i, [bot, uses]] of BOTS.entries()) {
   const r = res[i], wall = STAGE_AT[uses], next = STAGE_AT[uses + 1];
@@ -22,7 +22,7 @@ for (const [i, [bot, uses]] of BOTS.entries()) {
 }
 const fr = res[BOTS.length], at = (w) => (fr.days.find(([, b]) => b >= w) || [])[0];
 const okF = !!at(STAGE_AT[3]); pass &&= okF;
-console.log(`legs   uses stage 3 parts: best ${fr.best}, passed ${STAGE_AT[2]} on day ${at(STAGE_AT[2]) ?? "never"}, ${STAGE_AT[3]} on day ${at(STAGE_AT[3]) ?? "never"} ${okF ? "ok" : "FAIL"}: should reach the next mark (stage 4 has no traits yet, so it runs on)`);
+console.log(`arms   uses stage 4 parts: best ${fr.best}, passed ${STAGE_AT[3]} on day ${at(STAGE_AT[3]) ?? "never"}, ${STAGE_AT[4]} on day ${at(STAGE_AT[4]) ?? "never"} ${okF ? "ok" : "FAIL"}: should pass the stage 4 mark (stage 5 has no traits yet, so it runs on)`);
 
 console.log(`\ngate: ${pass ? "pass" : "FAIL"}`);
 process.exit(pass ? 0 : 1);

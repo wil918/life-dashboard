@@ -38,16 +38,22 @@ const gun = (at, Z = "L") => { // a spine module, then the head on its end (an L
 };
 const build = () => {
   const stage = C.stageNow(s), big = BOT !== "base" && stage >= 1;
-  if ((BOT === "frame" || BOT === "legs") && stage >= 2) { // a deck on four legs, two braced rings and two weapons straight on the deck
+  if ((BOT === "frame" || BOT === "legs" || BOT === "arms") && stage >= 2) { // a deck on four legs, two braced rings and two weapons straight on the deck
     C.add(s, "deck", null, "XL");
-    for (const k of ["mount1", "mount2"]) C.add(s, "ring", { p: 0, k }, "L");
-    if (BOT === "legs" && stage >= 3) for (let i = 0; i < 4; i++) { C.add(s, "strut", null, "L"); C.add(s, "joint", null, "L"); C.add(s, "foot"); } // the stage 3 parts: an actuator in every leg
+    const arms = BOT === "arms" && stage >= 4; // stage 4: a torso on a mount (no rings), two arms each ending in a weapon
+    if (arms) C.add(s, "torso", { p: 0, k: "mount1" }, "XL"); else for (const k of ["mount1", "mount2"]) C.add(s, "ring", { p: 0, k }, "L");
+    if ((BOT === "legs" || BOT === "arms") && stage >= 3) for (let i = 0; i < 4; i++) { C.add(s, "strut", null, "L"); C.add(s, "joint", null, "L"); C.add(s, "foot"); } // the stage 3 parts: an actuator in every leg
     else { for (let i = 0; i < 4; i++) C.add(s, "strut", null, "L"); for (let i = 0; i < 4; i++) C.add(s, "foot"); }
     const rings = s.build.map((m, i) => i).filter((i) => s.build[i].id === "ring");
     for (const r of rings) gun({ p: r, k: "end" });
-    for (const k of ["mount3", "mount4"]) gun({ p: 0, k });
+    if (arms) for (const k of ["arm1", "arm2"]) {
+      const t = s.build.findIndex((m) => m.id === "torso"), a = s.build.length;
+      C.add(s, "strut", { p: t, k }, "L"); C.add(s, "joint", { p: a, k: "end" }, "L"); C.add(s, "strut", { p: a + 1, k: "end" }, "M");
+      gun({ p: a + 2, k: "end" }, "M");
+    }
+    for (const k of arms ? ["mount2", "mount3", "mount4"] : ["mount3", "mount4"]) gun({ p: 0, k });
     fill();
-  } else if ((BOT === "frame" || BOT === "mount" || BOT === "legs") && stage >= 1) { // a braced ring: three legs
+  } else if ((BOT === "frame" || BOT === "mount" || BOT === "legs" || BOT === "arms") && stage >= 1) { // a braced ring: three legs
     C.add(s, "ring", null, "L"); for (let i = 0; i < 3; i++) C.add(s, "strut"); for (let i = 0; i < 3; i++) C.add(s, "foot");
     gun({ p: 0, k: "end" }); fill();
   } else if (big) { gun(null); fill(); }
@@ -81,7 +87,7 @@ const spend = () => { let tries = 0; for (let k = 0; k < 800; k++) {
   if (!C.upgradeN(s, j, Math.max(1, Math.ceil(r / (2 * s.build.length))))) break; } };
 let surge = null, swept = 0; // Kestrel's overkill carried from one wave into the next (SURGE=0 turns it off)
 const fight = (n, st) => {
-  const f = C.newFight(n, C.fightOpts(s, st)); let el = 0, r;
+  const f = C.newFight(n, C.fightOpts(s, st)); f.quiet = process.env.LOUD !== "1"; let el = 0, r; // no hit/kill events: the sim never reads them (less garbage)
   if (!isFinite(f.foes[0]?.hp)) { broke ||= `foe health overflows at wave ${n} (${H()} h)`; return ["lost", 30, 0, f]; }
   r = process.env.SURGE === "0" ? null : C.applySurge(f, st, surge); surge = null;
   if (r) { swept++; f.events.length = 0; }
