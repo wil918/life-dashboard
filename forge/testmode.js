@@ -39,7 +39,7 @@ function frameBuild(s, stage, shape) {
     C.add(s, "torso", null, "XL");
     for (const k of ["leg1", "leg2"]) { C.add(s, "strut", { p: 0, k }, "L"); C.add(s, "joint", null, "L"); C.add(s, "strut", null, "L"); C.add(s, "joint", null, "L"); C.add(s, "foot", null, "L"); }
     for (const k of ["arm1", "arm2"]) { const a = s.build.length; C.add(s, "strut", { p: 0, k }, "L"); C.add(s, "joint", { p: a, k: "end" }, "L"); C.add(s, "strut", { p: a + 1, k: "end" }, "M"); gun({ p: a + 2, k: "end" }, k === "arm1" ? "blade" : "barrel", "M"); }
-    { const n = s.build.length; C.add(s, "flywheel", { p: 0, k: "back1" }, X); C.add(s, "barrel", { p: n, k: "end" }, X); }
+    if (!bare) { const n = s.build.length; C.add(s, "flywheel", { p: 0, k: "back1" }, X); C.add(s, "barrel", { p: n, k: "end" }, X); } /* ?bare=1 leaves the figure uncluttered */
     if (stage >= 5) C.add(s, "head", { p: 0, k: "neck" }, "XL");
     s.build.forEach((m) => { if (m.id === "joint") m.lvl = 60; });
   } else if (shape === "strider") { // like the render: a long spine of two flywheel hubs with a coil between, a lance out the front, spider legs on both hubs, arm chains ending in sabres

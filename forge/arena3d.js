@@ -60,6 +60,8 @@ const ocTier = (n) => OC_TIERS.filter((x) => (n || 0) >= x).length;
 // the joint kit ("joint_<kind>", built at radius 0.3, its length in extras). Parts keep their own
 // proportions at one shared scale and meet socket to socket. Until it loads (or with ?blockout=1)
 // the blockout shapes stand in.
+const WEAPON_ON_FRAME = 0.62;
+const DARK = new URLSearchParams(location.search).get("dark") !== "0";
 const KIT_FRAME = new URLSearchParams(location.search).get("kit") !== "0"; // the figure kit's parts are the default; ?kit=0 shows the old blockouts
 const KIT_DECK = { w: 1.2, d: 2.0, h: 0.22 }; // with the kit models the platform is cut down to the figure's own proportions (legs 1.25 long, torso 1.4 tall at M)
 let FINFO = null; // models/frame.json: the kit parts' own sizes and joints (shoulder height, neck), at M size
@@ -83,7 +85,7 @@ function loadModels(onReady) {
     }
     modelsReady = true; onReady();
   }, undefined, () => { modelsReady = false; });
-  fetch(new URL("./models/frame.json", import.meta.url)).then((r) => r.json()).then((j) => { FINFO = j; onReady(); }).catch(() => {});
+  fetch(new URL("./models/frame.json", import.meta.url)).then((r) => r.json()).then((j) => { FINFO = j; if (j.deck) Object.assign(KIT_DECK, { w: j.deck.d * SIZES.XL.scale * 1.4, d: j.deck.w * SIZES.XL.scale * 1.15, h: j.deck.h * SIZES.XL.scale * 0.7 }); /* the platform is the pelvis itself: legs and mounts sit on it */ onReady(); }).catch(() => {});
   new GLTFLoader().load(new URL("./models/frame.glb", import.meta.url).href, (gl) => { // deck = pelvis, torso = chest, strut = thigh, joint = knee, foot, head
     gl.scene.traverse((o) => { if (/^frame_[a-z]+$/.test(o.name)) FRAMEMODELS.set(o.name.slice(6), o); });
     for (const o of FRAMEMODELS.values()) { o.removeFromParent(); o.position.set(0, 0, 0); o.updateMatrixWorld(true); o.traverse((m) => { m.userData.shared = true; }); }
@@ -516,13 +518,21 @@ export function createArena(canvas) {
   }
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: 0xe1e3e6, roughness: 0.6, metalness: 0 }));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+  const benchBox = new THREE.Box3();
+  let studioRoom = null, catcherM = null, darkFloor = null, darkOn = false;
+  { // a dark stage for frames, as in the lineup render: a black backdrop and a pool of light on the floor
+    const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d"), gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+    gr.addColorStop(0, "rgba(120,124,132,1)"); gr.addColorStop(0.55, "rgba(40,42,46,1)"); gr.addColorStop(1, "rgba(8,9,11,1)"); g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    darkFloor = new THREE.Mesh(new THREE.CircleGeometry(16, 48), new THREE.MeshBasicMaterial({ map: tex })); darkFloor.rotation.x = -Math.PI / 2; darkFloor.position.y = 0.005; darkFloor.visible = false; scene.add(darkFloor);
+  }
   const probePanels = scene.children.filter((o) => o.layers.mask === 1 << PROBE);
   loadStudio(scene, (room) => { // the baked studio replaces the plain floor, the fog and the stand-in light panels
-    scene.add(room);
+    scene.add(room); studioRoom = room;
     ground.visible = false; probePanels.forEach((m) => { m.visible = false; });
     scene.fog = null; scene.background = new THREE.Color(0xdfe8f2); // the sky outside the window
     const catcher = new THREE.Mesh(new THREE.PlaneGeometry(60, 40), new THREE.ShadowMaterial({ opacity: 0.35 })); // live shadows of the weapon and foes on the baked floor
-    catcher.rotation.x = -Math.PI / 2; catcher.position.y = 0.012; catcher.receiveShadow = true; scene.add(catcher);
+    catcher.rotation.x = -Math.PI / 2; catcher.position.y = 0.012; catcher.receiveShadow = true; scene.add(catcher); catcherM = catcher;
     scene.environmentIntensity = 0.38; // the probe now sees a bright white room
     probeDirty = true; studio = true;
   });
@@ -754,13 +764,13 @@ export function createArena(canvas) {
       if (!Number.isNaN(n) && k.startsWith("leg")) {
         const a = [-0.65, 0.65, -1.25, 1.25][n - 1] || 0, out = new THREE.Vector3(0, -Math.cos(a), Math.sin(a));
         const q = new THREE.Quaternion().setFromUnitVectors(X, out.clone().multiplyScalar(0.45).add(DOWN).normalize());
-        return { pos: new THREE.Vector3(cx, -Math.cos(a) * R * 0.9, Math.sin(a) * R * 0.9), q, fq: q.clone() };
+        return { pos: new THREE.Vector3(cx, -Math.cos(a) * R * 0.9, Math.sin(a) * R * 0.9), q, fq: q.clone(), leg: true };
       }
       const sd = k === "far" ? -1 : 1, q = new THREE.Quaternion().setFromUnitVectors(X, new THREE.Vector3(0, -0.45, sd).normalize());
       return { pos: new THREE.Vector3(cx, 0, sd * R * 0.9), q, fq: q.clone() };
     }
     if (pid === "strut" || pid === "joint") { // along the leg: another strut carries on, a foot turns flat to the floor
-      if (pid === "joint" && cid === "strut") { // a knee: the lower leg bends down, so a leg splays out and then drops, like the render's spider legs
+      if (pid === "joint" && cid === "strut" && par.leg) { // a knee: the lower leg bends down, so a leg splays out and then drops, like the render's spider legs
         const dir = X.clone().applyQuaternion(fq), nd = dir.multiplyScalar(0.8).add(DOWN.clone().multiplyScalar(1.3)).normalize().applyQuaternion(fq.clone().invert());
         const q = new THREE.Quaternion().setFromUnitVectors(X, nd);
         return { pos: new THREE.Vector3(par.len, 0, 0), q, fq: fq.clone().multiply(q) };
@@ -777,8 +787,8 @@ export function createArena(canvas) {
     }
     if (s.out) { // a leg socket: down and a little out
       if (cid === "foot") return { pos: at, q: new THREE.Quaternion(), fq: new THREE.Quaternion() };
-      const q = new THREE.Quaternion().setFromUnitVectors(X, s.out.clone().multiplyScalar(0.45).add(DOWN).normalize());
-      return { pos: at, q, fq: q.clone() };
+      const q = new THREE.Quaternion().setFromUnitVectors(X, s.out.clone().multiplyScalar(pid === "deck" || pid === "ring" ? 1.1 : 0.45).add(DOWN).normalize()); // a deck or ring splays its legs wide, like the render
+      return { pos: at, q, fq: q.clone(), leg: true };
     }
     if (cid === "ring" || cid === "torso") return { pos: at.add(new THREE.Vector3(0, cid === "ring" ? FR.ring.h * f : 0.02, 0)), q: new THREE.Quaternion() }; // a ring on a deck: its turntable on top
     const lift = 0.16 * Math.min(pf, f); // a weapon: on a short post, its underside clear of the top
@@ -832,6 +842,7 @@ export function createArena(canvas) {
       const st = fs || seat(par, m.k, ext, main.has(i), jl, ext.model ? droop : BEND, f);
       const holder = new THREE.Group(); holder.position.copy(st.pos); holder.rotation.z = st.bend || 0;
       if (fs?.q) holder.quaternion.copy(fs.q);
+      if (KIT_FRAME && !isFrame && (onFrame || pid === "strut" || pid === "joint")) holder.scale.setScalar(WEAPON_ON_FRAME); // weapons sized to the figure, as in the render (0.62 of the module size)
       if (fs?.post) { const w = Math.min(0.34 * f, ext.len * 0.5), post = box(w, fs.post + 0.04, w, MAT.metal, fs.at.x + Math.min(ext.len * 0.5, 0.5 * f), fs.at.y + fs.post / 2, fs.at.z, 0.03); par.holder.add(post); }
       if (m.r && m.k !== "end" && !onFrame) { // spun on its socket in 15 degree steps, about the axis out of the parent through the attach point
         const [dx, dy, dz] = DIR[m.k], axis = new THREE.Vector3(dx, dy, dz).normalize(), q = new THREE.Quaternion().setFromAxisAngle(axis, m.r * Math.PI / 12);
@@ -864,7 +875,7 @@ export function createArena(canvas) {
         const ticks = Math.min(15, Math.floor(peak / 2)); // a light for every two grades ever reached
         if (!real) for (let t = 0; t < ticks; t++) p.g.add(box(0.06, 0.16, 0.03, light, 0.2 + t * 0.12 + (baseOf(m.id) === "blade" ? 0.9 : 0.4), -0.12, m.id === "weight" ? 0.62 : m.id === "cleaver" ? 0.4 : 0.26, 0.01));
       }
-      nodes.set(i, { holder, mount, len: ext.len, b: ext.b, sock: ext.sock, model: !!ext.model, f, fq: fs?.fq || par.fq, r: m.r || 0 });
+      nodes.set(i, { holder, mount, len: ext.len, b: ext.b, sock: ext.sock, model: !!ext.model, f, fq: fs?.fq || par.fq, leg: fs?.leg ?? par.leg, r: m.r || 0 });
     }
     let plan = null;
     if (W && build.some((m) => m.p < 0 && FRAME[m.id])) { // the stance on the floor: the outline of the feet, and where the weight leans
@@ -1059,6 +1070,8 @@ export function createArena(canvas) {
     light.color.copy(BLUE).multiplyScalar(12 + o.glow * 10 + Math.min(4, o.grade * 0.12)); // well above the lit room, so only these bloom
 
     if (parts.plan) parts.plan.visible = o.phase === "build"; // the stance plan shows at the bench only
+    const wantDark = DARK && o.phase === "build" && parts.framed && studio; // a frame at the bench stands on a dark stage like the lineup render
+    if (wantDark !== darkOn) { darkOn = wantDark; if (studioRoom) studioRoom.visible = !darkOn; darkFloor.visible = darkOn; scene.background = new THREE.Color(darkOn ? 0x07080a : 0xdfe8f2); if (catcherM) catcherM.material.opacity = darkOn ? 0.5 : 0.35; scene.environmentIntensity = darkOn ? 0.7 : 0.38; }
     const wide = o.phase === "build" && parts.framed; // a frame at the bench gets room: the camera steps back and up
     cam.position.set(0, wide ? camY0 + 1.4 : camY0, wide ? camZ0 * 1.2 : camZ0); cam.lookAt(0, wide ? 3.0 : 1.6, 0);
     if (o.phase === "build") {
@@ -1066,9 +1079,10 @@ export function createArena(canvas) {
       body.position.copy(parts.center).negate();
       if (parts.framed) s = Math.min(s, 7.4 / Math.max(1, parts.size.y), 12 / Math.max(1, Math.hypot(parts.size.x, parts.size.z))); // a frame stands on the floor: its whole height in view, feet above the ground
       root.scale.setScalar(s);
-      root.position.set(0, parts.framed ? -parts.minY * s + 0.05 : 2.2, 0);
+      root.position.set(0, parts.framed ? (parts.center.y - parts.minY) * s + 0.03 : 2.2, 0); // body sits at minus its centre, so its lowest point is the centre height below the root
       const idle = o.now - touched > 6000 ? Math.sin(t * 0.35) * 0.25 : 0;
       root.rotation.set(pitch, yaw + idle, 0, "XYZ");
+      if (parts.framed) { root.updateMatrixWorld(true); benchBox.setFromObject(body); root.position.y += 0.03 - benchBox.min.y; } // however it is turned, its lowest point rests on the floor
       tracer.visible = muzzle.visible = impact.visible = false; muzzleLight.intensity = 0;
       foes.clear(); drawFoes([]);
     } else {
