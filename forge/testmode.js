@@ -22,12 +22,30 @@ const STAGES = {
 // The mech stages: the Endgame numbers, with a frame built (all stages open in test mode).
 STAGES.mount = { ...STAGES.endgame, frame: 1 };
 STAGES.platform = { ...STAGES.endgame, frame: 2 };
+STAGES.legs = { ...STAGES.endgame, wave: 5200, frame: 3 };
+STAGES.arms = { ...STAGES.endgame, wave: 10200, frame: 4 };
 const STARTER = ["standard", "blade", "flywheel", "capacitor", "coil", "lens", "ratchet"];
 // An example frame: a braced ring with one weapon, or a deck on four legs with two rings and a third weapon.
 function frameBuild(s, stage) {
   s.build = []; s.points = 999;
-  const gun = (at, head) => { const n = s.build.length; C.add(s, "flywheel", at, "L"); C.add(s, head, { p: n, k: "end" }, "L"); };
-  if (stage >= 2) {
+  const gun = (at, head, z = "L") => { const n = s.build.length; C.add(s, "flywheel", at, z); C.add(s, head, { p: n, k: "end" }, z); };
+  if (stage >= 4) { // stage 4: a torso on the deck with two arms, each ending in a weapon, and a gun on another mount
+    C.add(s, "deck", null, "XL");
+    for (let i = 0; i < 4; i++) { C.add(s, "strut", null, "L"); C.add(s, "joint", null, "L"); C.add(s, "foot", null, "L"); }
+    C.add(s, "torso", { p: 0, k: "mount1" }, "XL");
+    const t = s.build.length - 1;
+    for (const k of ["arm1", "arm2"]) {
+      const a = s.build.length; C.add(s, "strut", { p: t, k }, "L"); C.add(s, "joint", { p: a, k: "end" }, "L"); C.add(s, "strut", { p: a + 1, k: "end" }, "M");
+      gun({ p: a + 2, k: "end" }, k === "arm1" ? "blade" : "barrel", "M");
+    }
+    for (const k of ["mount2", "mount3"]) { const n = s.build.length; C.add(s, "flywheel", { p: 0, k }, "XL"); C.add(s, k === "mount2" ? "barrel" : "blade", { p: n, k: "end" }, "XL"); }
+    s.build.forEach((m) => { if (m.id === "joint") m.lvl = 60; });
+  } else if (stage >= 3) { // stage 3: XL guns on the deck, an actuator in every leg
+    C.add(s, "deck", null, "XL");
+    for (let i = 0; i < 4; i++) { C.add(s, "strut", null, "L"); C.add(s, "joint", null, "L"); C.add(s, "foot", null, "L"); }
+    for (const k of ["mount1", "mount2", "mount3", "mount4"]) { const n = s.build.length; C.add(s, "flywheel", { p: 0, k }, "XL"); C.add(s, k === "mount2" || k === "mount4" ? "barrel" : "blade", { p: n, k: "end" }, "XL"); }
+    s.build.forEach((m) => { if (m.id === "joint") m.lvl = 60; });
+  } else if (stage >= 2) {
     C.add(s, "deck", null, "XL"); C.add(s, "ring", { p: 0, k: "mount1" }, "L"); C.add(s, "ring", { p: 0, k: "mount2" }, "L");
     for (let i = 0; i < 4; i++) C.add(s, "strut", null, "L"); for (let i = 0; i < 4; i++) C.add(s, "foot", null, "L");
     gun({ p: 1, k: "end" }, "blade"); gun({ p: 2, k: "end" }, "barrel"); gun({ p: 0, k: "mount3" }, "barrel");
