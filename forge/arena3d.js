@@ -612,7 +612,7 @@ export function createArena(canvas) {
   function framePart(id) {
     const g = new THREE.Group();
     const fm = KIT_FRAME && id !== "deck" ? FRAMEMODELS.get(id) : null; // a kit part: the figure's own model (?kit=1 while its sockets are being fitted)
-    if (fm) { const m = fm.clone(true); frameSkin(m, light); g.add(m); const b = new THREE.Box3().setFromObject(m); return { g, len: id === "strut" ? FR.strut : id === "joint" ? b.max.x : 0 }; }
+    if (fm) { const m = fm.clone(true); if (id === "strut" || id === "joint") m.scale.set(1, 1.5, 1.5); /* the render's legs are stout armoured limbs */ frameSkin(m, light); g.add(m); const b = new THREE.Box3().setFromObject(m); return { g, len: id === "strut" ? FR.strut : id === "joint" ? b.max.x : 0 }; }
     if (id === "ring") { // a slewing ring: dark race under a white turntable, a light band round the joint
       const { r, h } = FR.ring;
       g.add(mesh(new THREE.CylinderGeometry(r * 1.06, r * 1.1, h * 0.45, 40), MAT.dark, 0, -h * 0.78, 0));
