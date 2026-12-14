@@ -37,7 +37,10 @@ def bounds(pts): return V((min(p.x for p in pts), min(p.y for p in pts), min(p.z
 STRUT = 1.25
 a, b = SEGS["thighL"][2], SEGS["thighL"][3]
 _d = game(b - a).normalized(); _pr = [(game(o.matrix_world @ V(c)) - game(a)).dot(_d) for o in K["thighL"].objects for c in o.bound_box]
-f_bone = STRUT / (max(_pr) - min(_pr))          # one scale for the leg parts: the whole thigh piece is 1.25 long
+U = (STRUT * 1.6) / (max(_pr) - min(_pr))          # kit -> game units: the thigh (a native L strut) is 1.25 at M, so 2.0 at L
+NAT = {"thigh": "L", "joint": "L", "foot": "L", "deck": "XL", "torso": "XL", "head": "L"}
+def bake(k): return U / kit.SIZE[NAT[k]]            # a part is baked at M size so the game's size step restores its own proportions
+f_bone = bake("thigh")
 def at(origin_kit): return game(origin_kit)
 def leg_part(origin, scale):  # origin in kit space; x along the bone for struts/joints
     return lambda pts, objs: (at(origin), scale)
@@ -75,11 +78,25 @@ an = J["ankleL"]
 build("frame_foot", ["footL"], lambda pts, objs: (at(an), f_bone))
 def top_mid(pts, objs, w):  # deck: origin at the top face middle, side-to-side width w
     lo, hi = bounds(pts); return V(((lo.x + hi.x) / 2, hi.y, (lo.z + hi.z) / 2)), w / (hi.z - lo.z)
-build("frame_deck", ["pelvis"], lambda p, o: top_mid(p, o, 3.6))
+def top_mid2(pts, objs):
+    lo, hi = bounds(pts); return V(((lo.x + hi.x) / 2, hi.y, (lo.z + hi.z) / 2)), bake("deck")
+build("frame_deck", ["pelvis"], top_mid2)
 def base_mid(pts, objs, h):
     lo, hi = bounds(pts); return V(((lo.x + hi.x) / 2, lo.y, (lo.z + hi.z) / 2)), h / (hi.y - lo.y)
-build("frame_torso", ["chest"], lambda p, o: base_mid(p, o, 1.62))
-build("frame_head", ["head"], lambda p, o: base_mid(p, o, 0.8))
+def base_mid2(pts, objs, k):
+    lo, hi = bounds(pts); return V(((lo.x + hi.x) / 2, lo.y, (lo.z + hi.z) / 2)), bake(k)
+build("frame_torso", ["chest"], lambda p, o: base_mid2(p, o, "torso"))
+build("frame_head", ["head"], lambda p, o: base_mid2(p, o, "head"))
+import json
+def gpts(k): return [game(o.matrix_world @ V(c)) for o in K[k].objects for c in o.bound_box]
+plo, phi = bounds(gpts("pelvis")); clo, chi = bounds(gpts("chest")); hlo, hhi = bounds(gpts("head"))
+bd, bt, bh = bake("deck"), bake("torso"), bake("head")
+cx, cz = (clo.x + chi.x) / 2, (clo.z + chi.z) / 2
+hip = game(J["hipL"]); sh = game(J["shoulderL"]); wst = game(J["waist"])
+info = {"deck": {"w": (phi.z - plo.z) * bd, "d": (phi.x - plo.x) * bd, "h": (phi.y - plo.y) * bd, "hipY": (hip.y - phi.y) * bd, "hipZ": (abs(hip.z - (plo.z + phi.z) / 2)) * bd, "hipX": (hip.x - (plo.x + phi.x) / 2) * bd},
+        "torso": {"h": (chi.y - clo.y) * bt, "w": (chi.z - clo.z) * bt, "shoulderY": (sh.y - clo.y) * bt, "shoulderZ": abs(sh.z - cz) * bt, "shoulderX": (sh.x - cx) * bt},
+        "head": {"h": (hhi.y - hlo.y) * bh}, "unit": U}
+json.dump(info, open(out.replace(".glb", ".json"), "w"), indent=1); print(info)
 for o in list(bpy.data.objects):
     if not o.name.startswith("frame_") or "_" in o.name[6:] and not o.name.startswith("frame_") : bpy.data.objects.remove(o)
 keep = {"frame_strut", "frame_joint", "frame_foot", "frame_deck", "frame_torso", "frame_head"}

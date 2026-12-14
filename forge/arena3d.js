@@ -60,7 +60,9 @@ const ocTier = (n) => OC_TIERS.filter((x) => (n || 0) >= x).length;
 // the joint kit ("joint_<kind>", built at radius 0.3, its length in extras). Parts keep their own
 // proportions at one shared scale and meet socket to socket. Until it loads (or with ?blockout=1)
 // the blockout shapes stand in.
-const KIT_FRAME = new URLSearchParams(location.search).get("kit") === "1";
+const KIT_FRAME = new URLSearchParams(location.search).get("kit") !== "0"; // the figure kit's parts are the default; ?kit=0 shows the old blockouts
+const KIT_DECK = { w: 1.2, d: 2.0, h: 0.22 }; // with the kit models the platform is cut down to the figure's own proportions (legs 1.25 long, torso 1.4 tall at M)
+let FINFO = null; // models/frame.json: the kit parts' own sizes and joints (shoulder height, neck), at M size
 const MODELS = new Map(), JOINTS = new Map(), FRAMEMODELS = new Map(); // FRAMEMODELS: the figure kit's own parts as frame parts (models/frame.glb)
 const K = 1.2; // model units to arena units
 let modelsReady = null;
@@ -81,6 +83,7 @@ function loadModels(onReady) {
     }
     modelsReady = true; onReady();
   }, undefined, () => { modelsReady = false; });
+  fetch(new URL("./models/frame.json", import.meta.url)).then((r) => r.json()).then((j) => { FINFO = j; onReady(); }).catch(() => {});
   new GLTFLoader().load(new URL("./models/frame.glb", import.meta.url).href, (gl) => { // deck = pelvis, torso = chest, strut = thigh, joint = knee, foot, head
     gl.scene.traverse((o) => { if (/^frame_[a-z]+$/.test(o.name)) FRAMEMODELS.set(o.name.slice(6), o); });
     for (const o of FRAMEMODELS.values()) { o.removeFromParent(); o.position.set(0, 0, 0); o.updateMatrixWorld(true); o.traverse((m) => { m.userData.shared = true; }); }
@@ -608,7 +611,7 @@ export function createArena(canvas) {
   const FR = { ring: { r: 0.62, h: 0.24 }, deck: { w: 2.4, d: 3.6, h: 0.32 }, strut: 1.25 };
   function framePart(id) {
     const g = new THREE.Group();
-    const fm = KIT_FRAME ? FRAMEMODELS.get(id) : null; // a kit part: the figure's own model (?kit=1 while its sockets are being fitted)
+    const fm = KIT_FRAME && id !== "deck" ? FRAMEMODELS.get(id) : null; // a kit part: the figure's own model (?kit=1 while its sockets are being fitted)
     if (fm) { const m = fm.clone(true); frameSkin(m, light); g.add(m); const b = new THREE.Box3().setFromObject(m); return { g, len: id === "strut" ? FR.strut : id === "joint" ? b.max.x : 0 }; }
     if (id === "ring") { // a slewing ring: dark race under a white turntable, a light band round the joint
       const { r, h } = FR.ring;
@@ -619,11 +622,13 @@ export function createArena(canvas) {
       return { g, len: 0 };
     }
     if (id === "deck") { // a flat platform: white top, dark under-tray, a light line down each side
-      const { w, d, h } = FR.deck;
+      const { w, d, h } = KIT_FRAME ? KIT_DECK : FR.deck;
       g.add(box(w, h * 0.6, d, MAT.panel, 0, -h * 0.3, 0, 0.08));
       g.add(box(w * 0.92, h * 0.4, d * 0.92, MAT.dark, 0, -h * 0.8, 0, 0.05));
       for (const z of [-1, 1]) g.add(box(w * 0.7, 0.03, 0.03, light, 0, -h * 0.3, z * (d / 2 + 0.005), 0.01));
-      g.add(box(w * 0.3, h * 0.25, d * 0.3, MAT.metal, 0, -h * 1.05, 0, 0.04)); // the reactor's housing underneath
+      const hub = KIT_FRAME ? FRAMEMODELS.get("deck") : null; // the kit's pelvis, true size, as the reactor hub under the platform
+      if (hub) { const m = hub.clone(true); frameSkin(m, light); m.position.y = -h * 0.8; g.add(m); }
+      else g.add(box(w * 0.3, h * 0.25, d * 0.3, MAT.metal, 0, -h * 1.05, 0, 0.04)); // the reactor's housing underneath
       return { g, len: 0 };
     }
     if (id === "torso") { // a torso shell stood on a mount: a dark waist, a white chest with a light band, a reactor housing at the back
@@ -665,13 +670,14 @@ export function createArena(canvas) {
       return { at: new THREE.Vector3(Math.cos(a) * r, -FR.ring.h, Math.sin(a) * r), out: new THREE.Vector3(Math.cos(a), 0, Math.sin(a)) };
     }
     if (id === "deck") {
-      const { w, d, h } = FR.deck;
+      const { w, d, h } = KIT_FRAME ? KIT_DECK : FR.deck;
       if (k.startsWith("mount")) return { at: new THREE.Vector3(-w * 0.12, 0, [0.16, -0.16, 0.47, -0.47][+k.slice(5) - 1] * d) }; // in a row across the deck, all facing the foes
       const n = +k.slice(3) - 1, sx = n < 2 ? 1 : -1, sz = n % 2 ? -1 : 1;
       return { at: new THREE.Vector3(sx * w * 0.4, -h, sz * d * 0.4), out: new THREE.Vector3(sx, 0, sz).normalize() };
     }
-    if (id === "torso" && k === "neck") return { at: new THREE.Vector3(0, 1.62, 0) };
-    if (id === "torso") return { at: new THREE.Vector3(0, 1.3, (k === "arm1" ? 1 : -1) * 0.78), out: new THREE.Vector3(0, 0, k === "arm1" ? 1 : -1) }; // a shoulder
+    const T = KIT_FRAME && FINFO ? FINFO.torso : null; // the kit chest: shoulders and neck where the figure has them
+    if (id === "torso" && k === "neck") return { at: new THREE.Vector3(0, T ? T.h : 1.62, 0) };
+    if (id === "torso") return { at: new THREE.Vector3(T ? T.shoulderX : 0, T ? T.shoulderY : 1.3, (k === "arm1" ? 1 : -1) * (T ? T.shoulderZ : 0.78)), out: new THREE.Vector3(0, 0, k === "arm1" ? 1 : -1) }; // a shoulder
     return null;
   }
   const extCache = new Map();
@@ -747,7 +753,7 @@ export function createArena(canvas) {
       const q = new THREE.Quaternion().setFromUnitVectors(X, s.out.clone().multiplyScalar(0.45).add(DOWN).normalize());
       return { pos: at, q, fq: q.clone() };
     }
-    if (cid === "ring" || cid === "torso") return { pos: at.add(new THREE.Vector3(0, FR.ring.h * f, 0)), q: new THREE.Quaternion() }; // a ring on a deck: its turntable on top
+    if (cid === "ring" || cid === "torso") return { pos: at.add(new THREE.Vector3(0, cid === "ring" ? FR.ring.h * f : 0.02, 0)), q: new THREE.Quaternion() }; // a ring on a deck: its turntable on top
     const lift = 0.16 * Math.min(pf, f); // a weapon: on a short post, its underside clear of the top
     return { pos: at.add(new THREE.Vector3(0, lift - ext.b.min.y, 0)), q: new THREE.Quaternion(), post: lift, at: s.at.clone().multiplyScalar(pf) };
   }
