@@ -43,7 +43,7 @@ function frameBuild(s, stage, shape) {
     if (stage >= 5) C.add(s, "head", { p: 0, k: "neck" }, "XL");
     s.build.forEach((m) => { if (m.id === "joint") m.lvl = 60; });
   } else if (shape === "strider") { // like the render: a long spine of two flywheel hubs with a coil between, a lance out the front, spider legs on both hubs, arm chains ending in sabres
-    const X = bare ? "L" : "XL", leg = (hub, k) => { const a = s.build.length; C.add(s, "strut", { p: hub, k }, "L"); C.add(s, "joint", { p: a, k: "end" }, "L"); C.add(s, "strut", { p: a + 1, k: "end" }, "L"); C.add(s, "foot", { p: a + 2, k: "end" }, "L"); };
+    const X = bare ? "L" : "XL", leg = (hub, k) => { const a = s.build.length; C.add(s, "strut", { p: hub, k }, X); C.add(s, "joint", { p: a, k: "end" }, X); C.add(s, "strut", { p: a + 1, k: "end" }, X); C.add(s, "foot", { p: a + 2, k: "end" }, X); }; /* legs as big as the body, like the render */
     C.add(s, "flywheel", null, X); C.add(s, "coil", { p: 0, k: "end" }, X); C.add(s, "flywheel", { p: 1, k: "end" }, X); C.add(s, "blade", { p: 2, k: "end" }, X);
     for (const k of ["leg1", "leg2"]) { leg(0, k); leg(2, k); }
     for (const k of ["near", "far"]) { const a = s.build.length; C.add(s, "strut", { p: 0, k }, "L"); C.add(s, "joint", { p: a, k: "end" }, "L"); C.add(s, "strut", { p: a + 1, k: "end" }, "M"); gun({ p: a + 2, k: "end" }, "blade", "M"); }

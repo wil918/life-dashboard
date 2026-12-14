@@ -760,6 +760,11 @@ export function createArena(canvas) {
       return { pos: new THREE.Vector3(cx, 0, sd * R * 0.9), q, fq: q.clone() };
     }
     if (pid === "strut" || pid === "joint") { // along the leg: another strut carries on, a foot turns flat to the floor
+      if (pid === "joint" && cid === "strut") { // a knee: the lower leg bends down, so a leg splays out and then drops, like the render's spider legs
+        const dir = X.clone().applyQuaternion(fq), nd = dir.multiplyScalar(0.8).add(DOWN.clone().multiplyScalar(1.3)).normalize().applyQuaternion(fq.clone().invert());
+        const q = new THREE.Quaternion().setFromUnitVectors(X, nd);
+        return { pos: new THREE.Vector3(par.len, 0, 0), q, fq: fq.clone().multiply(q) };
+      }
       const flat = cid === "foot" || !FRAME[cid]; // a foot lies flat; an arm's weapon turns back to face the foes
       const q = flat ? fq.clone().invert() : new THREE.Quaternion();
       return { pos: new THREE.Vector3(par.len, 0, 0), q, fq: flat ? new THREE.Quaternion() : fq.clone() };
@@ -1061,7 +1066,7 @@ export function createArena(canvas) {
       body.position.copy(parts.center).negate();
       if (parts.framed) s = Math.min(s, 7.4 / Math.max(1, parts.size.y), 12 / Math.max(1, Math.hypot(parts.size.x, parts.size.z))); // a frame stands on the floor: its whole height in view, feet above the ground
       root.scale.setScalar(s);
-      root.position.set(0, parts.framed ? (parts.center.y - parts.minY) * s + 0.1 + 0.5 * Math.abs(pitch) * parts.size.z * s : 2.2, 0);
+      root.position.set(0, parts.framed ? -parts.minY * s + 0.05 : 2.2, 0);
       const idle = o.now - touched > 6000 ? Math.sin(t * 0.35) * 0.25 : 0;
       root.rotation.set(pitch, yaw + idle, 0, "XYZ");
       tracer.visible = muzzle.visible = impact.visible = false; muzzleLight.intensity = 0;
