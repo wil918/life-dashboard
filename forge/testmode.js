@@ -24,6 +24,7 @@ STAGES.mount = { ...STAGES.endgame, frame: 1 };
 STAGES.platform = { ...STAGES.endgame, frame: 2 };
 STAGES.legs = { ...STAGES.endgame, wave: 5200, frame: 3 };
 STAGES.arms = { ...STAGES.endgame, wave: 10200, frame: 4 };
+STAGES.head = { ...STAGES.endgame, wave: 20200, frame: 5 };
 const STARTER = ["standard", "blade", "flywheel", "capacitor", "coil", "lens", "ratchet"];
 // An example frame: a braced ring with one weapon, or a deck on four legs with two rings and a third weapon.
 function frameBuild(s, stage) {
@@ -39,6 +40,7 @@ function frameBuild(s, stage) {
       gun({ p: a + 2, k: "end" }, k === "arm1" ? "blade" : "barrel", "M");
     }
     for (const k of ["mount2", "mount3"]) { const n = s.build.length; C.add(s, "flywheel", { p: 0, k }, "XL"); C.add(s, k === "mount2" ? "barrel" : "blade", { p: n, k: "end" }, "XL"); }
+    if (stage >= 5) C.add(s, "head", { p: t, k: "neck" }, "XL"); // stage 5: a head on the neck
     s.build.forEach((m) => { if (m.id === "joint") m.lvl = 60; });
   } else if (stage >= 3) { // stage 3: XL guns on the deck, an actuator in every leg
     C.add(s, "deck", null, "XL");

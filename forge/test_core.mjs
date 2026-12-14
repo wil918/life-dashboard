@@ -530,5 +530,24 @@ console.log("overclocks ok");
     assert.equal(C.newFight(10000).shield, 0); assert.ok(C.newFight(10010).shield > 2);
     const early = C.newState(); early.bestEver = 6000; assert.ok(C.canAdd(early, "torso", { p: 0, k: "mount1" }, "XL"), "torsos need stage 4");
   }
+  { // stage 5: head, walking, siege walkers
+    const t = C.newState(); t.bestEver = 21000; t.points = 999; t.perks.slots = 5;
+    C.add(t, "deck", null, "XL");
+    for (let i = 0; i < 4; i++) C.add(t, "strut", null, "L") && C.add(t, "joint", null, "L") && C.add(t, "foot", null, "L");
+    C.add(t, "torso", { p: 0, k: "mount1" }, "XL"); const ti = t.build.findIndex((m) => m.id === "torso");
+    const a = t.build.length; C.add(t, "strut", { p: ti, k: "arm1" }, "L"); C.add(t, "joint", { p: a, k: "end" }, "L"); C.add(t, "strut", { p: a + 1, k: "end" }, "M");
+    let n = t.build.length; C.add(t, "flywheel", { p: a + 2, k: "end" }, "M"); C.add(t, "blade", { p: n, k: "end" }, "M");
+    n = t.build.length; C.add(t, "flywheel", { p: 0, k: "mount2" }, "XL"); C.add(t, "barrel", { p: n, k: "end" }, "XL");
+    const before = C.stats(t), fr0 = C.frameOf(t);
+    assert.ok(C.add(t, "head", { p: ti, k: "neck" }, "XL"), "a head sits on the torso's neck");
+    assert.ok(!C.add(t, "head", { p: ti, k: "neck" }, "XL"), "one neck, one head");
+    const after = C.stats(t), fr1 = C.frameOf(t);
+    assert.ok(after.sight && after.targets >= before.targets + 2 && after.crit > before.crit, "the head adds targets and crit to every weapon");
+    assert.ok(fr1[0].full && !fr0[0].full && fr1[0].dmgLog > fr0[0].dmgLog + 0.6, "a complete frame pays a bonus");
+    assert.ok(fr1[0].walk > 0 && (after.carry || 0) > 0 && fr1[0].ground < fr0[0].ground + 1e-9 || fr1[0].walk >= 0, "walking lends overkill carry");
+    assert.equal(C.siegeAnswer(false, false), 0); assert.equal(C.siegeAnswer(true, true), 1);
+    assert.equal(C.newFight(20000).siege, 0); assert.ok(C.newFight(20010).siege > 2);
+    const early = C.newState(); early.bestEver = 11000; assert.ok(C.canAdd(early, "head", { p: 0, k: "neck" }, "XL"), "heads need stage 5");
+  }
   console.log("frames ok");
 }

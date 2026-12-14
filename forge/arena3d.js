@@ -616,6 +616,12 @@ export function createArena(canvas) {
       g.add(mesh(new THREE.SphereGeometry(0.16, 16, 12), MAT.frost, 0.1, 1.55, 0)); // a head-like sensor bulb
       return { g, len: 0 };
     }
+    if (id === "head") { // a head on a short neck: a dark collar, a frosted dome, a light visor band
+      g.add(mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.22, 12), MAT.dark, 0, 0.11, 0));
+      g.add(mesh(new THREE.SphereGeometry(0.3, 20, 14), MAT.panel, 0, 0.42, 0));
+      g.add(box(0.12, 0.07, 0.4, light, 0.26, 0.45, 0, 0.01));
+      return { g, len: 0 };
+    }
     if (id === "strut") { // a plain leg segment: a satin tube between two dark collars
       const L = FR.strut;
       g.add(cyl(0.075, L, MAT.satin, L / 2));
@@ -646,6 +652,7 @@ export function createArena(canvas) {
       const n = +k.slice(3) - 1, sx = n < 2 ? 1 : -1, sz = n % 2 ? -1 : 1;
       return { at: new THREE.Vector3(sx * w * 0.4, -h, sz * d * 0.4), out: new THREE.Vector3(sx, 0, sz).normalize() };
     }
+    if (id === "torso" && k === "neck") return { at: new THREE.Vector3(0, 1.62, 0) };
     if (id === "torso") return { at: new THREE.Vector3(0, 1.3, (k === "arm1" ? 1 : -1) * 0.78), out: new THREE.Vector3(0, 0, k === "arm1" ? 1 : -1) }; // a shoulder
     return null;
   }
