@@ -794,12 +794,13 @@ function safety() {
 // Past the stage marks: what the foes ask for, and whether this build answers it.
 const cutTxt = (L) => (L < 2 ? `−${Math.round(100 * (1 - 10 ** -L))}%` : `×1/${fmt(C.Big.fromLog(L))}`);
 const traitTag = (f) => {
-  if (!f || !(f.heavy || f.cover || f.plate || f.shield)) return "";
+  if (!f || !(f.heavy || f.cover || f.plate || f.shield || f.siege)) return "";
   const out = [];
   if (f.heavy) out.push(st?.braced ? "HEAVY FOES, BRACED" : `HEAVY FOES: UNBRACED HITS ${cutTxt(f.heavy)}`);
   if (f.cover) out.push(st?.streams?.length ? "SWARMS IN COVER, CROSSFIRE" : `SWARMS IN COVER: LONE HITS ${cutTxt(f.cover)}`);
   if (f.plate) { const a = C.plateAnswer(st?.hz, st?.ground); out.push(a >= 1 ? "PLATED FOES, ANSWERED" : `PLATED FOES: ${a ? "SMALL" : "ALL"} HITS ${cutTxt(f.plate * (1 - a))}`); }
   if (f.shield) { const arm = [st, ...(st?.streams || [])].some((x) => x?.arm), a = arm ? 1 : C.shieldAnswer((st?.targets || 0) * (st?.cleave || 0), false, false); out.push(arm ? "SHIELDED FOES, ARMS BREAK THEM" : `SHIELDED FOES: HITS ${cutTxt(f.shield * (1 - a))}`); }
+  if (f.siege) { const a = C.siegeAnswer(false, st?.sight); out.push(a >= 0.5 ? "SIEGE WALKERS: HEAD FITTED, CRITS BREAK ARMOUR" : `SIEGE WALKERS: HITS ${cutTxt(f.siege * (1 - a))}`); }
   return "  ·  " + out.join("  ·  ");
 };
 const benchLine = () => C.hasFrame(s.build)
