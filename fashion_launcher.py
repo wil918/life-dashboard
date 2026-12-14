@@ -5,8 +5,14 @@ tool, so starting the dashboard starts it too -- with `app.py --light`, which se
 that straight away but opens no browser and leaves CLIP, Chroma and the capture queue
 unloaded until one of the tool's own pages is opened ("Open tool" in the dashboard).
 
+The tool's own `python app.py` pops a browser tab with Python's webbrowser module, and a
+build of the tool without the light mode ignores `--light`. So the tool is also started
+with BROWSER set to a command that does nothing: webbrowser tries $BROWSER first, so no
+tab opens and focus stays on the dashboard, whichever build of the tool is checked out.
+
 - If something already answers on the tool's address, it is left alone (you started it).
-- The tool's folder: FASHION_TOOL_DIR, or ~/Desktop/fashion-reference-tool. Its Python:
+- The tool's folder: FASHION_TOOL_DIR, else ~/Desktop/Code Projects/fashion-reference-tool,
+  else ~/Desktop/fashion-reference-tool. Its Python:
   the folder's venv/ or .venv/ if there is one, else python3.
 - Its output goes to fashion-tool.log beside this file. It is stopped with the dashboard.
 - FASHION_TOOL_AUTOSTART=0 turns this off.
@@ -26,7 +32,13 @@ _proc = None
 
 
 def tool_dir():
-    return Path(os.environ.get("FASHION_TOOL_DIR") or Path.home() / "Desktop" / "fashion-reference-tool").expanduser()
+    if os.environ.get("FASHION_TOOL_DIR"):
+        return Path(os.environ["FASHION_TOOL_DIR"]).expanduser()
+    desktop = Path.home() / "Desktop"
+    for folder in (desktop / "Code Projects" / "fashion-reference-tool", desktop / "fashion-reference-tool"):
+        if (folder / "app.py").exists():
+            return folder
+    return desktop / "Code Projects" / "fashion-reference-tool"
 
 
 def python_for(folder):
@@ -58,7 +70,8 @@ def start():
         return f"Fashion tool: not found in {folder} (set FASHION_TOOL_DIR)"
     log = open(LOG, "ab")
     port = fashion_proxy.BASE.rsplit(":", 1)[-1].strip("/")
-    env = {**os.environ, "FASHION_LIGHT": "1", "PORT": port if port.isdigit() else "5050"}
+    env = {**os.environ, "FASHION_LIGHT": "1", "PORT": port if port.isdigit() else "5050",
+           "BROWSER": "true"}   # webbrowser.open() runs `true <url>`: no tab, no focus steal
     _proc = subprocess.Popen([python_for(folder), "app.py", "--light"], cwd=folder, env=env,
                              stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
     atexit.register(stop)
