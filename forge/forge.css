@@ -267,3 +267,6 @@ body.builder #arena { cursor: grab; }
 .pk-item b { font-weight: 600; font-size: 12px; } .pk-item i { font-style: normal; font-size: 10.5px; color: #8fa6dc; }
 .pk-item:hover:not(:disabled) { background: rgba(42,92,255,.3); border-color: #6f97ff; }
 .pk-item:disabled { opacity: .35; cursor: default; }
+.bld-sym { margin-left: auto; display: flex; align-items: center; gap: 4px; color: #7f93c4; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+.bld-sym + .bld-view { margin-left: 12px; }
+.bld-btn.on { background: rgba(42,92,255,.25); border-color: #2a5cff; color: #fff; }

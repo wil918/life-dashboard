@@ -602,7 +602,8 @@ export function createArena(canvas) {
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body); scene.add(root);
   let echo = null; // a frosted copy of the weapon that fights beside it (Ottilie)
-  let wkey = "", parts = { spins: [], rotors: [], floats: [], tip: new THREE.Object3D(), tip2: new THREE.Object3D(), size: new THREE.Vector3(1, 1, 1), center: new THREE.Vector3() }, markers = [], slots = [], ghostHolder = null;
+  let wkey = "", parts = { spins: [], rotors: [], floats: [], tip: new THREE.Object3D(), tip2: new THREE.Object3D(), size: new THREE.Vector3(1, 1, 1), center: new THREE.Vector3() }, markers = [], slots = [], ghostHolders = [];
+  const withoutGhosts = (f) => { const ps = ghostHolders.map((g) => g.parent); ghostHolders.forEach((g, i) => ps[i]?.remove(g)); const r = f(); ghostHolders.forEach((g, i) => ps[i]?.add(g)); return r; };
   // the gun's beam: a hot core inside a soft sheath, a flash at the muzzle and one where it lands,
   // and a light at the muzzle that throws blue onto the weapon while it fires
   const tracer = new THREE.Group();
@@ -832,7 +833,7 @@ export function createArena(canvas) {
     });
     return out;
   }
-  function buildWeapon(build, peak, held, hl, oc = {}, heldZ = "M", scan = null, ghostI = -1) {
+  function buildWeapon(build, peak, held, hl, oc = {}, heldZ = "M", scan = null, ghostI = []) {
     // A gentle droop: each spine joint tilts up to 6 degrees, more for a heavy, tip-heavy weapon; spears run nearly straight.
     const W = hasFrame(build) ? weaponsOf(build) : null;
     const ph = W ? (W[0] ? physics(W[0].sub) : null) : build.length ? physics(build) : null, hd = build.find((m) => HEADS[m.id]);
@@ -914,7 +915,7 @@ export function createArena(canvas) {
       root.updateMatrixWorld(true);
       const st = stanceOf({ build, perks: {} }, W), CM = 1 / 48; // core works in cm; a strut at M is 60 cm and 1.25 units here
       const feetY = [...nodes].filter(([i]) => i >= 0 && build[i].id === "foot").map(([, n]) => body.worldToLocal(n.holder.getWorldPosition(new THREE.Vector3())).y - 0.24 * n.f);
-      if (st && feetY.length) {
+      if (st && feetY.length && feetY.every(Number.isFinite) && Number.isFinite(st.com.x) && Number.isFinite(st.com.z)) { // (a bad number here once hid the whole model)
         plan = new THREE.Group(); plan.position.y = Math.min(...feetY) + 0.01; body.add(plan);
         const ok = st.braced >= 1, col = new THREE.LineBasicMaterial({ color: ok ? 0x3b6fd8 : 0xc8462c, transparent: true, opacity: 0.8 });
         if (st.hull.length >= 3) plan.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(st.hull.map(([x, z]) => new THREE.Vector3(x * CM, 0, z * CM))), col));
@@ -931,17 +932,16 @@ export function createArena(canvas) {
         const e = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(sz.x, sz.y, sz.z)), MAT.ghost); e.position.copy(c); n.mount.add(e);
       }
     }
-    ghostHolder = null;
-    if (ghostI >= 0 && nodes.has(ghostI)) { // the part being tried: see-through blue, and left out of the framing and the floor contact
-      const g = nodes.get(ghostI).holder, others = new Set([...nodes].filter(([i]) => i !== ghostI).map(([, n]) => n.holder));
+    const ghosts = new Set([].concat(ghostI).filter((i) => i >= 0 && nodes.has(i))); // the parts being tried (one, or one and its mirrors)
+    ghostHolders = [];
+    if (ghosts.size) { // see-through blue, and left out of the framing and the floor contact
+      const others = new Set([...nodes].filter(([i]) => !ghosts.has(i)).map(([, n]) => n.holder));
       const skin = (o) => { for (const c of o.children) { if (others.has(c)) continue; if (c.isMesh) { c.material = MAT.preview; c.castShadow = c.receiveShadow = false; } if (c.isLight) c.visible = false; skin(c); } };
-      skin(g); ghostHolder = g;
+      for (const i of ghosts) { const g = nodes.get(i).holder; skin(g); ghostHolders.push(g); }
     }
     root.updateMatrixWorld(true);
-    const gp = ghostHolder?.parent; if (gp) gp.remove(ghostHolder);
-    const all = new THREE.Box3().setFromObject(body);
-    if (gp) gp.add(ghostHolder);
-    for (const [i, n] of nodes) if (i >= 0 && i !== ghostI) { const bx = n.b.clone().applyMatrix4(n.holder.matrixWorld).expandByScalar(-0.06); bx.frame = !!FRAME[build[i].id]; boxes.push(bx); }
+    const all = withoutGhosts(() => new THREE.Box3().setFromObject(body));
+    for (const [i, n] of nodes) if (i >= 0 && !ghosts.has(i)) { const bx = n.b.clone().applyMatrix4(n.holder.matrixWorld).expandByScalar(-0.06); bx.frame = !!FRAME[build[i].id]; boxes.push(bx); }
     if (!build.length) all.set(new THREE.Vector3(-0.4, -0.4, -0.4), new THREE.Vector3(0.4, 0.4, 0.4));
     // open sockets for the module in hand: a glowing marker where it would sit
     if (held) {
@@ -1088,8 +1088,8 @@ export function createArena(canvas) {
     const held = o.phase === "build" ? o.held : null;
     const heldZ = held ? o.heldZ || "M" : null;
     const scan = o.phase === "build" && o.scan ? o.scan : null;
-    const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k, markOf(m.lvl || 0), ocTier((o.oc || {})[m.id]), m.r || 0, !!m.evo, sizeOf(m), m.v || ""]), Math.min(15, Math.floor(o.peak / 2)), held, heldZ, o.hl ?? null, MODELS.size, FRAMEMODELS.size, scan, o.ghostI ?? -1]);
-    if (key !== wkey) { wkey = key; if (echo) { root.remove(echo); echo = null; } buildWeapon(o.build, o.peak, held, o.hl ?? null, o.oc, heldZ || "M", scan, o.ghostI ?? -1); probeDirty = true; }
+    const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k, markOf(m.lvl || 0), ocTier((o.oc || {})[m.id]), m.r || 0, !!m.evo, sizeOf(m), m.v || ""]), Math.min(15, Math.floor(o.peak / 2)), held, heldZ, o.hl ?? null, MODELS.size, FRAMEMODELS.size, scan, o.ghostI ?? []]);
+    if (key !== wkey) { wkey = key; if (echo) { root.remove(echo); echo = null; } buildWeapon(o.build, o.peak, held, o.hl ?? null, o.oc, heldZ || "M", scan, o.ghostI ?? []); probeDirty = true; }
     const wantEcho = o.phase === "fight" && !!o.echo;
     if (wantEcho && !echo) {
       echo = body.clone(true);
@@ -1154,7 +1154,8 @@ export function createArena(canvas) {
       root.position.set(0, parts.framed ? (parts.center.y - parts.minY) * s + 0.03 : 2.2, 0); // body sits at minus its centre, so its lowest point is the centre height below the root
       const idle = !o.still && o.now - touched > 6000 ? Math.sin(t * 0.35) * 0.25 : 0; // the builder holds still
       root.rotation.set(parts.framed ? 0 : pitch, yaw + idle + (parts.framed ? -0.45 : 0), 0, "XYZ"); // a frame stands upright, seen three-quarters from the front as in the renders
-      if (parts.framed) { root.updateMatrixWorld(true); const gp = ghostHolder?.parent; if (gp) gp.remove(ghostHolder); benchBox.setFromObject(body); if (gp) gp.add(ghostHolder); root.position.y += 0.03 - benchBox.min.y; } // however it is turned, its lowest point rests on the floor
+      if (parts.framed) { root.updateMatrixWorld(true); withoutGhosts(() => benchBox.setFromObject(body)); if (Number.isFinite(benchBox.min.y) && Math.abs(benchBox.min.y) < 200) root.position.y += 0.03 - benchBox.min.y; }
+      if (![root.position.x, root.position.y, root.position.z, root.scale.x].every(Number.isFinite)) { console.warn("Forge: bench view lost (non-finite), reset"); root.position.set(0, 2.2, 0); root.scale.setScalar(1); zoom = 1; elev = 0; panX = panY = 0; } // never lose the model to a bad number // however it is turned, its lowest point rests on the floor
       tracer.visible = muzzle.visible = impact.visible = false; muzzleLight.intensity = 0;
       foes.clear(); drawFoes([]);
     } else {
