@@ -60,7 +60,7 @@ const ocTier = (n) => OC_TIERS.filter((x) => (n || 0) >= x).length;
 // the joint kit ("joint_<kind>", built at radius 0.3, its length in extras). Parts keep their own
 // proportions at one shared scale and meet socket to socket. Until it loads (or with ?blockout=1)
 // the blockout shapes stand in.
-const MODELS = new Map(), JOINTS = new Map();
+const MODELS = new Map(), JOINTS = new Map(), FRAMEMODELS = new Map(); // FRAMEMODELS: the figure kit's own parts as frame parts (models/frame.glb)
 const K = 1.2; // model units to arena units
 let modelsReady = null;
 function loadModels(onReady) {
@@ -80,6 +80,11 @@ function loadModels(onReady) {
     }
     modelsReady = true; onReady();
   }, undefined, () => { modelsReady = false; });
+  new GLTFLoader().load(new URL("./models/frame.glb", import.meta.url).href, (gl) => { // deck = pelvis, torso = chest, strut = thigh, joint = knee, foot, head
+    gl.scene.traverse((o) => { if (/^frame_[a-z]+$/.test(o.name)) FRAMEMODELS.set(o.name.slice(6), o); });
+    for (const o of FRAMEMODELS.values()) { o.removeFromParent(); o.position.set(0, 0, 0); o.updateMatrixWorld(true); o.traverse((m) => { m.userData.shared = true; }); }
+    onReady();
+  }, undefined, () => {});
 }
 // A module's extent from its model: start socket at x = 0, everything scaled by K.
 function modelExt(id, mk) {
@@ -106,6 +111,16 @@ const skin = (o, light, oc, evo) => {
 // The overclock bands, where the Blender skin puts them on each core (radius, x from the centre); others get two at 20/80%.
 const BANDS = { flywheel: [1.0, [-0.36, 0.36]], coil: [0.7, [-0.62, 0.62]], ratchet: [0.62, [-0.5, 0.5]], ballast: [0.68, [-0.55, 0.55]],
   capacitor: [0.4, [-0.5, 0.5]], lens: [0.4, [-0.3, 0.1]], prism: [0.5, [-0.45, 0.45]], magnet: [0.42, [-0.3, 0.3]] };
+// The figure kit's materials, mapped onto the game's: white shells and plates, frosted and clear glass, chrome, dark mechanics, blue lights.
+const FRAME_MAT = { whiteS: "panel", shellL: "panel", frostS: "frost", glassS: "clear", smoke: "dark", chrome: "metal", metal: "metal", dark: "dark", hsDark: "dark", hsGraph: "graphite", cablek: "dark" };
+function frameSkin(o, light) {
+  o.traverse((m) => {
+    if (!m.isMesh) return;
+    const n = (m.material?.name || "").split(".")[0], k = FRAME_MAT[n];
+    const mat = n === "light" || n === "hsLight" ? light : MAT[k] || MAT.panel;
+    m.material = mat; m.castShadow = mat !== MAT.frost && mat !== MAT.clear && mat !== light; m.receiveShadow = true;
+  });
+}
 function realPart(id, mk, ext, light, ocN, evo, f = 1) { // f: the module's size scale (ext is already scaled)
   const src = MODELS.get(`${id}_${mk}`);
   if (!src || !ext.model) return null;
@@ -592,6 +607,8 @@ export function createArena(canvas) {
   const FR = { ring: { r: 0.62, h: 0.24 }, deck: { w: 2.4, d: 3.6, h: 0.32 }, strut: 1.25 };
   function framePart(id) {
     const g = new THREE.Group();
+    const fm = FRAMEMODELS.get(id); // a kit part: the figure's own model
+    if (fm) { const m = fm.clone(true); frameSkin(m, light); g.add(m); const b = new THREE.Box3().setFromObject(m); return { g, len: id === "strut" ? FR.strut : id === "joint" ? b.max.x : 0 }; }
     if (id === "ring") { // a slewing ring: dark race under a white turntable, a light band round the joint
       const { r, h } = FR.ring;
       g.add(mesh(new THREE.CylinderGeometry(r * 1.06, r * 1.1, h * 0.45, 40), MAT.dark, 0, -h * 0.78, 0));
@@ -956,7 +973,7 @@ export function createArena(canvas) {
   function frame(o) {
     const held = o.phase === "build" ? o.held : null;
     const heldZ = held ? o.heldZ || "M" : null;
-    const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k, markOf(m.lvl || 0), ocTier((o.oc || {})[m.id]), m.r || 0, !!m.evo, sizeOf(m)]), Math.min(15, Math.floor(o.peak / 2)), held, heldZ, o.hl ?? null, MODELS.size]);
+    const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k, markOf(m.lvl || 0), ocTier((o.oc || {})[m.id]), m.r || 0, !!m.evo, sizeOf(m)]), Math.min(15, Math.floor(o.peak / 2)), held, heldZ, o.hl ?? null, MODELS.size, FRAMEMODELS.size]);
     if (key !== wkey) { wkey = key; if (echo) { root.remove(echo); echo = null; } buildWeapon(o.build, o.peak, held, o.hl ?? null, o.oc, heldZ || "M"); probeDirty = true; }
     const wantEcho = o.phase === "fight" && !!o.echo;
     if (wantEcho && !echo) {
