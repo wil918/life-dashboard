@@ -1025,10 +1025,11 @@ export function createArena(canvas) {
 
     if (parts.plan) parts.plan.visible = o.phase === "build"; // the stance plan shows at the bench only
     if (o.phase === "build") {
-      const s = Math.min(1.3, 6.2 / Math.max(1, parts.size.length() / 2)); // fits however it is turned
+      let s = Math.min(1.3, 6.2 / Math.max(1, parts.size.length() / 2)); // fits however it is turned
       body.position.copy(parts.center).negate();
+      if (parts.framed) s = Math.min(s, 4.8 / Math.max(1, parts.size.y), 8.6 / Math.max(1, Math.hypot(parts.size.x, parts.size.z))); // a frame stands on the floor: its whole height in view, feet above the ground
       root.scale.setScalar(s);
-      root.position.set(0, 2.2, 0);
+      root.position.set(0, parts.framed ? (parts.center.y - parts.minY) * s + 0.25 + 0.5 * Math.abs(pitch) * Math.hypot(parts.size.x, parts.size.z) * s : 2.2, 0);
       const idle = o.now - touched > 6000 ? Math.sin(t * 0.35) * 0.25 : 0;
       root.rotation.set(pitch, yaw + idle, 0, "XYZ");
       tracer.visible = muzzle.visible = impact.visible = false; muzzleLight.intensity = 0;
