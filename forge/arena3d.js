@@ -29,6 +29,7 @@ const MAT = {
   satin: new THREE.MeshStandardMaterial({ color: 0xb9bcc1, roughness: 0.5, metalness: 0.9 }),
   frost: new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0, transparent: true, opacity: 0.36, depthWrite: false, clearcoat: 0.6 }),
   glass: new THREE.MeshPhysicalMaterial({ color: 0xdfe7f7, roughness: 0.04, metalness: 0.1, clearcoat: 1, transparent: true, opacity: 0.8 }),
+  preview: new THREE.MeshBasicMaterial({ color: 0x5b8cff, transparent: true, opacity: 0.32, depthWrite: false }), // the builder's ghost: what a part would look like there
   ghost: new THREE.LineBasicMaterial({ color: 0xa9adb4, transparent: true, opacity: 0.8 }),
   echo: new THREE.MeshStandardMaterial({ color: 0xdfe8f4, roughness: 0.35, metalness: 0, transparent: true, opacity: 0.3, depthWrite: false, emissive: 0x4d74ff, emissiveIntensity: 0.12 }), // Ottilie's echo: frosted, see-through
   // overclocked parts: graphite panels and clear windows (phase 3b)
@@ -61,7 +62,7 @@ const ocTier = (n) => OC_TIERS.filter((x) => (n || 0) >= x).length;
 // the joint kit ("joint_<kind>", built at radius 0.3, its length in extras). Parts keep their own
 // proportions at one shared scale and meet socket to socket. Until it loads (or with ?blockout=1)
 // the blockout shapes stand in.
-const WEAPON_ON_FRAME = 0.62, DECK_K = 1; // the pelvis at its true size: the figure is built from its own parts
+const WEAPON_ON_FRAME = 0.2, SPINE_ON_FRAME = 0.62, DECK_K = 1; // a weapon standing on the floor as the body (the strider's spine) keeps the bigger scale; // weapons on a frame to the body's scale: a small sword is about a forearm long (user, 2026-12-14); // the pelvis at its true size: the figure is built from its own parts
 const DARK = new URLSearchParams(location.search).get("dark") !== "0";
 const KIT_FRAME = new URLSearchParams(location.search).get("kit") !== "0"; // the figure kit's parts are the default; ?kit=0 shows the old blockouts
 const KIT_DECK = { w: 1.2, d: 2.0, h: 0.22 }; // with the kit models the platform is cut down to the figure's own proportions (legs 1.25 long, torso 1.4 tall at M)
@@ -601,7 +602,7 @@ export function createArena(canvas) {
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body); scene.add(root);
   let echo = null; // a frosted copy of the weapon that fights beside it (Ottilie)
-  let wkey = "", parts = { spins: [], rotors: [], floats: [], tip: new THREE.Object3D(), tip2: new THREE.Object3D(), size: new THREE.Vector3(1, 1, 1), center: new THREE.Vector3() }, markers = [], slots = [];
+  let wkey = "", parts = { spins: [], rotors: [], floats: [], tip: new THREE.Object3D(), tip2: new THREE.Object3D(), size: new THREE.Vector3(1, 1, 1), center: new THREE.Vector3() }, markers = [], slots = [], ghostHolder = null;
   // the gun's beam: a hot core inside a soft sheath, a flash at the muzzle and one where it lands,
   // and a light at the muzzle that throws blue onto the weapon while it fires
   const tracer = new THREE.Group();
@@ -818,7 +819,7 @@ export function createArena(canvas) {
     if (cid === "head") return { pos: at, q: new THREE.Quaternion() }; // the head on the neck, as on the figure
     if (cid === "ring") return { pos: at.add(new THREE.Vector3(0, FR.ring.h * f, 0)), q: new THREE.Quaternion() }; // a ring on a deck: its turntable on top
     const lift = 0.16 * Math.min(pf, f); // a weapon: on a short post, its underside clear of the top, aimed at the foes whichever way its hub is turned
-    return { pos: at.add(new THREE.Vector3(0, lift - ext.b.min.y, 0)), q: hq.clone().invert(), fq: new THREE.Quaternion(), post: lift, at: s.at.clone().multiplyScalar(pf) };
+    return { pos: at.add(new THREE.Vector3(0, lift - ext.b.min.y * (KIT_FRAME ? WEAPON_ON_FRAME : 1), 0)), q: hq.clone().invert(), fq: new THREE.Quaternion(), post: lift, at: s.at.clone().multiplyScalar(pf) };
   }
 
   // The joints an active link runs through: a child's joint when its parent is in the same link.
@@ -831,7 +832,7 @@ export function createArena(canvas) {
     });
     return out;
   }
-  function buildWeapon(build, peak, held, hl, oc = {}, heldZ = "M", scan = null) {
+  function buildWeapon(build, peak, held, hl, oc = {}, heldZ = "M", scan = null, ghostI = -1) {
     // A gentle droop: each spine joint tilts up to 6 degrees, more for a heavy, tip-heavy weapon; spears run nearly straight.
     const W = hasFrame(build) ? weaponsOf(build) : null;
     const ph = W ? (W[0] ? physics(W[0].sub) : null) : build.length ? physics(build) : null, hd = build.find((m) => HEADS[m.id]);
@@ -872,9 +873,9 @@ export function createArena(canvas) {
       if (fs?.q) holder.quaternion.copy(fs.q);
       const mir = fs && pid !== "strut" && pid !== "joint" && Math.abs(fs.pos.z) > 0.01 ? fs.pos.z > 0 : !!par.mir; // the kit's limbs are its left side: a limb on the other side (+z) is mirrored, cables and all
       if (fs?.waist && FRAMEMODELS.has("joint_waist")) { const w = FRAMEMODELS.get("joint_waist").clone(true); frameSkin(w, glows[0]); w.scale.setScalar(par.f || 1); w.position.set(FINFO.deck.waistJX * (par.f || 1), FINFO.deck.waistJY * (par.f || 1), 0); w.quaternion.setFromUnitVectors(X, new THREE.Vector3(0, 1, 0)); par.holder.add(w); } // the waist actuator between pelvis and chest
-      if (KIT_FRAME && W && !isFrame && (onFrame || pid === "strut" || pid === "joint" || m.p < 0)) holder.scale.setScalar(WEAPON_ON_FRAME); // weapons sized to the figure, as in the renders (0.62 of the module size), a spine body too
-      else if (KIT_FRAME && W && isFrame && m.p >= 0 && !FRAME[pid]) holder.scale.setScalar(1 / WEAPON_ON_FRAME); // legs and arms off a spine body keep their own size
-      if (fs?.post) { const w = Math.min(0.34 * f, ext.len * 0.5), post = box(w, fs.post + 0.04, w, MAT.metal, fs.at.x + Math.min(ext.len * 0.5, 0.5 * f), fs.at.y + fs.post / 2, fs.at.z, 0.03); par.holder.add(post); }
+      if (KIT_FRAME && W && !isFrame && (onFrame || pid === "strut" || pid === "joint" || m.p < 0)) holder.scale.setScalar(m.p < 0 ? SPINE_ON_FRAME : WEAPON_ON_FRAME); // weapons sized to the figure, as in the renders (0.62 of the module size), a spine body too
+      else if (KIT_FRAME && W && isFrame && m.p >= 0 && !FRAME[pid]) holder.scale.setScalar(1 / SPINE_ON_FRAME); // legs and arms off a spine body keep their own size
+      if (fs?.post) { const w = Math.min(0.34 * f, ext.len * 0.5) * (KIT_FRAME ? WEAPON_ON_FRAME / 0.62 : 1), post = box(w, fs.post + 0.04, w, MAT.metal, fs.at.x + Math.min(ext.len * 0.5 * (KIT_FRAME ? WEAPON_ON_FRAME : 1), 0.5 * f), fs.at.y + fs.post / 2, fs.at.z, 0.03); par.holder.add(post); }
       if (m.r && m.k !== "end" && !onFrame) { // spun on its socket in 15 degree steps, about the axis out of the parent through the attach point
         const [dx, dy, dz] = DIR[m.k], axis = new THREE.Vector3(dx, dy, dz).normalize(), q = new THREE.Quaternion().setFromAxisAngle(axis, m.r * Math.PI / 12);
         const a = st.pos.clone().add(ext.sock?.[OPP[m.k]] || ext.b.getCenter(new THREE.Vector3()));
@@ -930,9 +931,17 @@ export function createArena(canvas) {
         const e = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(sz.x, sz.y, sz.z)), MAT.ghost); e.position.copy(c); n.mount.add(e);
       }
     }
+    ghostHolder = null;
+    if (ghostI >= 0 && nodes.has(ghostI)) { // the part being tried: see-through blue, and left out of the framing and the floor contact
+      const g = nodes.get(ghostI).holder, others = new Set([...nodes].filter(([i]) => i !== ghostI).map(([, n]) => n.holder));
+      const skin = (o) => { for (const c of o.children) { if (others.has(c)) continue; if (c.isMesh) { c.material = MAT.preview; c.castShadow = c.receiveShadow = false; } if (c.isLight) c.visible = false; skin(c); } };
+      skin(g); ghostHolder = g;
+    }
     root.updateMatrixWorld(true);
+    const gp = ghostHolder?.parent; if (gp) gp.remove(ghostHolder);
     const all = new THREE.Box3().setFromObject(body);
-    for (const [i, n] of nodes) if (i >= 0) { const bx = n.b.clone().applyMatrix4(n.holder.matrixWorld).expandByScalar(-0.06); bx.frame = !!FRAME[build[i].id]; boxes.push(bx); }
+    if (gp) gp.add(ghostHolder);
+    for (const [i, n] of nodes) if (i >= 0 && i !== ghostI) { const bx = n.b.clone().applyMatrix4(n.holder.matrixWorld).expandByScalar(-0.06); bx.frame = !!FRAME[build[i].id]; boxes.push(bx); }
     if (!build.length) all.set(new THREE.Vector3(-0.4, -0.4, -0.4), new THREE.Vector3(0.4, 0.4, 0.4));
     // open sockets for the module in hand: a glowing marker where it would sit
     if (held) {
@@ -984,6 +993,8 @@ export function createArena(canvas) {
 
   // turning the weapon at the bench, and picking sockets
     let yaw = -0.35, pitch = 0.22, drag = null, touched = -1e9, hover = null, onSocket = null;
+    let zoom = 1, elev = 0, panX = 0, panY = 0; // bench view: zoom, orbit height (camera tilt) and pan, on top of the turn (yaw)
+    function view(cmd) { if (cmd === "in") zoom = Math.min(5, zoom * 1.2); else if (cmd === "out") zoom = Math.max(0.35, zoom / 1.2); else if (cmd === "reset") { zoom = 1; elev = 0; panX = panY = 0; yaw = -0.35; pitch = 0.22; } touched = performance.now(); }
   function pick(x, y) { // the socket marker nearest the pointer on screen, within reach
     let best = null, bd = 30 * 30;
     for (const m of markers) {
@@ -992,13 +1003,15 @@ export function createArena(canvas) {
     }
     return best;
   }
-  function pointer(type, x, y, now) {
-    if (type === "down") { drag = { x, y, moved: false }; return; }
+  function pointer(type, x, y, now, pan = false) {
+    if (type === "down") { drag = { x, y, moved: false, pan }; return; }
+    if (type === "wheel") { zoom = Math.max(0.35, Math.min(5, zoom * Math.exp(-y * 0.0015))); touched = now; return; } // y: the wheel's delta
     if (type === "move") {
       if (drag) {
         const dx = x - drag.x, dy = y - drag.y;
         if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
-        if (drag.moved) { yaw += dx * 0.01; pitch = Math.max(-0.6, Math.min(0.6, pitch + dy * 0.005)); drag.x = x; drag.y = y; touched = now; }
+        if (drag.moved && drag.pan) { const k = 0.012 / zoom; panX -= dx * k; panY += dy * k; drag.x = x; drag.y = y; touched = now; } // right-drag or shift-drag slides the view
+        else if (drag.moved) { yaw += dx * 0.01; pitch = Math.max(-0.6, Math.min(0.6, pitch + dy * 0.005)); elev = Math.max(-0.35, Math.min(1.3, elev + dy * 0.006)); drag.x = x; drag.y = y; touched = now; }
       }
       const h = pick(x, y);
       if (h !== hover) { if (hover) { hover.userData.dot.scale.setScalar(1); hover.userData.edge.visible = false; } hover = h; if (h) { h.userData.dot.scale.setScalar(1.6); h.userData.edge.visible = true; } }
@@ -1075,8 +1088,8 @@ export function createArena(canvas) {
     const held = o.phase === "build" ? o.held : null;
     const heldZ = held ? o.heldZ || "M" : null;
     const scan = o.phase === "build" && o.scan ? o.scan : null;
-    const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k, markOf(m.lvl || 0), ocTier((o.oc || {})[m.id]), m.r || 0, !!m.evo, sizeOf(m), m.v || ""]), Math.min(15, Math.floor(o.peak / 2)), held, heldZ, o.hl ?? null, MODELS.size, FRAMEMODELS.size, scan]);
-    if (key !== wkey) { wkey = key; if (echo) { root.remove(echo); echo = null; } buildWeapon(o.build, o.peak, held, o.hl ?? null, o.oc, heldZ || "M", scan); probeDirty = true; }
+    const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k, markOf(m.lvl || 0), ocTier((o.oc || {})[m.id]), m.r || 0, !!m.evo, sizeOf(m), m.v || ""]), Math.min(15, Math.floor(o.peak / 2)), held, heldZ, o.hl ?? null, MODELS.size, FRAMEMODELS.size, scan, o.ghostI ?? -1]);
+    if (key !== wkey) { wkey = key; if (echo) { root.remove(echo); echo = null; } buildWeapon(o.build, o.peak, held, o.hl ?? null, o.oc, heldZ || "M", scan, o.ghostI ?? -1); probeDirty = true; }
     const wantEcho = o.phase === "fight" && !!o.echo;
     if (wantEcho && !echo) {
       echo = body.clone(true);
@@ -1129,16 +1142,19 @@ export function createArena(canvas) {
     const wantDark = DARK && o.phase === "build" && (parts.framed || o.dark) && studio; // a frame at the bench stands on a dark stage like the lineup render
     if (wantDark !== darkOn) { darkOn = wantDark; if (studioRoom) studioRoom.visible = !darkOn; darkFloor.visible = darkOn; scene.background = new THREE.Color(darkOn ? 0x07080a : 0xdfe8f2); if (catcherM) catcherM.material.opacity = darkOn ? 0.5 : 0.35; scene.environmentIntensity = darkOn ? 0.8 : 0.38; }
     const wide = o.phase === "build" && parts.framed; // a frame at the bench gets room: the camera steps back and up
-    cam.position.set(0, wide ? camY0 + 0.9 : camY0, camZ0); cam.lookAt(0, wide ? 2.4 : 1.6, 0);
+    if (o.phase === "build") { // the bench camera orbits its target: tilt (elev), distance (zoom), slide (pan)
+      const ty = (wide ? 2.4 : 1.6) + panY, off = new THREE.Vector3(0, (wide ? camY0 + 0.9 : camY0) - (wide ? 2.4 : 1.6), camZ0).applyAxisAngle(new THREE.Vector3(1, 0, 0), parts.framed ? -elev : 0).multiplyScalar(1 / zoom);
+      cam.position.set(panX, ty, 0).add(off); cam.lookAt(panX, ty, 0);
+    } else { cam.position.set(0, camY0, camZ0); cam.lookAt(0, 1.6, 0); }
     if (o.phase === "build") {
       let s = Math.min(1.3, 6.2 / Math.max(1, parts.size.length() / 2)); // fits however it is turned
       body.position.copy(parts.center).negate();
       if (parts.framed) s = Math.min(9 / Math.max(1, parts.size.length() / 2), 6.6 / Math.max(1, parts.size.y), 10 / Math.max(1, Math.hypot(parts.size.x, parts.size.z))); // a frame fills the view, as the lineup render does // a frame stands on the floor: its whole height in view, feet above the ground
       root.scale.setScalar(s);
       root.position.set(0, parts.framed ? (parts.center.y - parts.minY) * s + 0.03 : 2.2, 0); // body sits at minus its centre, so its lowest point is the centre height below the root
-      const idle = o.now - touched > 6000 ? Math.sin(t * 0.35) * 0.25 : 0;
+      const idle = !o.still && o.now - touched > 6000 ? Math.sin(t * 0.35) * 0.25 : 0; // the builder holds still
       root.rotation.set(parts.framed ? 0 : pitch, yaw + idle + (parts.framed ? -0.45 : 0), 0, "XYZ"); // a frame stands upright, seen three-quarters from the front as in the renders
-      if (parts.framed) { root.updateMatrixWorld(true); benchBox.setFromObject(body); root.position.y += 0.03 - benchBox.min.y; } // however it is turned, its lowest point rests on the floor
+      if (parts.framed) { root.updateMatrixWorld(true); const gp = ghostHolder?.parent; if (gp) gp.remove(ghostHolder); benchBox.setFromObject(body); if (gp) gp.add(ghostHolder); root.position.y += 0.03 - benchBox.min.y; } // however it is turned, its lowest point rests on the floor
       tracer.visible = muzzle.visible = impact.visible = false; muzzleLight.intensity = 0;
       foes.clear(); drawFoes([]);
     } else {
@@ -1227,5 +1243,5 @@ export function createArena(canvas) {
     applyQuality();
   }
   applyQuality();
-  return { resize, frame, screen, pointer, sockets, slotRects, setQuality, get quality() { return quality; }, set onSocket(f) { onSocket = f; }, dispose: () => renderer.dispose(), get debug() { return { scene, body }; } };
+  return { resize, frame, screen, pointer, view, sockets, slotRects, setQuality, get quality() { return quality; }, set onSocket(f) { onSocket = f; }, dispose: () => renderer.dispose(), get debug() { return { scene, body }; } };
 }

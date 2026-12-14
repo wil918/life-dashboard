@@ -47,7 +47,7 @@ function frameBuild(s, stage, shape) {
     return first;
   };
   const chain = (hub, k, parts) => { let p = hub, kk = k; for (const [id, z, v] of parts) { const i = add(id, { p, k: kk }, z, v); if (i < 0) return -1; p = i; kk = "end"; } return p; };
-  const gunZ = "M"; // weapons on a frame are drawn at 0.62 of their size, as in the renders
+  const gunZ = "L"; // weapons on a frame are drawn at 0.62 of their size, as in the renders
   const turret = (hub, k) => { const r = add("ring", { p: hub, k }, "L"); if (r >= 0) line({ p: r, k: "end" }, gunZ, [["servo"], ["ratchet", { top: "lens" }], ["coil", { near: "capacitor" }]], "rifle"); };
   if (shape === "turret") { // turret.py: knee actuator, calf strut, ankle and foot under a flywheel ring; the gun is a spine M
     const r = add("ring", null, "L");
@@ -74,13 +74,13 @@ function frameBuild(s, stage, shape) {
     const d = add("deck", null, "M");
     for (const k of ["hip1", "hip2"]) chain(d, k, [["joint", "M", "hip"], ["strut", "M", "thigh"], ["joint", "M", "knee"], ["strut", "M", "shin"], ["joint", "M", "ankle"], ["foot", "M"]]);
     const t = add("torso", { p: d, k: "waist" }, "M");
-    for (const k of ["arm1", "arm2"]) { const e = chain(t, k, [["joint", "M", "shoulder"], ["strut", "M", "uarm"], ["joint", "M", "elbow"], ["strut", "M", "farm"], ["joint", "M", "wrist"]]); if (e >= 0 && k === "arm1" && !bare) line({ p: e, k: "end" }, "S", [["flywheel"]], "rifle"); /* a small gun in the hand, to the figure's scale */ }
+    for (const k of ["arm1", "arm2"]) { const e = chain(t, k, [["joint", "M", "shoulder"], ["strut", "M", "uarm"], ["joint", "M", "elbow"], ["strut", "M", "farm"], ["joint", "M", "wrist"]]); if (e >= 0 && k === "arm1" && !bare) line({ p: e, k: "end" }, "M", [["flywheel"]], "rifle"); /* a small gun in the hand, to the figure's scale */ }
     if (stage >= 5) add("head", { p: t, k: "neck" }, "M");
   } else if (shape === "gunship") { // endgame.py: hips on two bird legs, the torso over them, rifle arms, a sabre pair off the hips, a laser out of the back, the head on the neck
     const d = add("deck", null, "L");
     for (const k of ["leg1", "leg2"]) chain(d, k, [["strut", "M", "thigh"], ["joint", "M", "knee"], ["strut", "M", "shin"], ["foot", "M"]]);
     const t = add("torso", { p: d, k: "mount3" }, "L");
-    for (const k of ["arm1", "arm2"]) { const e = chain(t, k, [["joint", "M", "shoulder"], ["strut", "M", "uarm"], ["joint", "M", "elbow"], ["strut", "M", "farm"]]); if (e >= 0) line({ p: e, k: "end" }, gunZ, [["flywheel"], ["coil"]], "rifle"); }
+    for (const k of ["arm1", "arm2"]) { const e = chain(t, k, [["joint", "M", "shoulder"], ["strut", "M", "uarm"], ["joint", "M", "elbow"], ["strut", "M", "farm"]]); if (e >= 0) line({ p: e, k: "end" }, "M", [["flywheel"], ["coil"]], "rifle"); }
     for (const k of ["side1", "side2"]) { const e = chain(d, k, [["strut", "M", "farm"]]); if (e >= 0) line({ p: e, k: "end" }, "M", [], "sabre"); }
     line({ p: d, k: "mount4" }, "L", [["coil", { near: "magnet", far: "magnet" }], ["ratchet"], ["coil", { near: "lens", far: "lens" }]], "blade", ["field", "barrel"]); // the laser
     add("head", { p: t, k: "neck" }, "M");

@@ -468,7 +468,7 @@ function rootSockets(build, z) {
 // weapon already there), struts and feet on leg sockets and strut ends.
 function frameSockets(build, id, z) {
   const taken = new Set(build.map((m) => m.p + ":" + m.k)), out = [], F = FRAME[id];
-  const holds = (m) => fitsOn(sizeOf(m), z) && (id === "ring" || id === "torso" ? !FRAME[m.id] : m.id === "ring" || !FRAME[m.id]);
+  const holds = (m) => (m.id === "torso" && id === "deck" ? sizeRank(sizeOf(m)) <= sizeRank(z) + 1 : fitsOn(sizeOf(m), z)) && (id === "ring" || id === "torso" ? !FRAME[m.id] : m.id === "ring" || m.id === "torso" || !FRAME[m.id]); // a deck slides in under a torso too: the torso moves up onto its waist
   if (F.root) {
     const r = build.findIndex((m) => m.p === -1 && m.k === "end");
     if (r < 0) out.push({ p: -1, k: "end" });
@@ -596,7 +596,7 @@ export function add(s, id, at, z = "M") {
   const lvl = FRAME[id] && !FRAME[id].levels ? 0 : Math.max(2 * (s.perks.start || 0), startLevel(s, id)); // Head start, Running start
   const n = s.build.push({ id, lvl, p: sock.p, k: sock.k, ...(z !== "M" ? { z } : {}) }) - 1;
   if (sock.insert) s.build[sock.head].p = n; // the head moves to the new end
-  if (sock.under != null) { const m = s.build[sock.under]; m.p = n; m.k = FRAME[id].hold[0]; } // what was there moves onto the new part
+  if (sock.under != null) { const m = s.build[sock.under]; m.p = n; m.k = id === "deck" && m.id === "torso" ? "waist" : FRAME[id].hold[0]; } // what was there moves onto the new part
   return true;
 }
 // Only at the workbench, before the first fight of a run: a refund in full.
