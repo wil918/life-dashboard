@@ -686,7 +686,7 @@ function standNote(F) {
     : low === "Footprint" ? (T.margin > 0 ? `Its weight leans ${Math.round(T.margin)} cm inside the feet: longer legs${T.root === "ring" ? ", or turn the ring (↻) so a leg sits where it leans" : ", or legs on the side it leans to"}` : "Its weight leans outside its feet: spread the legs that way")
     : low === "Load" ? "The leg nearest the weight is overloaded: bigger struts and feet" : "Recoil shoves it: bigger feet, or a heavier frame";
   const brace = F.braced ? "Braced: heavy foes take its hits in full" : F.brace > 0 ? `Partly braced (${pct(F.brace)}): past wave 1,000 heavy foes still shrug off part of its hits` : "Not braced: heavy foes past wave 1,000 shrug off its hits";
-  return `${brace}. ${parts.map(([k, v]) => `${k} ${pct(v)}`).join(", ")}. ${fix}. +${Math.round(C.STANCE.rate * T.stance * 100)}% rate, carries ${Math.round(F.carry)} kg${F.dmgLog > 0.005 ? `, frame adds ×${fmt(C.Big.fromLog(F.dmgLog))} damage` : ""}`;
+  return `${brace}. ${parts.map(([k, v]) => `${k} ${pct(v)}`).join(", ")}. ${fix}. +${Math.round(C.STANCE.rate * T.stance * 100)}% rate, carries ${Math.round(F.carry)} kg${F.ground > 0.005 ? `, Grounded ${pct(F.ground)}: +${Math.round(C.STANCE.groundCrit * F.ground * 100)}% crit chance, crits ×${fmt(C.Big.fromLog(F.groundLog))}` : ""}${F.dmgLog > 0.005 ? `, frame adds ×${fmt(C.Big.fromLog(F.dmgLog))} damage` : ""}`;
 }
 function frameHTML() {
   if (!s.build.length) return "";
@@ -794,10 +794,11 @@ function safety() {
 // Past the stage marks: what the foes ask for, and whether this build answers it.
 const cutTxt = (L) => (L < 2 ? `−${Math.round(100 * (1 - 10 ** -L))}%` : `×1/${fmt(C.Big.fromLog(L))}`);
 const traitTag = (f) => {
-  if (!f || !(f.heavy || f.cover)) return "";
+  if (!f || !(f.heavy || f.cover || f.plate)) return "";
   const out = [];
   if (f.heavy) out.push(st?.braced ? "HEAVY FOES, BRACED" : `HEAVY FOES: UNBRACED HITS ${cutTxt(f.heavy)}`);
   if (f.cover) out.push(st?.streams?.length ? "SWARMS IN COVER, CROSSFIRE" : `SWARMS IN COVER: LONE HITS ${cutTxt(f.cover)}`);
+  if (f.plate) { const a = C.plateAnswer(st?.hz, st?.ground); out.push(a >= 1 ? "PLATED FOES, ANSWERED" : `PLATED FOES: ${a ? "SMALL" : "ALL"} HITS ${cutTxt(f.plate * (1 - a))}`); }
   return "  ·  " + out.join("  ·  ");
 };
 const benchLine = () => C.hasFrame(s.build)
@@ -932,7 +933,7 @@ function refresh() {
   const key = JSON.stringify([s.wave, s.build, s.grade, s.perks, s.name?.trait, s.name?.value, s.oc]);
   if (key !== clearKey) { clearKey = key; clearSec = C.ready(s) ? C.clearTime(s, s.wave, st) : NaN; }
   const rows = [
-    ["Damage", fmt(C.dmgBig(st))], ["Rate", st.rate.toFixed(2) + "/s"], ["Crit", `${pct(st.crit)} · ${st.critX.toFixed(1)}×`],
+    ["Damage", fmt(C.dmgBig(st))], ["Rate", st.rate.toFixed(2) + "/s"], ["Crit", `${pct(st.crit)} · ${st.critLog ? fmt(C.Big.fromLog(Math.log10(st.critX) + st.critLog)) : st.critX.toFixed(1)}×`],
     ["Pierce", pct(st.pierce)], ["Cleave", st.targets ? `${st.targets} · ${pct(st.cleave)}` : "—"],
     ["Clear", isNaN(clearSec) ? "—" : isFinite(clearSec) ? clearSec.toFixed(1) + " s" : "stalls"],
   ];

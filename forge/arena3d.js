@@ -614,6 +614,12 @@ export function createArena(canvas) {
       g.add(cyl(0.12, 0.14, MAT.dark, 0.07)); g.add(cyl(0.12, 0.14, MAT.dark, L - 0.07));
       return { g, len: L };
     }
+    if (id === "joint") { // an actuator: a dark barrel across the leg with a light band, a small guard on top
+      const J = 0.3;
+      g.add(cyl(0.16, J, MAT.dark, J / 2)); g.add(cyl(0.17, 0.05, light, J / 2));
+      g.add(box(0.2, 0.1, 0.34, MAT.panel, J * 0.35, 0.1, 0, 0.03));
+      return { g, len: J };
+    }
     g.add(mesh(new THREE.CylinderGeometry(0.1, 0.14, 0.16, 16), MAT.dark, 0, -0.08, 0)); // foot: an ankle and a flat pad
     g.add(mesh(new THREE.CylinderGeometry(0.3, 0.34, 0.08, 24), MAT.panel, 0, -0.2, 0));
     return { g, len: 0 };
@@ -691,7 +697,7 @@ export function createArena(canvas) {
   const X = new THREE.Vector3(1, 0, 0), DOWN = new THREE.Vector3(0, -1, 0);
   function frameSeat(pid, cid, par, k, ext, f) {
     const pf = par.f || 1, fq = par.fq || new THREE.Quaternion();
-    if (pid === "strut") { // along the leg: another strut carries on, a foot turns flat to the floor
+    if (pid === "strut" || pid === "joint") { // along the leg: another strut carries on, a foot turns flat to the floor
       const q = cid === "foot" ? fq.clone().invert() : new THREE.Quaternion();
       return { pos: new THREE.Vector3(par.len, 0, 0), q, fq: cid === "foot" ? new THREE.Quaternion() : fq.clone() };
     }

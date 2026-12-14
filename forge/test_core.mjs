@@ -489,5 +489,27 @@ console.log("overclocks ok");
   assert.ok(Math.abs(gap(1010) - C.traitLog(0, 1010)) < 0.01, "past it, heavy foes shrug off unbraced hits");
   assert.ok(Math.abs(Math.log10(first(stand, 2490) / first(stand, 2510)) - C.traitLog(1, 2510)) < 0.05, "a lone stream can't break cover");
   assert.equal(C.waveFoes(2501).length, 2 * 14); assert.equal(C.waveFoes(2499).length, 14);
+  { // stage 3: actuators, Grounded and plated foes
+    const t = C.newState(); t.bestEver = 6000; t.points = 999; t.perks.slots = 5;
+    C.add(t, "deck", null, "XL");
+    for (let i = 0; i < 4; i++) { assert.ok(C.add(t, "strut", null, "L") && C.add(t, "joint", null, "L") && C.add(t, "foot", null, "L"), "an actuator sits between a strut and a foot"); }
+    for (const k of ["mount1", "mount2"]) { const n = t.build.length; C.add(t, "flywheel", { p: 0, k }, "XL"); C.add(t, "blade", { p: n, k: "end" }, "XL"); }
+    const f0 = C.stats(t).frame, T0 = C.stanceOf(t);
+    assert.ok(T0.force > 0 && f0.ground > 0 && f0.ground < 1, "actuators make a steady stand Grounded");
+    t.build.forEach((m) => { if (m.id === "joint") m.lvl = 40; });
+    const f1 = C.stats(t).frame; assert.ok(f1.groundLog > f0.groundLog && f1.ground > f0.ground, "their levels keep paying");
+    const noJ = C.newState(); noJ.bestEver = 6000; noJ.points = 999; noJ.perks.slots = 5; C.add(noJ, "deck", null, "XL");
+    for (let i = 0; i < 4; i++) { C.add(noJ, "strut", null, "L"); C.add(noJ, "foot", null, "L"); }
+    assert.equal(C.stats(noJ).frame?.ground ?? 0, 0, "no actuators, no Grounded: more legs alone don't pay");
+    { // a huge Grounded crit bonus must not overflow into NaN
+      const big = C.stats(t); big.critLog = 900; big.crit = 1; const f = C.newFight(6000);
+      C.step(f, { ...big, targets: 0 }, 0.5, () => 0.5); assert.ok(f.foes.every((x) => !Number.isNaN(x.hp)), "no NaN health from a very large crit");
+    }
+    assert.ok(C.canAdd(C.newState(), "joint", null, "L"), "actuators need stage 3");
+    const early = C.newState(); early.bestEver = 3000; assert.ok(C.canAdd(early, "joint", null, "M"), "...and are refused before it");
+    // plated foes: only an XL head answers them, an L head halfway, an M head not at all
+    assert.equal(C.plateAnswer(1), 0); assert.equal(C.plateAnswer(4.5), 1); assert.ok(Math.abs(C.plateAnswer(2.2) - 0.52) < 0.01); assert.equal(C.plateAnswer(1, 0.5), 1, "a Grounded stand answers it too"); assert.ok(Math.abs(C.plateAnswer(1, 0.25) - 0.5) < 1e-9);
+    assert.equal(C.newFight(5000).plate, 0); assert.ok(C.newFight(5010).plate > 2);
+  }
   console.log("frames ok");
 }

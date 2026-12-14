@@ -27,21 +27,27 @@ const fill = (heads) => { // modules round each weapon, a fair share of points e
     if (!z || !C.add(s, id, null, z)) { if (!C.add(s, id, null, "M") && !C.add(s, id, null, "S")) break; }
   }
 };
-const gun = (at) => { // an L spine module, then the L head on its end (an L head needs an L or XL part under it)
-  const n = s.build.length; if (!C.add(s, "flywheel", at, "L")) return C.add(s, "blade", at, "M");
-  return C.add(s, "blade", { p: n, k: "end" }, "L") || C.add(s, "blade", { p: n, k: "end" }, "M");
+const gun = (at, Z = "L") => { // a spine module, then the head on its end (an L or XL head needs an L or XL part under it); smaller if the points run short
+  for (const z of Z === "XL" ? ["XL", "L", "M"] : [Z, "M"]) {
+    const n = s.build.length; if (!C.add(s, "flywheel", at, z)) continue;
+    if (C.add(s, "blade", { p: n, k: "end" }, z)) return true;
+    for (const z2 of z === "XL" ? ["L", "M"] : ["M"]) if (C.add(s, "blade", { p: n, k: "end" }, z2)) return true;
+    C.remove?.(s, n);
+  }
+  return C.add(s, "blade", at, "M");
 };
 const build = () => {
   const stage = C.stageNow(s), big = BOT !== "base" && stage >= 1;
-  if (BOT === "frame" && stage >= 2) { // a deck on four legs, two braced rings and two weapons straight on the deck
+  if ((BOT === "frame" || BOT === "legs") && stage >= 2) { // a deck on four legs, two braced rings and two weapons straight on the deck
     C.add(s, "deck", null, "XL");
     for (const k of ["mount1", "mount2"]) C.add(s, "ring", { p: 0, k }, "L");
-    for (let i = 0; i < 4; i++) C.add(s, "strut", null, "L"); for (let i = 0; i < 4; i++) C.add(s, "foot");
+    if (BOT === "legs" && stage >= 3) for (let i = 0; i < 4; i++) { C.add(s, "strut", null, "L"); C.add(s, "joint", null, "L"); C.add(s, "foot"); } // the stage 3 parts: an actuator in every leg
+    else { for (let i = 0; i < 4; i++) C.add(s, "strut", null, "L"); for (let i = 0; i < 4; i++) C.add(s, "foot"); }
     const rings = s.build.map((m, i) => i).filter((i) => s.build[i].id === "ring");
     for (const r of rings) gun({ p: r, k: "end" });
     for (const k of ["mount3", "mount4"]) gun({ p: 0, k });
     fill();
-  } else if ((BOT === "frame" || BOT === "mount") && stage >= 1) { // a braced ring: three legs
+  } else if ((BOT === "frame" || BOT === "mount" || BOT === "legs") && stage >= 1) { // a braced ring: three legs
     C.add(s, "ring", null, "L"); for (let i = 0; i < 3; i++) C.add(s, "strut"); for (let i = 0; i < 3; i++) C.add(s, "foot");
     gun({ p: 0, k: "end" }); fill();
   } else if (big) { gun(null); fill(); }

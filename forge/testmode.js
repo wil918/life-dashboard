@@ -22,12 +22,18 @@ const STAGES = {
 // The mech stages: the Endgame numbers, with a frame built (all stages open in test mode).
 STAGES.mount = { ...STAGES.endgame, frame: 1 };
 STAGES.platform = { ...STAGES.endgame, frame: 2 };
+STAGES.legs = { ...STAGES.endgame, wave: 5200, frame: 3 };
 const STARTER = ["standard", "blade", "flywheel", "capacitor", "coil", "lens", "ratchet"];
 // An example frame: a braced ring with one weapon, or a deck on four legs with two rings and a third weapon.
 function frameBuild(s, stage) {
   s.build = []; s.points = 999;
   const gun = (at, head) => { const n = s.build.length; C.add(s, "flywheel", at, "L"); C.add(s, head, { p: n, k: "end" }, "L"); };
-  if (stage >= 2) {
+  if (stage >= 3) { // stage 3: XL guns on the deck, an actuator in every leg
+    C.add(s, "deck", null, "XL");
+    for (let i = 0; i < 4; i++) { C.add(s, "strut", null, "L"); C.add(s, "joint", null, "L"); C.add(s, "foot", null, "L"); }
+    for (const k of ["mount1", "mount2", "mount3", "mount4"]) { const n = s.build.length; C.add(s, "flywheel", { p: 0, k }, "XL"); C.add(s, k === "mount2" || k === "mount4" ? "barrel" : "blade", { p: n, k: "end" }, "XL"); }
+    s.build.forEach((m) => { if (m.id === "joint") m.lvl = 60; });
+  } else if (stage >= 2) {
     C.add(s, "deck", null, "XL"); C.add(s, "ring", { p: 0, k: "mount1" }, "L"); C.add(s, "ring", { p: 0, k: "mount2" }, "L");
     for (let i = 0; i < 4; i++) C.add(s, "strut", null, "L"); for (let i = 0; i < 4; i++) C.add(s, "foot", null, "L");
     gun({ p: 1, k: "end" }, "blade"); gun({ p: 2, k: "end" }, "barrel"); gun({ p: 0, k: "mount3" }, "barrel");

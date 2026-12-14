@@ -64,6 +64,8 @@ export const FRAME = {
     note: "A leg's bone. Each one spreads the leg further out; its size sets how much weight the leg can carry." },
   foot:  { label: "Foot", stage: 1, cost: 1,
     note: "Ends a leg. Its size sets how hard it grips against recoil and how much weight it takes." },
+  joint: { label: "Actuator", stage: 3, cost: 2, levels: true, chain: ["end"], legs: ["end"], force: 0.006,
+    note: "A leg's joint: hip, knee or ankle. Its levels make the leg stronger, so a steady stand turns into Grounded: crit and crit damage for every weapon. It also lets the leg carry more." },
   deck:  { label: "Deck", stage: 2, cost: 3, levels: true, root: true, hold: ["mount1", "mount2", "mount3", "mount4"], legs: ["leg1", "leg2", "leg3", "leg4"], carry: 6, pw: 4, reactor: 0.0015,
     note: "A platform with four mounts on top and four legs underneath. Its reactor powers every weapon on it." },
 };
@@ -453,7 +455,7 @@ function frameSockets(build, id, z) {
       const j = build.findIndex((x) => x.p === i && x.k === k);
       if (j < 0) out.push({ p: i, k }); else if (!FRAME[build[j].id] && fitsOn(sizeOf(build[j]), z)) out.push({ p: i, k, under: j });
     }
-    if ((id === "strut" || id === "foot") && (m.id === "strut" || m.p === -1)) for (const k of m.id === "strut" ? G.chain : G.legs || []) if (!taken.has(i + ":" + k)) out.push({ p: i, k }); // legs hang from what stands on the floor
+    if ((id === "strut" || id === "foot" || id === "joint") && (m.id === "strut" || m.id === "joint" || m.p === -1)) for (const k of m.id === "strut" || m.id === "joint" ? G.chain : G.legs || []) if (!taken.has(i + ":" + k)) out.push({ p: i, k }); // legs hang from what stands on the floor
   });
   return out;
 }
@@ -506,7 +508,8 @@ function placeOn(s, id, z, W = weaponsOf(s.build)) {
 }
 function frameAuto(build, id, open) {
   const isLeg = (o) => o.p >= 0 && FRAME[build[o.p].id]?.legs?.includes(o.k);
-  if (id === "foot") return open.find((o) => o.p >= 0 && build[o.p].id === "strut") || open[0]; // a foot ends a strut first
+  if (id === "foot") return open.find((o) => o.p >= 0 && (build[o.p].id === "strut" || build[o.p].id === "joint")) || open[0];
+  if (id === "joint") return open.find((o) => o.p >= 0 && build[o.p].id === "strut") || open.find(isLeg) || open[0]; // a knee between struts first // a foot ends a strut first
   if (id === "strut") return open.find(isLeg) || open[0];
   return open.find((o) => o.under != null) || open[0];
 }
@@ -798,7 +801,7 @@ export const PHYS = {
   standard: { kg: 0.4, cm: 18, pw: 0 }, long: { kg: 0.6, cm: 30, pw: 0 }, damped: { kg: 0.7, cm: 20, pw: 0 }, servo: { kg: 0.5, cm: 18, pw: -1 },
   flywheel: { kg: 1.4, cm: 12, pw: 2 }, ballast: { kg: 2.5, cm: 10, pw: 0 }, capacitor: { kg: 0.6, cm: 12, pw: 3 }, ratchet: { kg: 0.7, cm: 8, pw: -1 },
   lens: { kg: 0.3, cm: 10, pw: -0.5 }, prism: { kg: 0.4, cm: 10, pw: -0.5 }, coil: { kg: 0.9, cm: 12, pw: -1.5 }, magnet: { kg: 0.6, cm: 10, pw: 0 },
-  ring: { kg: 8, cm: 0, pw: 0 }, strut: { kg: 3, cm: 60, pw: 0 }, foot: { kg: 2, cm: 0, pw: 0 }, deck: { kg: 25, cm: 0, pw: 0 }, // frame parts: their weight anchors the stand
+  ring: { kg: 8, cm: 0, pw: 0 }, strut: { kg: 3, cm: 60, pw: 0 }, joint: { kg: 4, cm: 0, pw: 0 }, foot: { kg: 2, cm: 0, pw: 0 }, deck: { kg: 25, cm: 0, pw: 0 }, // frame parts: their weight anchors the stand
 };
 export const massLimit = (s) => (6 + 1.5 * slotsOf(s)) * (1 + 0.25 * (s.perks.heavy || 0)); // the frame's limit, kg
 export const alloyOf = (s) => 1 - 0.08 * (s?.perks?.alloy || 0); // Light alloy: every module weighs less
@@ -889,7 +892,7 @@ function weaponStats(s) {
     const pierce = ease(h.pierce + sum.pierce + tv("biting") + fx.pierce + (extra.pierce || 0) + 0.2 * (ev.long || 0), 0.9, 0.99);
     const targets = Math.floor(bend(h.targets + Math.floor(sum.targets) + (extra.targets || 0), 3, 0.5));
     const cleave = targets ? ease((h.targets ? h.cleave : 0) + sum.cleave + tv("sweeping") + (extra.cleave || 0), 0.8, 1) : 0;
-    return { dmg, dmgExp, rate, crit, critX, pierce, targets, cleave };
+    return { dmg, dmgExp, rate, crit, critX, pierce, targets, cleave, hz: hm ? SIZES[sizeOf(hm)].stat : 1 };
   };
   // scrap per foe, like damage: scrapX × 10^scrapExp
   const sLog = Math.log10((1 + sum.scrapP) * (1 + 0.1 * (s.perks.edge || 0)) * (1 + tv("greedy"))) + twinN * Math.log10(2) + senL.scrap, scrapExp = Math.floor(sLog), scrapX = Math.pow(10, sLog - scrapExp);
@@ -935,7 +938,9 @@ function weaponStats(s) {
 //              bigger feet grip harder, and a heavier frame holds better)
 // stance = footprint × load × footing. Fewer than three feet, or feet all on one side: no footprint.
 // Sizes in cm, on the floor (x towards the foes, z across), matching the 3D layout.
-export const STANCE = { ringR: 24, ringHold: -13.5, strut: 60, splay: 24, pad: 14, deck: [110, 160], mountX: -0.12, mountZ: [0.16, -0.16, 0.47, -0.47],
+// An actuator's strength: its size and its levels (a joint's rate is FRAME.joint.force per level, ×10^ in Grounded)
+export const jointForce = (m) => SIZES[sizeOf(m)].stat * (1 + 0.04 * (m.lvl || 0));
+export const STANCE = { jointCarry: 0.25, groundF0: 2, groundCrit: 0.25, ringR: 24, ringHold: -13.5, strut: 60, splay: 24, pad: 14, deck: [110, 160], mountX: -0.12, mountZ: [0.16, -0.16, 0.47, -0.47],
   soft: 25, cap: 40, footCap: 60, grip: { S: 0.55, M: 0.7, L: 0.85, XL: 1 }, kick: 1, swing: 0.5, lean: 120, full: 0.5, from: 0.2, rate: 0.3 };
 const legAngle = (m, k) => Math.PI / 2 + (+k.slice(3) - 1) * Math.PI * 2 / 3 + (m.r || 0) * Math.PI / 12; // a ring turns in 15° steps
 export function stanceOf(s, W = weaponsOf(s.build)) {
@@ -948,13 +953,14 @@ export function stanceOf(s, W = weaponsOf(s.build)) {
     const n = +k.slice(3) - 1, sx = n < 2 ? 1 : -1, sz = n % 2 ? -1 : 1, [w, d] = S.deck, x = sx * 0.4 * w * sc(R), z = sz * 0.4 * d * sc(R), l = Math.hypot(x, z);
     return { x, z, ox: x / l, oz: z / l };
   };
-  const feet = [];
+  const feet = []; let force = 0;
   b.forEach((m, i) => {
     if (m.p !== root || !(FRAME[R.id].legs || []).includes(m.k)) return;
-    const at = legAt(m.k); let j = i, out = 0, cap = Infinity, frameKg = 0;
+    const at = legAt(m.k); let j = i, out = 0, cap = Infinity, frameKg = 0, boost = 1;
     for (let g = 0; j >= 0 && g < 50; g++) {
       const x = b[j]; frameKg += kg(x);
-      if (x.id === "foot") { const pad = S.pad * sc(x); cap = Math.min(cap, S.footCap * SIZES[sizeOf(x)].kg); feet.push({ x: at.x + at.ox * out, z: at.z + at.oz * out, pad, cap, grip: S.grip[sizeOf(x)], leg: m.k }); break; }
+      if (x.id === "foot") { const pad = S.pad * sc(x); cap = Math.min(cap, S.footCap * SIZES[sizeOf(x)].kg) * boost; feet.push({ x: at.x + at.ox * out, z: at.z + at.oz * out, pad, cap, grip: S.grip[sizeOf(x)], leg: m.k }); break; }
+      if (x.id === "joint") { const f = jointForce(x); boost += S.jointCarry * f; force += f; j = b.findIndex((c) => c.p === j && c.k === "end"); continue; } // an actuator: no length, but a stronger leg
       if (x.id !== "strut") break;
       out += reach * sc(x); cap = Math.min(cap, S.cap * SIZES[sizeOf(x)].kg);
       j = b.findIndex((c) => c.p === j && c.k === "end");
@@ -1006,7 +1012,7 @@ export function stanceOf(s, W = weaponsOf(s.build)) {
   const grip = feet.length ? feet.reduce((a, f) => a + f.grip, 0) / feet.length : 0, footing = kick ? Math.min(1, (grip * all) / kick) : 1;
   const stance = footprint * Math.min(1, load) * footing;
   const braced = clampN((stance - S.from) / (S.full - S.from), 0, 1);
-  return { root: R.id, feet, hull, com, mass: all, margin, footprint, load: Math.min(1, load), footing, stance, braced, kick };
+  return { root: R.id, feet, hull, com, mass: all, margin, footprint, load: Math.min(1, load), footing, stance, braced, kick, force };
 }
 // What the frame gives each weapon: the stand under its ring or deck carries its weight, a steady
 // stand braces it, and each deck's reactor feeds every weapon on the frame.
@@ -1014,10 +1020,14 @@ export function frameOf(s, W = weaponsOf(s.build)) {
   const b = s.build, st = stanceOf(s, W);
   // a part's levels grow its effect like a head's: ×10^(rate·size·level), with milestones and overclocks on top
   const grow = (m, rate) => rate * SIZES[sizeOf(m)].stat * m.lvl + Math.log10(milestoneMult(m.ms || 0) * ocMult(s, m.id));
-  let pw = 0, react = 0;
+  let pw = 0, react = 0, gl = 0;
   for (const m of b) if (m.id === "deck") { pw += FRAME.deck.pw * SIZES[sizeOf(m)].stat; react += grow(m, FRAME.deck.reactor); }
+  else if (m.id === "joint") gl += grow(m, FRAME.joint.force); // every actuator's levels, as a power of ten of crit damage
+  // Grounded (stage 3): a steady stand with strong legs steadies every shot: more crits, and each crit hits much harder.
+  // It scales with how well the stand holds (stance) and how much the actuators add up to, so more legs alone don't pay.
+  const ground = st ? clampN(st.stance, 0, 1) * (st.force / (st.force + STANCE.groundF0)) : 0;
   return W.map((w) => {
-    const h = b[w.root].p, H = h >= 0 ? b[h] : null, out = { carry: 0, dmgLog: react, pw: W.length ? pw / W.length : 0, stance: st, brace: 0, braced: false, rateX: 1 };
+    const h = b[w.root].p, H = h >= 0 ? b[h] : null, out = { carry: 0, dmgLog: react, pw: W.length ? pw / W.length : 0, stance: st, brace: 0, braced: false, rateX: 1, ground, groundLog: ground * gl };
     if (!H || !st) return out;
     out.brace = st.braced; out.braced = st.braced >= 1; // the whole frame's stance holds every weapon on it
     out.carry = FRAME[H.id].carry * SIZES[sizeOf(H)].kg * st.braced; // a deck mount carries a little; a ring carries more
@@ -1041,6 +1051,7 @@ export function stats(s) {
     const o = weaponStats({ ...s, build: w.sub, _carry: fr[k].carry, _pw: fr[k].pw, _dmgLog: fr[k].dmgLog });
     o.brace = fr[k].brace; o.braced = fr[k].braced; o.rate *= fr[k].rateX;
     if (o.alt) { o.alt.brace = o.brace; o.alt.braced = o.braced; o.alt.rate *= fr[k].rateX; }
+    if (fr[k].ground > 0) for (const w of o.alt ? [o, o.alt] : [o]) { w.crit = w.crit + (1 - w.crit) * STANCE.groundCrit * fr[k].ground; w.critLog = (w.critLog || 0) + fr[k].groundLog; w.ground = fr[k].ground; } // Grounded
     return o;
   });
   const armed = W.map((_, k) => k).filter((k) => W[k].head != null);
@@ -1073,6 +1084,7 @@ export const FOES = {
 export const FOE_TRAITS = [
   { at: STAGE_AT[0], id: "heavy", label: "Heavy foes", per: 0.025, answer: "Braced" },
   { at: STAGE_AT[1], id: "cover", label: "Swarms in cover", per: 0.025, answer: "Crossfire" },
+  { at: STAGE_AT[2], id: "plate", label: "Plated foes", per: 0.025, answer: "An XL head, or Grounded" },
 ];
 export const traitLog = (k, n) => { const T = FOE_TRAITS[k]; return T && n > T.at ? T.per * (n - T.at) ** 2 : 0; };
 export const hpAt = (n) => 8 * Math.pow(1.19, n - 1);
@@ -1130,7 +1142,7 @@ export function newFight(n, o = {}) {
   const rush = !!o.rush && isRush(n);
   const foes = rush ? [].concat(spawn(n), spawn(n), spawn(n)) : spawn(n);
   const t = timeFor(n) * (o.time || 1) * (rush ? 1.25 : 1) + (rush ? o.rush : 0) + (isBoss(n) ? o.wardenT || 0 : 0);
-  return { n, foes, t, cd: 0.4, gained: B0(), events: [], rush, hits: 0, hl: hpLog(n) + Math.log10(o.hp || 1), sl: scrapLog(n), heavy: traitLog(0, n), cover: traitLog(1, n) };
+  return { n, foes, t, cd: 0.4, gained: B0(), events: [], rush, hits: 0, hl: hpLog(n) + Math.log10(o.hp || 1), sl: scrapLog(n), heavy: traitLog(0, n), cover: traitLog(1, n), plate: traitLog(2, n) };
 }
 export function fightOpts(s, st) {
   return { hp: s.pacts?.hard ? PACT_HP : 1, time: s.pacts?.swift ? PACT_TIME : 1, rush: pl(s, "ludo") ? 1 + pl(s, "ludo") : 0, wardenT: st?.wardenT || 0 };
@@ -1185,8 +1197,8 @@ function strike(f, st, rand, power = 1, w = st) {
     for (const k in by) if (+k !== sid && now - by[k] <= 1) n++;
     power *= 1 + CROSSFIRE * n;
   }
-  const cut = (f.heavy ? f.heavy * (1 - ((alt ? st.brace : w.brace) || 0)) : 0) + (f.cover && !n ? f.cover : 0); // foe traits past the marks: a shaky stand braces only partly
-  const dmg = Math.min(1e300, w.dmg * power * (crit ? w.critX : 1) * Math.pow(10, (w.dmgExp || 0) - (f.hl || 0) - cut)); // in this wave's units
+  const cut = (f.heavy ? f.heavy * (1 - ((alt ? st.brace : w.brace) || 0)) : 0) + (f.cover && !n ? f.cover : 0) + (f.plate ? f.plate * (1 - plateAnswer(w.hz ?? st.hz, w.ground ?? st.ground)) : 0); // foe traits past the marks: a shaky stand braces only partly
+  const dmg = Math.min(1e300, w.dmg * power * (crit ? w.critX : 1) * Math.pow(10, (w.dmgExp || 0) + (crit ? w.critLog || 0 : 0) - (f.hl || 0) - cut)); // Grounded's crit damage is a power of ten (critLog), so it can't overflow // in this wave's units
   const hit = (foe, d, main) => {
     if (foe.guard > 0) { foe.guard = alt && w.guardBreak ? 0 : foe.guard - 1; f.events.push({ k: "hit", foe, dealt: 0, crit: false, main, guarded: true, alt }); return; } // the guard takes it
     const dealt = hitOn(foe.type === "warden" ? d * (w.warden || 1) : d, foe, w.pierce);
@@ -1202,6 +1214,9 @@ function strike(f, st, rand, power = 1, w = st) {
   if (!alt && (w.alt?.allShot || (crit && w.alt?.critShot))) strike(f, st, rand, 1, w.alt); // Gunblade: a crit cut (or any, overheated) fires a shot at once
 }
 
+// Plated foes (stage 3): small hits glance off. Two things answer it, and either one is enough in part: a bigger head
+// (an M head not at all, an L head about half, an XL head in full) or a Grounded stand (in full from 50%), whose steady, well-aimed hits punch through.
+export const plateAnswer = (hz, ground = 0) => 1 - (1 - clampN(Math.log(Math.max(1, hz || 1)) / Math.log(SIZES.XL.stat), 0, 1)) * (1 - clampN((ground || 0) / 0.5, 0, 1));
 export const STRIKE_CAP = 60;
 // Advance a fight. Returns "won", "lost" or null while it runs.
 export function step(f, st, dt, rand = Math.random) {
