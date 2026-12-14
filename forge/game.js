@@ -299,9 +299,10 @@ function hud3d(dt) {
   if (s.phase === "build") {
     const free = C.slotsOf(s) - s.build.length;
     const B = builderOn();
-    A3.frame({ ...o, phase: "build", ghost: free, view: [], dark: B, scan: B && !held ? { ids: scanIds, z: sizeNow() } : null });
-    cx.fillText(benchLine(), 16, 16);
-    if (B && !held) { drawTags(); const m = slotSel ? "Pick what goes here from the list. Drag to turn the model." : "Click a tag to see what fits there. Drag to turn the model. Esc leaves the builder."; cx.font = `500 11px "Helvetica Neue", Helvetica, Arial, sans-serif`; cx.fillStyle = "#8ea4d8"; cx.fillText(m, (W - cx.measureText(m).width) / 2, H - 34); return; }
+    const pv = B && !held ? previewBuild() : null; // a part being tried from the list: drawn as a ghost where it would go
+    A3.frame({ ...o, phase: "build", ghost: free, view: [], dark: B, still: B, build: pv ? pv.build : s.build, ghostI: pv ? pv.i : -1, scan: B && !held && !pv ? { ids: scanIds, z: sizeNow() } : null });
+    if (!B) cx.fillText(benchLine(), 16, 16);
+    if (B && !held) { drawTags(!!pv); const m = slotSel ? "Hover a part in the list to see it in place, click to fit it. Esc closes the list." : "Point at the model to find open spots; click one to see what fits. Drag to orbit, right-drag or shift-drag to pan, scroll to zoom."; cx.font = `500 11px "Helvetica Neue", Helvetica, Arial, sans-serif`; cx.fillStyle = "#7f93c4"; cx.fillText(m, (W - cx.measureText(m).width) / 2, H - 30); return; }
     const m = held ? `Click a glowing socket to fit the ${heldZ === "M" ? "" : C.SIZES[heldZ].label.toLowerCase() + " "}${label(held).split(" · ")[0].toLowerCase()}. Click it in the list again to fit it automatically. Esc puts it back.`
       : !L.head ? "Every weapon needs a head. Pick one from the shop." : "Pick a module from the shop, then click where it goes. Drag to turn the weapon.";
     cx.fillText(m, (W - cx.measureText(m).width) / 2, H - 34);
@@ -523,13 +524,16 @@ function strikeTap() {
 }
 // At the bench the 3D view takes the pointer: drag to turn the weapon, click a socket to fit a module.
 const benchPointer = () => A3 && s.phase === "build";
-let downAt = null;
+let downAt = null, mouseAt = null;
 cv.addEventListener("pointerdown", (e) => {
   e.preventDefault(); downAt = [e.offsetX, e.offsetY];
-  if (benchPointer()) { cv.setPointerCapture(e.pointerId); A3.pointer("down", e.offsetX, e.offsetY, performance.now()); }
+  if (benchPointer()) { cv.setPointerCapture(e.pointerId); A3.pointer("down", e.offsetX, e.offsetY, performance.now(), e.button === 2 || e.shiftKey); }
   else strikeTap();
 });
-cv.addEventListener("pointermove", (e) => { if (benchPointer()) cv.style.cursor = A3.pointer("move", e.offsetX, e.offsetY, performance.now()) || ""; else cv.style.cursor = ""; });
+cv.addEventListener("contextmenu", (e) => { if (benchPointer()) e.preventDefault(); }); // right-drag pans
+cv.addEventListener("wheel", (e) => { if (!benchPointer()) return; e.preventDefault(); A3.pointer("wheel", 0, e.deltaY * (e.deltaMode === 1 ? 30 : 1), performance.now()); }, { passive: false });
+cv.addEventListener("pointerleave", () => { mouseAt = null; });
+cv.addEventListener("pointermove", (e) => { mouseAt = [e.offsetX, e.offsetY]; if (benchPointer()) cv.style.cursor = A3.pointer("move", e.offsetX, e.offsetY, performance.now()) || ""; else cv.style.cursor = ""; });
 cv.addEventListener("pointerup", (e) => {
   if (!benchPointer()) return;
   A3.pointer("up", e.offsetX, e.offsetY, performance.now());
@@ -586,61 +590,91 @@ function rescan() { // what the shop has that could go somewhere now, at the cho
   const z = sizeNow();
   scanIds = [...Object.keys(C.HEADS), ...Object.keys(C.PARTS), ...(C.stageNow(s) >= 1 ? Object.keys(C.FRAME) : [])].filter((id) => !C.canAdd(s, id, null, z));
 }
-const TAG = { line: "rgba(88,140,255,0.85)", fill: "rgba(42,92,255,0.92)", sel: "rgba(88,140,255,0.16)", text: "#f2f6ff" };
-function drawTags() {
-  const R = A3.slotRects(), placed = [];
+const TAG = { line: "rgba(98,146,255,0.9)", dot: "rgba(98,146,255,0.95)", fill: "#2a5cff", sel: "rgba(98,146,255,0.14)", text: "#f2f6ff" };
+let tagCache = []; // the last spots seen, kept while a ghost is shown (the ghost moves the model a little)
+// Every open spot is a small ring; the one under the pointer (or picked) opens to its box and named tag.
+function drawTags(frozen) {
+  const R = frozen ? tagCache : A3.slotRects();
+  if (!frozen) tagCache = R;
   tagHits = [];
-  cx.font = `600 10.5px "SF Mono", Menlo, Consolas, monospace`; cx.textBaseline = "middle";
-  R.sort((a, b) => a.rect[1] - b.rect[1]);
-  for (const r of R) {
-    const key = r.sock.p + ":" + r.sock.k, sel = key === slotSel;
-    let [x0, y0, x1, y1] = r.rect;
-    const big = x1 - x0 > W * 0.5 || y1 - y0 > H * 0.6; // a part bigger than the view: tag its middle only
-    if (big) { const cxm = (x0 + x1) / 2, cym = (y0 + y1) / 2; x0 = cxm - 24; x1 = cxm + 24; y0 = cym - 24; y1 = cym + 24; }
-    if (x1 - x0 < 14) { const c = (x0 + x1) / 2; x0 = c - 7; x1 = c + 7; } if (y1 - y0 < 14) { const c = (y0 + y1) / 2; y0 = c - 7; y1 = c + 7; }
-    if (sel) { cx.fillStyle = TAG.sel; cx.fillRect(x0, y0, x1 - x0, y1 - y0); }
-    cx.strokeStyle = TAG.line; cx.lineWidth = sel ? 1.5 : 1; cx.setLineDash(sel ? [] : [4, 3]); cx.strokeRect(x0 + 0.5, y0 + 0.5, x1 - x0, y1 - y0); cx.setLineDash([]);
-    const text = `${slotName(r.sock).toUpperCase()} · ${r.ids.length}`, tw = cx.measureText(text).width + 14, th = 18;
-    const edge = W - (W > 900 ? 350 : 8); // clear of the list on the right
-    let tx = x1 + 6, ty = y0; if (tx + tw > edge) tx = x0 - 6 - tw; // beside the box, on whichever side has room
-    for (let g = 0; g < 40 && placed.some((q) => tx < q[2] && tx + tw > q[0] && ty < q[3] && ty + th > q[1]); g++) ty += th + 3; // tags don't overlap: the later one steps down
-    placed.push([tx, ty, tx + tw, ty + th]);
-    if (ty > y0 + 2) { cx.strokeStyle = TAG.line; cx.beginPath(); cx.moveTo(tx < x0 ? tx + tw : tx, ty + th / 2); cx.lineTo(tx < x0 ? x0 : x1, y0 + 6); cx.stroke(); }
-    cx.fillStyle = sel ? "#ffffff" : TAG.fill; cx.fillRect(tx, ty, tw, th);
-    cx.fillStyle = sel ? "#1d47d8" : TAG.text; cx.fillText(text, tx + 7, ty + th / 2 + 0.5);
-    tagHits.push({ key, sock: r.sock, ids: r.ids, tag: [tx, ty, tx + tw, ty + th], box: [x0, y0, x1, y1] });
+  const near = mouseAt && !slotSel ? R.map((r) => { const [x0, y0, x1, y1] = r.rect, dx = Math.max(x0 - mouseAt[0], 0, mouseAt[0] - x1), dy = Math.max(y0 - mouseAt[1], 0, mouseAt[1] - y1), cx0 = (x0 + x1) / 2, cy0 = (y0 + y1) / 2; return { r, d: Math.hypot(dx, dy) * 2 + Math.hypot(mouseAt[0] - cx0, mouseAt[1] - cy0) * 0.25 }; }).sort((a, b) => a.d - b.d)[0] : null;
+  const focus = slotSel ? R.find((r) => r.sock.p + ":" + r.sock.k === slotSel) : near && near.d < 260 ? near.r : null;
+  for (const r of R) { // the rings: where each spot is, quietly
+    const key = r.sock.p + ":" + r.sock.k, [x0, y0, x1, y1] = r.rect, c = [(x0 + x1) / 2, (y0 + y1) / 2];
+    tagHits.push({ key, sock: r.sock, ids: r.ids, dot: c, box: r.rect });
+    if (r === focus) continue;
+    cx.strokeStyle = TAG.dot; cx.lineWidth = 1.5; cx.beginPath(); cx.arc(c[0], c[1], 5, 0, Math.PI * 2); cx.stroke();
+    cx.fillStyle = "rgba(42,92,255,0.35)"; cx.beginPath(); cx.arc(c[0], c[1], 2, 0, Math.PI * 2); cx.fill();
   }
+  if (!focus) return;
+  let [x0, y0, x1, y1] = focus.rect;
+  if (x1 - x0 > W * 0.5 || y1 - y0 > H * 0.6) { const a = (x0 + x1) / 2, b = (y0 + y1) / 2; x0 = a - 30; x1 = a + 30; y0 = b - 30; y1 = b + 30; }
+  if (x1 - x0 < 16) { const c = (x0 + x1) / 2; x0 = c - 8; x1 = c + 8; } if (y1 - y0 < 16) { const c = (y0 + y1) / 2; y0 = c - 8; y1 = c + 8; }
+  cx.fillStyle = TAG.sel; cx.fillRect(x0, y0, x1 - x0, y1 - y0);
+  cx.strokeStyle = TAG.line; cx.lineWidth = 1; cx.setLineDash(slotSel ? [] : [4, 3]); cx.strokeRect(x0 + 0.5, y0 + 0.5, x1 - x0, y1 - y0); cx.setLineDash([]);
+  cx.font = `600 10.5px "SF Mono", Menlo, Consolas, monospace`; cx.textBaseline = "middle";
+  const text = `${slotName(focus.sock).toUpperCase()} · ${focus.ids.length}`, tw = cx.measureText(text).width + 14, th = 18;
+  let tx = x1 + 6, ty = y0; if (tx + tw > W - 8) tx = x0 - 6 - tw;
+  cx.fillStyle = TAG.fill; cx.fillRect(tx, ty, tw, th); cx.fillStyle = TAG.text; cx.fillText(text, tx + 7, ty + th / 2 + 0.5);
   cx.textBaseline = "top";
+  const h = tagHits.find((t) => t.key === focus.sock.p + ":" + focus.sock.k); h.tag = [tx, ty, tx + tw, ty + th]; h.box = [x0, y0, x1, y1];
+  if (slotSel) placePicker(tx, ty, tw);
+}
+function tagAt(x, y) { // the picked spot: its tag or box, else the nearest ring
+  const inR = (r) => r && x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
+  return tagHits.find((t) => inR(t.tag)) || tagHits.map((t) => ({ t, d: Math.hypot(t.dot[0] - x, t.dot[1] - y) })).filter((q) => q.d < 22).sort((a, b) => a.d - b.d)[0]?.t || tagHits.find((t) => t.tag && inR(t.box)) || null;
 }
 window.__tags = () => tagHits.map((t) => ({ ...t, name: slotName(t.sock) })); // for tests
-function tagAt(x, y) {
-  const inR = (r) => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
-  return tagHits.find((t) => inR(t.tag)) || tagHits.filter((t) => inR(t.box)).sort((a, b) => (a.box[2] - a.box[0]) * (a.box[3] - a.box[1]) - (b.box[2] - b.box[0]) * (b.box[3] - b.box[1]))[0] || null;
+// The ghost: the build with the hovered part fitted (on a copy), and where it landed.
+let previewId = null, pvKey = "", pvVal = null;
+function previewBuild() {
+  const t = previewId && slotSel && tagHits.find((h) => h.key === slotSel);
+  if (!t) return null;
+  const key = JSON.stringify([previewId, slotSel, sizeNow(), s.build.length, s.points]);
+  if (key === pvKey) return pvVal;
+  const c = structuredClone(s), n = c.build.length;
+  pvKey = key; pvVal = C.add(c, previewId, t.sock, sizeNow()) ? { build: c.build, i: n } : null;
+  return pvVal;
 }
-function slotPanelHTML() {
-  const bar = `<div class="bld-bar">${C.ready(s) ? `<button class="bld-btn go" data-act="forge">Forge it and fight</button>` : ""}<button class="bld-btn" data-act="builder" data-arg="0">Leave the builder</button></div>`;
-  const z = sizeNow(), open = C.sizesOpen(s);
-  const sizes = open.length > 1 ? `<div class="bld-sizes"><span>Size</span>${open.map((q) => `<button class="${q === z ? "on" : ""}" data-act="size" data-arg="${q}" title="${C.SIZES[q].label}: stats ×${C.SIZES[q].stat}, points ×${C.SIZES[q].cost}">${q}</button>`).join("")}</div>` : "";
+function partsHTML() { // what's fitted: a quiet list on the left, apart from the picker
+  const rows = s.build.map((m, i) => `<li><span class="bld-name">${esc(m.p < 0 ? "Floor" : slotName(m))}</span><span class="bld-what">${esc(C.sizeOf(m))} ${esc(C.FRAME[m.id] ? C.FRAME[m.id].label : label(m.id).split(" · ")[0])}</span><span class="bld-acts">${C.STYLES[m.id] ? `<button class="bld-x" data-act="style" data-arg="${i}" title="Drawn as the figure's ${STYLE_WORD[C.styleOf(s.build, i)]}: click for the next part">◑</button>` : ""}${C.canSpin(m, s.build) ? `<button class="bld-x" data-act="spin" data-arg="${i}" title="Turn it by 15°">↻</button>` : ""}<button class="bld-x" data-act="remove" data-arg="${i}" title="Take it off, with anything fitted to it (full refund)">×</button></span></li>`).join("");
+  return `<details class="bld-parts" ${partsOpen ? "open" : ""}><summary>Fitted parts <em>${s.build.length}</em></summary>${rows ? `<ul>${rows}</ul>` : `<p>Nothing yet.</p>`}</details>`;
+}
+let partsOpen = false;
+function pickerHTML() {
   const t = slotSel && tagHits.find((h) => h.key === slotSel);
-  if (!t) {
-    const fitted = s.build.map((m, i) => `<li><div><b>${esc(C.sizeOf(m))} · ${esc(label(m.id))}</b><small>${esc(m.p < 0 ? "Floor" : slotName(m))}</small></div><span>${C.STYLES[m.id] ? `<button class="bld-x" data-act="style" data-arg="${i}" title="Drawn as the figure's ${STYLE_WORD[C.styleOf(s.build, i)]}: click for the next part">◐</button>` : ""}${C.canSpin(m, s.build) ? `<button class="bld-x" data-act="spin" data-arg="${i}" title="Turn it by 15°">↻</button>` : ""}<button class="bld-x" data-act="remove" data-arg="${i}" title="Take it off, with anything fitted to it (full refund)">×</button></span></li>`).join("");
-    return `${bar}<aside class="bld-panel"><h5>Fitted <em>${esc(countLine().replace(/<[^>]+>/g, ""))}</em></h5>${sizes}${fitted ? `<ul>${fitted}</ul>` : `<p>Nothing yet. Every open spot is tagged on the model.</p>`}</aside>`;
-  }
+  if (!t) return "";
+  const z = sizeNow(), open = C.sizesOpen(s);
+  const sizes = open.length > 1 ? `<div class="pk-sizes">${open.map((q) => `<button class="${q === z ? "on" : ""}" data-act="size" data-arg="${q}" title="${C.SIZES[q].label}: stats ×${C.SIZES[q].stat}, points ×${C.SIZES[q].cost}">${q}</button>`).join("")}</div>` : "";
   const items = t.ids.map((id) => {
     const why = C.canAdd(s, id, t.sock, z), fr = !!C.FRAME[id], cost = C.partCost(id, z);
-    const note = fr ? C.FRAME[id].note : C.describe(id, 0, z);
-    return `<li class="${why ? "off" : ""}"><div><b>${esc(z)} · ${esc(fr ? C.FRAME[id].label : label(id))}</b><small>${esc(why || note)}</small></div><button class="bld-btn" data-act="slotfit" data-arg="${id}" ${why ? "disabled" : ""}>${cost} ${fr ? "fp" : "pt"}</button></li>`;
+    return `<button class="pk-item" data-act="slotfit" data-arg="${id}" data-pv="${id}" ${why ? `disabled title="${esc(why)}"` : `title="${esc(fr ? C.FRAME[id].note : C.describe(id, 0, z))}"`}><b>${esc(fr ? C.FRAME[id].label : label(id).split(" · ")[0])}</b><i>${cost} ${fr ? "fp" : "pt"}</i></button>`;
   }).join("");
-  return `${bar}<aside class="bld-panel"><h5>${esc(slotName(t.sock))} <em>${t.ids.length} fit here</em><button class="bld-x" data-act="slotclose" title="Close (Esc)">×</button></h5>${sizes}<ul>${items}</ul></aside>`;
+  return `<div class="picker" id="picker"><div class="pk-head"><span>Fit at ${esc(slotName(t.sock).toLowerCase())}</span>${sizes}<button class="pk-close" data-act="slotclose" title="Close (Esc)">×</button></div><div class="pk-grid">${items}</div></div>`;
+}
+function placePicker(tx, ty, tw) { // the picker sits beside the spot's tag, kept on screen
+  const el = $("picker"); if (!el) return;
+  const w = el.offsetWidth || 300, h = el.offsetHeight || 200;
+  let x = tx + tw + 10, y = ty - 8;
+  if (x + w > W - 12) x = Math.max(12, tx - w - 10);
+  y = Math.max(52, Math.min(H - h - 48, y));
+  el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
 }
 let lastSlotPanel = "";
 function renderSlotPanel() {
   let el = $("slotPanel");
-  if (!el) { el = document.createElement("div"); el.id = "slotPanel"; document.querySelector(".arena-wrap").appendChild(el); }
+  if (!el) {
+    el = document.createElement("div"); el.id = "slotPanel"; document.querySelector(".arena-wrap").appendChild(el);
+    el.addEventListener("pointerover", (e) => { const b = e.target.closest?.("[data-pv]"); const id = b && !b.disabled ? b.dataset.pv : null; if (id !== previewId) previewId = id; });
+    el.addEventListener("pointerout", (e) => { if (!e.relatedTarget?.closest?.("[data-pv]")) previewId = null; });
+    el.addEventListener("toggle", (e) => { if (e.target.classList?.contains("bld-parts")) partsOpen = e.target.open; }, true);
+  }
   const on = builderOn();
   document.body.classList.toggle("builder", on);
-  const h = on ? slotPanelHTML() : "";
-  if (h !== lastSlotPanel) { el.innerHTML = h; lastSlotPanel = h; }
+  if (!slotSel) previewId = null;
+  const bar = `<div class="bld-top"><span class="bld-line">${esc(benchLine())}</span><span class="bld-view"><button class="bld-btn" data-act="view" data-arg="out" title="Zoom out (scroll)">−</button><button class="bld-btn" data-act="view" data-arg="in" title="Zoom in (scroll)">+</button><button class="bld-btn" data-act="view" data-arg="reset" title="Back to the starting view">Reset view</button></span><span class="bld-go">${C.ready(s) ? `<button class="bld-btn go" data-act="forge">Forge it and fight</button>` : ""}<button class="bld-btn" data-act="builder" data-arg="0">Leave the builder</button></span></div>`;
+  const h = on ? bar + partsHTML() + pickerHTML() : "";
+  if (h !== lastSlotPanel) { const keep = $("picker")?.style.transform; el.innerHTML = h; lastSlotPanel = h; const pk = $("picker"); if (pk && keep) pk.style.transform = keep; }
   el.hidden = !on;
 }
 
@@ -694,7 +728,8 @@ function act(what, arg) {
     case "wsel": benchW = +arg; refresh(); break;
     case "builder": setBuilder(arg !== "0"); break;
     case "slotclose": slotSel = null; renderSlotPanel(); break;
-    case "slotfit": { const t = tagHits.find((h) => h.key === slotSel); if (t && C.add(s, arg, t.sock, sizeNow())) { slotSel = null; restat(); save(); } break; }
+    case "view": A3?.view(arg); break;
+    case "slotfit": { const t = tagHits.find((h) => h.key === slotSel); if (t && C.add(s, arg, t.sock, sizeNow())) { slotSel = null; previewId = null; restat(); save(); } break; }
     case "size": size = arg; held = null; try { localStorage.setItem("dash.forge.size", arg); } catch {} refresh(); break;
     case "spin": if (C.spin(s, +arg)) save(); break;
     case "style": if (C.restyle(s, +arg)) save(); break;
