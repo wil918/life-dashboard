@@ -566,5 +566,14 @@ console.log("overclocks ok");
     assert.ok(C.add(d, "torso", { p: 0, k: "mount1" }, "XL") && C.add(d, "torso", { p: d.build.findIndex((m) => m.id === "torso"), k: "back1" }, "XL"), "a torso on a mount, and one on its back");
     assert.ok(C.frameOf(d).every((x) => Number.isFinite(x.dmgLog)), "no NaN");
   }
+  { // a weapon spine as the body: a flywheel hub carries four legs and two arms
+    const t = C.newState(); t.bestEver = 21000; t.points = 999; t.perks.slots = 5;
+    assert.ok(C.add(t, "flywheel", null, "XL") && C.add(t, "blade", { p: 0, k: "end" }, "XL"), "a spine with a hub");
+    for (let k = 1; k <= 4; k++) { const a = t.build.length; assert.ok(C.add(t, "strut", { p: 0, k: "leg" + k }, "L") && C.add(t, "joint", { p: a, k: "end" }, "L") && C.add(t, "strut", { p: a + 1, k: "end" }, "L") && C.add(t, "foot", { p: a + 2, k: "end" }, "L"), "leg " + k + " from the hub's rim"); }
+    const st = C.stanceOf(t); assert.equal(st.feet.length, 4); assert.ok(st.stance > 0.3, "a spine on four legs stands");
+    const a = t.build.length; assert.ok(C.add(t, "strut", { p: 0, k: "near" }, "L") && C.add(t, "joint", { p: a, k: "end" }, "L") && C.add(t, "strut", { p: a + 1, k: "end" }, "M"), "an arm from the hub's side");
+    const n = t.build.length; assert.ok(C.add(t, "flywheel", { p: a + 2, k: "end" }, "M") && C.add(t, "blade", { p: n, k: "end" }, "M"), "with a weapon");
+    const S = C.stats(t); assert.ok(S.braced && S.streams?.length === 1 && [S, ...S.streams].some((x) => x.arm), "the spine is braced and the arm is a stream");
+  }
   console.log("frames ok");
 }

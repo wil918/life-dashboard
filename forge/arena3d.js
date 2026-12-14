@@ -14,7 +14,7 @@ import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { BokehPass } from "three/addons/postprocessing/BokehPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { openSockets, mainChain, HEADS, synergies, baseOf, markOf, physics, fusionOf, SIZES, sizeOf, FRAME, hasFrame, weaponsOf, stanceOf } from "./core.js";
+import { openSockets, mainChain, HEADS, synergies, baseOf, markOf, physics, fusionOf, SIZES, sizeOf, FRAME, hasFrame, weaponsOf, stanceOf, MODULE_HUBS } from "./core.js";
 
 const BG = 0xeff0f2;
 const BLUE = new THREE.Color(0x4d74ff);
@@ -740,6 +740,16 @@ export function createArena(canvas) {
   const X = new THREE.Vector3(1, 0, 0), DOWN = new THREE.Vector3(0, -1, 0);
   function frameSeat(pid, cid, par, k, ext, f) {
     const pf = par.f || 1, fq = par.fq || new THREE.Quaternion();
+    if (!FRAME[pid] && MODULE_HUBS[pid]) { // a weapon module as a hub: legs on its rim (round the disc), limbs out of its two faces
+      const R = Math.max(par.b.max.y, -par.b.min.y, par.b.max.z, -par.b.min.z), cx = par.len / 2, n = +k.replace("leg", "");
+      if (!Number.isNaN(n) && k.startsWith("leg")) {
+        const a = [-0.65, 0.65, -1.25, 1.25][n - 1] || 0, out = new THREE.Vector3(0, -Math.cos(a), Math.sin(a));
+        const q = new THREE.Quaternion().setFromUnitVectors(X, out.clone().multiplyScalar(0.45).add(DOWN).normalize());
+        return { pos: new THREE.Vector3(cx, -Math.cos(a) * R * 0.9, Math.sin(a) * R * 0.9), q, fq: q.clone() };
+      }
+      const sd = k === "far" ? -1 : 1, q = new THREE.Quaternion().setFromUnitVectors(X, new THREE.Vector3(0, -0.45, sd).normalize());
+      return { pos: new THREE.Vector3(cx, 0, sd * R * 0.9), q, fq: q.clone() };
+    }
     if (pid === "strut" || pid === "joint") { // along the leg: another strut carries on, a foot turns flat to the floor
       const flat = cid === "foot" || !FRAME[cid]; // a foot lies flat; an arm's weapon turns back to face the foes
       const q = flat ? fq.clone().invert() : new THREE.Quaternion();
@@ -795,7 +805,7 @@ export function createArena(canvas) {
       const i = pending.splice(j, 1)[0], m = build[i], par = nodes.get(m.p);
       if (hyb && HEADS[m.id] && HEADS[build[m.p]?.id]) continue; // fused: the second head is part of the hybrid model
       const f = SIZES[sizeOf(m)].scale, vid = hyb && i === hi ? hyb : m.id, ext = sizedExt(extOf(vid, markOf(m.lvl || 0)), f); // two fused heads draw as one hybrid head
-      const jf = Math.min(f, par.f || 1), pid = build[m.p]?.id, onFrame = !!FRAME[pid], isFrame = !!FRAME[m.id];
+      const jf = Math.min(f, par.f || 1), pid = build[m.p]?.id, onFrame = !!FRAME[pid] || (!!MODULE_HUBS[pid] && !!FRAME[m.id]), isFrame = !!FRAME[m.id];
       let jl = 0.46 * jf;
       if (onFrame) {} // frame sockets need no joint: legs and posts are drawn by frameSeat's caller
       else if (m.k === "end" && m.p >= 0) {

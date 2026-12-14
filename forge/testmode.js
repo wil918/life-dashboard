@@ -23,10 +23,11 @@ const STAGES = {
 STAGES.mount = { ...STAGES.endgame, frame: 1 };
 STAGES.platform = { ...STAGES.endgame, frame: 2 };
 STAGES.legs = { ...STAGES.endgame, wave: 5200, frame: 3 };
-STAGES.arms = { ...STAGES.endgame, wave: 10200, frame: 4 };
+STAGES.arms = { ...STAGES.endgame, wave: 10200, frame: 4, shape: "biped" }; // stage 4: the figure on its own legs, no head yet
 STAGES.biped = { ...STAGES.endgame, wave: 20200, frame: 5, shape: "biped" }; // the figure: a torso on its own two legs, arms, a head, a gun on its back
 STAGES.boom = { ...STAGES.endgame, wave: 10200, frame: 4, shape: "boom" }; // a deck with a boom out of each side, and a torso on a mount
-STAGES.head = { ...STAGES.endgame, wave: 20200, frame: 5 };
+STAGES.strider = { ...STAGES.endgame, wave: 20200, frame: 5, shape: "strider" }; // a weapon spine as the body: a flywheel hub on four legs with arms and a lance
+STAGES.head = { ...STAGES.endgame, wave: 20200, frame: 5, shape: "biped" };
 const STARTER = ["standard", "blade", "flywheel", "capacitor", "coil", "lens", "ratchet"];
 // An example frame: a braced ring with one weapon, or a deck on four legs with two rings and a third weapon.
 function frameBuild(s, stage, shape) {
@@ -39,7 +40,13 @@ function frameBuild(s, stage, shape) {
     for (const k of ["leg1", "leg2"]) { C.add(s, "strut", { p: 0, k }, "L"); C.add(s, "joint", null, "L"); C.add(s, "strut", null, "L"); C.add(s, "joint", null, "L"); C.add(s, "foot", null, "L"); }
     for (const k of ["arm1", "arm2"]) { const a = s.build.length; C.add(s, "strut", { p: 0, k }, "L"); C.add(s, "joint", { p: a, k: "end" }, "L"); C.add(s, "strut", { p: a + 1, k: "end" }, "M"); gun({ p: a + 2, k: "end" }, k === "arm1" ? "blade" : "barrel", "M"); }
     { const n = s.build.length; C.add(s, "flywheel", { p: 0, k: "back1" }, X); C.add(s, "barrel", { p: n, k: "end" }, X); }
-    C.add(s, "head", { p: 0, k: "neck" }, "XL");
+    if (stage >= 5) C.add(s, "head", { p: 0, k: "neck" }, "XL");
+    s.build.forEach((m) => { if (m.id === "joint") m.lvl = 60; });
+  } else if (shape === "strider") {
+    const X = bare ? "L" : "XL";
+    C.add(s, "flywheel", null, X); C.add(s, "blade", { p: 0, k: "end" }, X);
+    for (let i = 1; i <= 4; i++) { const a = s.build.length; C.add(s, "strut", { p: 0, k: "leg" + i }, "L"); C.add(s, "joint", { p: a, k: "end" }, "L"); C.add(s, "strut", { p: a + 1, k: "end" }, "L"); C.add(s, "foot", { p: a + 2, k: "end" }, "L"); }
+    for (const k of ["near", "far"]) { const a = s.build.length; C.add(s, "strut", { p: 0, k }, "L"); C.add(s, "joint", { p: a, k: "end" }, "L"); C.add(s, "strut", { p: a + 1, k: "end" }, "M"); gun({ p: a + 2, k: "end" }, "blade", "M"); }
     s.build.forEach((m) => { if (m.id === "joint") m.lvl = 60; });
   } else if (shape === "boom") {
     C.add(s, "deck", null, "XL");
