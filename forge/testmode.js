@@ -47,6 +47,7 @@ function frameBuild(s, stage, shape) {
     C.add(s, "flywheel", null, X); C.add(s, "coil", { p: 0, k: "end" }, X); C.add(s, "flywheel", { p: 1, k: "end" }, X); C.add(s, "blade", { p: 2, k: "end" }, X);
     for (const k of ["leg1", "leg2"]) { leg(0, k); leg(2, k); }
     for (const k of ["near", "far"]) { const a = s.build.length; C.add(s, "strut", { p: 0, k }, "L"); C.add(s, "joint", { p: a, k: "end" }, "L"); C.add(s, "strut", { p: a + 1, k: "end" }, "M"); gun({ p: a + 2, k: "end" }, "blade", "M"); }
+    { const a = s.build.length; C.add(s, "strut", { p: 2, k: "near" }, "L"); C.add(s, "joint", { p: a, k: "end" }, "L"); C.add(s, "strut", { p: a + 1, k: "end" }, "M"); gun({ p: a + 2, k: "end" }, "barrel", "M"); } // the tail: a limb off the rear body ending in a barrel
     s.build.forEach((m) => { if (m.id === "joint") m.lvl = 60; });
   } else if (shape === "boom") {
     C.add(s, "deck", null, "XL");

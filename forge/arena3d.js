@@ -605,12 +605,13 @@ export function createArena(canvas) {
 
   function disposeTree(o) { o.traverse((m) => { if (m.geometry && !m.userData.shared) m.geometry.dispose(); }); }
   loadModels(() => { wkey = ""; });
-  const makePart = (id) => (FRAME[id] ? framePart(id) : HEAD[id] ? HEAD[id](light) : GRIP_LEN[id] ? grip(id, light) : CORE[id](light));
+  const makePart = (id) => (FRAME[id] || id === "arm" ? framePart(id) : HEAD[id] ? HEAD[id](light) : GRIP_LEN[id] ? grip(id, light) : CORE[id](light));
   // Frame parts, blockout shapes until the phase 4 models: at M, scaled with their size. A ring and a deck
   // have their origin at the middle of their top face; a strut runs along x from 0 to len; a foot hangs below 0.
   const FR = { ring: { r: 0.62, h: 0.24 }, deck: { w: 2.4, d: 3.6, h: 0.32 }, strut: 1.25 };
   function framePart(id) {
     const g = new THREE.Group();
+    if (id === "arm") { const m = FRAMEMODELS.get("arm").clone(true); m.scale.set(1, 1.35, 1.35); frameSkin(m, light); g.add(m); return { g, len: FR.strut }; } // the figure's upper arm for a medium strut: an arm limb
     const fm = KIT_FRAME && id !== "deck" ? FRAMEMODELS.get(id) : null; // a kit part: the figure's own model (?kit=1 while its sockets are being fitted)
     if (fm) { const m = fm.clone(true); if (id === "strut" || id === "joint") m.scale.set(1, 1.5, 1.5); /* the render's legs are stout armoured limbs */ frameSkin(m, light); g.add(m); const b = new THREE.Box3().setFromObject(m); return { g, len: id === "strut" ? FR.strut : id === "joint" ? b.max.x : 0 }; }
     if (id === "ring") { // a slewing ring: the flywheel model laid flat as the turntable (as in the renders), else a dark race under a white turntable
@@ -835,7 +836,7 @@ export function createArena(canvas) {
       let mount = holder;
       if (m.k === "field") { mount = new THREE.Group(); holder.add(mount); floats.push(mount); }
       par.holder.add(holder);
-      const p = makePart(m.id), real = isFrame ? null : realPart(vid, markOf(m.lvl || 0), ext, glows[ocTier(oc[m.id]) >= 6 ? 2 : ocTier(oc[m.id])], oc[m.id] || 0, !!m.evo, f);
+      const p = makePart(m.id === "strut" && sizeOf(m) === "M" && FRAMEMODELS.has("arm") && KIT_FRAME ? "arm" : m.id), real = isFrame ? null : realPart(vid, markOf(m.lvl || 0), ext, glows[ocTier(oc[m.id]) >= 6 ? 2 : ocTier(oc[m.id])], oc[m.id] || 0, !!m.evo, f);
       if (real) {
         mount.add(real); disposeTree(p.g);
         real.traverse((c) => {
