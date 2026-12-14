@@ -62,7 +62,6 @@ const ocTier = (n) => OC_TIERS.filter((x) => (n || 0) >= x).length;
 // proportions at one shared scale and meet socket to socket. Until it loads (or with ?blockout=1)
 // the blockout shapes stand in.
 const WEAPON_ON_FRAME = 0.62, DECK_K = 1; // the pelvis at its true size: the figure is built from its own parts
-const TUCK = { thigh: 0.13, shin: 0.11, uarm: 0.12, farm: 0.08 }; // how far the next joint sits back inside a strut's shell (share of its bone): the figure's shells overlap over the knee, ankle and elbow
 const DARK = new URLSearchParams(location.search).get("dark") !== "0";
 const KIT_FRAME = new URLSearchParams(location.search).get("kit") !== "0"; // the figure kit's parts are the default; ?kit=0 shows the old blockouts
 const KIT_DECK = { w: 1.2, d: 2.0, h: 0.22 }; // with the kit models the platform is cut down to the figure's own proportions (legs 1.25 long, torso 1.4 tall at M)
@@ -616,7 +615,7 @@ export function createArena(canvas) {
   let lastShots = 0, lastAlt = 0, muzzleAt = 0, lastShotT = -1, heat = 0, spool = 0, ratchetGo = 0;
 
   function disposeTree(o) { o.traverse((m) => { if (m.geometry && !m.userData.shared) m.geometry.dispose(); }); }
-  loadModels(() => { wkey = ""; });
+  loadModels(() => { wkey = ""; extCache.clear(); }); // a part measured before its model or the kit's bone lengths arrived is measured again
   const makePart = (id) => (FRAME[id.split(":")[0]] ? framePart(id) : HEAD[id] ? HEAD[id](light) : GRIP_LEN[id] ? grip(id, light) : CORE[id](light));
   // Frame parts, blockout shapes until the phase 4 models: at M, scaled with their size. A ring and a deck
   // have their origin at the middle of their top face; a strut runs along x from 0 to len; a foot hangs below 0.
@@ -776,21 +775,20 @@ export function createArena(canvas) {
       return { pos: new THREE.Vector3(cx, 0, sd * R * 0.9), q, fq: q.clone(), arm: true };
     }
     if (pid === "strut" || pid === "joint") { // along the leg: another strut carries on, a foot turns flat to the floor
-      const end = par.len * (1 - (pid === "strut" ? TUCK[par.style] || 0 : 0)); // the next joint tucks into the shell, so knees and elbows read closed
       if (pid === "joint" && cid === "strut" && par.leg) { // a knee: the lower leg bends down, so a leg splays out and then drops, like the render's spider legs
         const dir = X.clone().applyQuaternion(fq), nd = dir.multiplyScalar(0.8).add(DOWN.clone().multiplyScalar(1.3)).normalize().applyQuaternion(fq.clone().invert());
         const q = new THREE.Quaternion().setFromUnitVectors(X, nd);
-        return { pos: new THREE.Vector3(end, 0, 0), q, fq: fq.clone().multiply(q) };
+        return { pos: new THREE.Vector3(par.len, 0, 0), q, fq: fq.clone().multiply(q) };
       }
       if (pid === "joint" && cid === "strut" && par.arm && armed) { // an elbow: the forearm folds forward and down, as the renders hold their weapons
         const out = X.clone().applyQuaternion(fq); out.x = 0; out.y = 0; // keep a little of the arm's sideways lean
         const nd = new THREE.Vector3(0.72, -0.68, 0).add(out.multiplyScalar(0.1)).normalize().applyQuaternion(fq.clone().invert());
         const q = new THREE.Quaternion().setFromUnitVectors(X, nd);
-        return { pos: new THREE.Vector3(end, 0, 0), q, fq: fq.clone().multiply(q) };
+        return { pos: new THREE.Vector3(par.len, 0, 0), q, fq: fq.clone().multiply(q) };
       }
       const flat = cid === "foot" || !FRAME[cid]; // a foot lies flat; an arm's weapon turns back to face the foes
       const q = flat ? fq.clone().invert() : new THREE.Quaternion();
-      return { pos: new THREE.Vector3(end, 0, 0), q, fq: flat ? new THREE.Quaternion() : fq.clone() };
+      return { pos: new THREE.Vector3(par.len, 0, 0), q, fq: flat ? new THREE.Quaternion() : fq.clone() };
     }
     const s = frameSock(pid, k, par.r || 0); if (!s) return null;
     const at = s.at.clone().multiplyScalar(pf), hq = fq, W = (v) => v.clone().applyQuaternion(hq);
@@ -896,7 +894,7 @@ export function createArena(canvas) {
         const ticks = Math.min(15, Math.floor(peak / 2)); // a light for every two grades ever reached
         if (!real) for (let t = 0; t < ticks; t++) p.g.add(box(0.06, 0.16, 0.03, light, 0.2 + t * 0.12 + (baseOf(m.id) === "blade" ? 0.9 : 0.4), -0.12, m.id === "weight" ? 0.62 : m.id === "cleaver" ? 0.4 : 0.26, 0.01));
       }
-      nodes.set(i, { holder, mount, style: STYLES[m.id] ? styleOf(build, i) : null, len: ext.len, b: ext.b, sock: ext.sock, model: !!ext.model, f, fq: fs?.fq || par.fq, leg: fs?.leg ?? par.leg, arm: fs?.arm ?? par.arm, mir, r: m.r || 0 });
+      nodes.set(i, { holder, mount, len: ext.len, b: ext.b, sock: ext.sock, model: !!ext.model, f, fq: fs?.fq || par.fq, leg: fs?.leg ?? par.leg, arm: fs?.arm ?? par.arm, mir, r: m.r || 0 });
     }
     let plan = null;
     if (W && build.some((m) => m.p < 0 && FRAME[m.id])) { // the stance on the floor: the outline of the feet, and where the weight leans
