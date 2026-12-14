@@ -300,7 +300,7 @@ function hud3d(dt) {
     const free = C.slotsOf(s) - s.build.length;
     const B = builderOn();
     const pv = B && !held ? previewBuild() : null; // a part being tried from the list: drawn as a ghost where it would go
-    A3.frame({ ...o, phase: "build", ghost: free, view: [], dark: B, still: B, build: pv ? pv.build : s.build, ghostI: pv ? pv.i : -1, scan: B && !held && !pv ? { ids: scanIds, z: sizeNow() } : null });
+    A3.frame({ ...o, phase: "build", ghost: free, view: [], dark: B, still: B, build: pv ? pv.build : s.build, ghostI: pv ? pv.i : [], scan: B && !held && !pv ? { ids: scanIds, z: sizeNow() } : null });
     if (!B) cx.fillText(benchLine(), 16, 16);
     if (B && !held) { drawTags(!!pv); const m = slotSel ? "Hover a part in the list to see it in place, click to fit it. Esc closes the list." : "Point at the model to find open spots; click one to see what fits. Drag to orbit, right-drag or shift-drag to pan, scroll to zoom."; cx.font = `500 11px "Helvetica Neue", Helvetica, Arial, sans-serif`; cx.fillStyle = "#7f93c4"; cx.fillText(m, (W - cx.measureText(m).width) / 2, H - 30); return; }
     const m = held ? `Click a glowing socket to fit the ${heldZ === "M" ? "" : C.SIZES[heldZ].label.toLowerCase() + " "}${label(held).split(" · ")[0].toLowerCase()}. Click it in the list again to fit it automatically. Esc puts it back.`
@@ -560,6 +560,23 @@ function setPush(on) { s.push = on; $("push").checked = on; if (on) $("banner").
 // and how many things fit; a click on the tag lists them, and a pick fits it there.
 let builder = (() => { try { return localStorage.getItem("dash.forge.builder") !== "0"; } catch { return true; } })();
 let slotSel = null, scanIds = [], tagHits = [];
+let sym = (() => { try { return JSON.parse(localStorage.getItem("dash.forge.sym")) || {}; } catch { return {}; } })(); // mirror toggles: { z, x, y }
+const symAxes = () => ["z", "x", "y"].filter((a) => sym[a]);
+function fitMirrored(st, id, sock, z) { // fit a part, then its mirror images across the axes turned on (a part on the centre line stays single)
+  const n = st.build.length;
+  if (!C.add(st, id, sock, z)) return null;
+  const at = [n];
+  if (sock.p >= 0) for (const m of C.mirrorSockets(st.build, sock, symAxes())) { const k = st.build.length; if (!C.canAdd(st, id, m, z) && C.add(st, id, m, z)) { if (st.build[n].v) st.build[k].v = st.build[n].v; at.push(k); } }
+  return at;
+}
+function removeMirrored(i) { // take a part off, and its mirrors with it
+  const axes = symAxes();
+  if (builderOn() && axes.length) { const subs = [[]]; for (const a of axes) for (const x of subs.slice()) subs.push([...x, a]); for (const sub of subs) { if (!sub.length) continue; const j = C.mirrorOf(s.build, i, sub); if (j >= 0 && j !== i) s.build[j]._rm = true; } }
+  if (!C.remove(s, i)) return false;
+  for (let g = 0, j; g < 8 && (j = s.build.findIndex((m) => m._rm)) >= 0; g++) C.remove(s, j);
+  s.build.forEach((m) => delete m._rm);
+  return true;
+}
 const builderOn = () => builder && !!A3 && s.phase === "build";
 function setBuilder(on) {
   builder = on; slotSel = null;
@@ -630,15 +647,16 @@ let previewId = null, pvKey = "", pvVal = null;
 function previewBuild() {
   const t = previewId && slotSel && tagHits.find((h) => h.key === slotSel);
   if (!t) return null;
-  const key = JSON.stringify([previewId, slotSel, sizeNow(), s.build.length, s.points]);
+  const key = JSON.stringify([previewId, slotSel, sizeNow(), s.build.length, s.points, symAxes()]);
   if (key === pvKey) return pvVal;
-  const c = structuredClone(s), n = c.build.length;
-  pvKey = key; pvVal = C.add(c, previewId, t.sock, sizeNow()) ? { build: c.build, i: n } : null;
+  let c = null, at = null;
+  try { c = structuredClone(s); at = fitMirrored(c, previewId, t.sock, sizeNow()); } catch (e) { console.warn("Forge: preview failed", e); }
+  pvKey = key; pvVal = at ? { build: c.build, i: at } : null;
   return pvVal;
 }
 function partsHTML() { // what's fitted: a quiet list on the left, apart from the picker
   const rows = s.build.map((m, i) => `<li><span class="bld-name">${esc(m.p < 0 ? "Floor" : slotName(m))}</span><span class="bld-what">${esc(C.sizeOf(m))} ${esc(C.FRAME[m.id] ? C.FRAME[m.id].label : label(m.id).split(" · ")[0])}</span><span class="bld-acts">${C.STYLES[m.id] ? `<button class="bld-x" data-act="style" data-arg="${i}" title="Drawn as the figure's ${STYLE_WORD[C.styleOf(s.build, i)]}: click for the next part">◑</button>` : ""}${C.canSpin(m, s.build) ? `<button class="bld-x" data-act="spin" data-arg="${i}" title="Turn it by 15°">↻</button>` : ""}<button class="bld-x" data-act="remove" data-arg="${i}" title="Take it off, with anything fitted to it (full refund)">×</button></span></li>`).join("");
-  return `<details class="bld-parts" ${partsOpen ? "open" : ""}><summary>Fitted parts <em>${s.build.length}</em></summary>${rows ? `<ul>${rows}</ul>` : `<p>Nothing yet.</p>`}</details>`;
+  return `<details class="bld-parts" ${partsOpen ? "open" : ""}><summary>Fitted parts <em>${s.build.length}</em></summary>${rows ? `<ul>${rows}</ul>` : `<p>Nothing yet.</p>`}${rows ? `<p><button class="bld-btn" data-act="copybuild" title="Copies this build as text, to paste into a bug report">Copy build</button></p>` : ""}</details>`;
 }
 let partsOpen = false;
 function pickerHTML() {
@@ -672,7 +690,7 @@ function renderSlotPanel() {
   const on = builderOn();
   document.body.classList.toggle("builder", on);
   if (!slotSel) previewId = null;
-  const bar = `<div class="bld-top"><span class="bld-line">${esc(benchLine())}</span><span class="bld-view"><button class="bld-btn" data-act="view" data-arg="out" title="Zoom out (scroll)">−</button><button class="bld-btn" data-act="view" data-arg="in" title="Zoom in (scroll)">+</button><button class="bld-btn" data-act="view" data-arg="reset" title="Back to the starting view">Reset view</button></span><span class="bld-go">${C.ready(s) ? `<button class="bld-btn go" data-act="forge">Forge it and fight</button>` : ""}<button class="bld-btn" data-act="builder" data-arg="0">Leave the builder</button></span></div>`;
+  const bar = `<div class="bld-top"><span class="bld-line">${esc(benchLine())}</span><span class="bld-sym" title="Mirror: everything you fit is copied across each axis turned on; a part on the centre line stays single">Mirror ${[["z", "Left–right"], ["x", "Front–back"], ["y", "Top–bottom"]].map(([a, w]) => `<button class="bld-btn${sym[a] ? " on" : ""}" data-act="sym" data-arg="${a}" aria-pressed="${!!sym[a]}">${w}</button>`).join("")}</span><span class="bld-view"><button class="bld-btn" data-act="view" data-arg="out" title="Zoom out (scroll)">−</button><button class="bld-btn" data-act="view" data-arg="in" title="Zoom in (scroll)">+</button><button class="bld-btn" data-act="view" data-arg="reset" title="Back to the starting view">Reset view</button></span><span class="bld-go">${C.ready(s) ? `<button class="bld-btn go" data-act="forge">Forge it and fight</button>` : ""}<button class="bld-btn" data-act="builder" data-arg="0">Leave the builder</button></span></div>`;
   const h = on ? bar + partsHTML() + pickerHTML() : "";
   if (h !== lastSlotPanel) { const keep = $("picker")?.style.transform; el.innerHTML = h; lastSlotPanel = h; const pk = $("picker"); if (pk && keep) pk.style.transform = keep; }
   el.hidden = !on;
@@ -724,12 +742,14 @@ function act(what, arg) {
       held = null;
       if (C.add(s, arg, null, sizeNow())) { if (s.phase === "fight") setPush(true); restat(); save(); } else refresh();
       break;
-    case "remove": if (C.remove(s, +arg)) restat(); break;
+    case "remove": if (removeMirrored(+arg)) restat(); break;
+    case "sym": sym = { ...sym, [arg]: !sym[arg] }; try { localStorage.setItem("dash.forge.sym", JSON.stringify(sym)); } catch { /* storage blocked */ } pvKey = ""; refresh(); break;
     case "wsel": benchW = +arg; refresh(); break;
     case "builder": setBuilder(arg !== "0"); break;
     case "slotclose": slotSel = null; renderSlotPanel(); break;
     case "view": A3?.view(arg); break;
-    case "slotfit": { const t = tagHits.find((h) => h.key === slotSel); if (t && C.add(s, arg, t.sock, sizeNow())) { slotSel = null; previewId = null; restat(); save(); } break; }
+    case "copybuild": navigator.clipboard?.writeText(JSON.stringify(s.build)).catch(() => {}); break;
+    case "slotfit": { const t = tagHits.find((h) => h.key === slotSel); if (t && fitMirrored(s, arg, t.sock, sizeNow())) { slotSel = null; previewId = null; restat(); save(); } break; }
     case "size": size = arg; held = null; try { localStorage.setItem("dash.forge.size", arg); } catch {} refresh(); break;
     case "spin": if (C.spin(s, +arg)) save(); break;
     case "style": if (C.restyle(s, +arg)) save(); break;

@@ -1652,3 +1652,40 @@ export function fallbackName(s, rand = Math.random) {
   const ids = Object.keys(TRAITS), trait = pick(ids), T = TRAITS[trait];
   return { name, epithet: pick(E), lore: "", trait, value: T.lo + Math.floor(rand() * (T.hi - T.lo + 1)), source: "local" };
 }
+
+// ---------- symmetry: the builder's mirror toggles ----------
+// Each axis swaps socket names: left-right (z) swaps the sides, front-back (x) swaps the front legs for the back
+// ones, top-bottom (y) swaps top and bottom. A part's mirror is found by mirroring every socket on its path from
+// the floor: a path that maps onto itself is on the centre line, so the part stays single.
+export const MIRROR = {
+  z: { hip1: "hip2", arm1: "arm2", side1: "side2", back1: "back2", mount1: "mount2", mount3: "mount4", leg1: "leg2", leg3: "leg4", near: "far" },
+  x: { leg1: "leg3", leg2: "leg4" },
+  y: { top: "bottom" },
+};
+const mirrorKey = (pid, k, ax) => { if (pid === "ring") return k; const M = MIRROR[ax]; for (const [a, b] of Object.entries(M)) { if (k === a) return b; if (k === b) return a; } return k; };
+function pathOf(build, i) { const path = []; for (let j = i, g = 0; j >= 0 && g < 200; j = build[j].p, g++) path.unshift(j); return path; }
+// The part at the mirror of part i across the given axes (an array like ["z"]), or -1 if there is none yet.
+export function mirrorOf(build, i, axes) {
+  if (i < 0) return i;
+  let cur = -1;
+  for (const j of pathOf(build, i)) {
+    const m = build[j], pid = m.p >= 0 ? build[m.p].id : null;
+    let k = m.k; for (const ax of axes) k = mirrorKey(pid, k, ax);
+    const next = build.findIndex((x) => x.p === cur && x.k === k);
+    if (next < 0) return -1;
+    cur = next;
+  }
+  return cur;
+}
+// Every mirror image of a socket {p, k} for the axes turned on, without the socket itself or repeats.
+export function mirrorSockets(build, sock, axes) {
+  const out = [], seen = new Set([sock.p + ":" + sock.k]);
+  const subsets = [[]]; for (const a of axes) for (const s of subsets.slice()) subsets.push([...s, a]);
+  for (const sub of subsets) {
+    if (!sub.length) continue;
+    const p = mirrorOf(build, sock.p, sub); if (p === -1 && sock.p !== -1) continue;
+    let k = sock.k; for (const ax of sub) k = mirrorKey(p >= 0 ? build[p].id : null, k, ax);
+    const key = p + ":" + k; if (seen.has(key)) continue; seen.add(key); out.push({ p, k });
+  }
+  return out;
+}
