@@ -10,6 +10,8 @@ out = sys.argv[1]
 kit.load(cache=os.environ.get("KITCACHE", "/tmp/kit.blend"))
 K, J, SEGS = kit.K, kit.J, kit.M.SEGS
 CAP = int(os.environ.get("CAP", "4800"))
+CAPS = {"frame_head": 40000, "frame_torso": 24000, "frame_deck": 16000, "frame_foot": 6000}   # the figure is looked at close up: the head and shells keep their shape
+cap = lambda name: CAPS.get(name, 9000 if name.startswith("frame_strut") else CAP)
 # kit (Z up, front -Y) -> game (x forward, y up, z side; z = -x_kit) -> Blender's exporter axes (x, -z, y)
 def game(p): return V((-p.y, p.z, -p.x))
 def blender(g): return V((g.x, -g.z, g.y))
@@ -29,7 +31,7 @@ def build(name, groups, place):
     bpy.context.view_layer.objects.active = new[0]; bpy.ops.object.join()
     ob = bpy.context.view_layer.objects.active; ob.name = name; ob.data.name = name
     full = sum(len(p.vertices) - 2 for p in ob.data.polygons)
-    d = ob.modifiers.new("d", "DECIMATE"); d.ratio = min(1, CAP / max(full, 1)); d.use_collapse_triangulate = True
+    d = ob.modifiers.new("d", "DECIMATE"); d.ratio = min(1, cap(name) / max(full, 1)); d.use_collapse_triangulate = True
     bpy.ops.object.modifier_apply(modifier="d")
     print(name, "tris", sum(len(p.vertices) - 2 for p in ob.data.polygons), "size", [round(x, 2) for x in (max(blender(p).x for p in pts) - min(blender(p).x for p in pts),)])
     return ob
@@ -67,23 +69,25 @@ def build_rot(name, groups, origin, direction, scale, shift_min_x=False):
     bpy.context.view_layer.objects.active = new[0]; bpy.ops.object.join()
     ob = bpy.context.view_layer.objects.active; ob.name = name; ob.data.name = name
     full = sum(len(p.vertices) - 2 for p in ob.data.polygons)
-    dm = ob.modifiers.new("d", "DECIMATE"); dm.ratio = min(1, CAP / max(full, 1)); dm.use_collapse_triangulate = True
+    dm = ob.modifiers.new("d", "DECIMATE"); dm.ratio = min(1, cap(name) / max(full, 1)); dm.use_collapse_triangulate = True
     bpy.ops.object.modifier_apply(modifier="d")
     print(name, "x extent", round(max(p.x for p in pts) - min(p.x for p in pts), 2), "y", round(max(p.y for p in pts) - min(p.y for p in pts), 2), "z", round(max(p.z for p in pts) - min(p.z for p in pts), 2))
     return ob
-# Every limb part of the figure, armour on, each a style of the game's strut (baked to the strut's length, 1.25 at M)
-# or actuator (true proportions: a joint at its owner's native size is baked at M).
-STRUTS = {"thigh": ("thighL", "A:thighL"), "shin": ("shinL", "A:calfL"), "uarm": ("uarmL", "A:upperarmL"), "farm": ("farmL", "A:forearmL")}
-for k, (seg, arm) in STRUTS.items():
-    sa, sb = SEGS[seg][2], SEGS[seg][3]
-    _d = game(sb - sa).normalized(); _p = [(game(o.matrix_world @ V(c)) - game(sa)).dot(_d) for g in (seg, arm) for o in K[g].objects for c in o.bound_box]
-    build_rot("frame_strut_" + k, [seg, arm], sa, sb - sa, STRUT / (max(_p) - min(_p)), shift_min_x=True)   # the whole part, armour and all, is one strut long
-JOINTS = {"hip": ("j:hipL", "thighL", "thigh"), "knee": ("j:kneeL", "shinL", "shin"), "ankle": ("j:ankleL", "footL", "foot"),
-          "shoulder": ("j:shoulderL", "uarmL", "uarm"), "elbow": ("j:elbowL", "farmL", "farm"), "wrist": ("j:wristL", "farmL", "farm"), "waist": ("j:waist", "chest", "pelvis")}
-for k, (grp, seg, own) in JOINTS.items():
-    d = SEGS[seg][3] - SEGS[seg][2]
-    if k == "wrist": d = SEGS[seg][3] - SEGS[seg][2]
-    build_rot("frame_joint_" + k, [grp], J[grp[2:]], d, U / kit.SIZE[kit.NATIVE[own]], shift_min_x=True)
+# Every limb part of the figure, armour on, at the figure's true scale (baked at M: U / its native size), so a
+# figure built from them in the game has the figure's own proportions. A strut's origin is the joint it hangs
+# from (its bone runs along +x to the next joint: BONES gives that length at M); an actuator is centred on its pivot.
+STRUTS = {"thigh": ("thighL", "A:thighL", "hipL", "kneeL"), "shin": ("shinL", "A:calfL", "kneeL", "ankleL"),
+          "uarm": ("uarmL", "A:upperarmL", "shoulderL", "elbowL"), "farm": ("farmL", "A:forearmL", "elbowL", "wristL")}
+BONES = {}
+for k, (seg, arm, j0, j1) in STRUTS.items():
+    sc = U / kit.SIZE[kit.NATIVE[k]]
+    build_rot("frame_strut_" + k, [seg, arm], J[j0], J[j1] - J[j0], sc)
+    BONES[k] = (game(J[j1]) - game(J[j0])).length * sc
+JOINTS = {"hip": ("j:hipL", "hipL", "kneeL", "thigh"), "knee": ("j:kneeL", "kneeL", "ankleL", "shin"), "ankle": ("j:ankleL", "ankleL", None, "foot"),
+          "shoulder": ("j:shoulderL", "shoulderL", "elbowL", "uarm"), "elbow": ("j:elbowL", "elbowL", "wristL", "farm"), "wrist": ("j:wristL", "wristL", None, "farm"), "waist": ("j:waist", "waist", None, "pelvis")}
+for k, (grp, j0, j1, own) in JOINTS.items():
+    d = J[j1] - J[j0] if j1 else (V((0, 0, -1)) if k != "waist" else V((0, 0, 1)))   # a wrist/ankle points on down the limb, the waist up the body
+    build_rot("frame_joint_" + k, [grp], J[j0], d, U / kit.SIZE[kit.NATIVE[own]])
 # foot: origin at the ankle, upright (the kit's own axes)
 an = J["ankleL"]
 build("frame_foot", ["footL", "A:footL"], lambda pts, objs: (at(an), f_bone))
@@ -106,7 +110,10 @@ cx, cz = (clo.x + chi.x) / 2, (clo.z + chi.z) / 2
 hip = game(J["hipL"]); sh = game(J["shoulderL"]); wst = game(J["waist"])
 info = {"deck": {"w": (phi.z - plo.z) * bd, "d": (phi.x - plo.x) * bd, "h": (phi.y - plo.y) * bd, "hipY": (hip.y - phi.y) * bd, "hipZ": (abs(hip.z - (plo.z + phi.z) / 2)) * bd, "hipX": (hip.x - (plo.x + phi.x) / 2) * bd},
         "torso": {"h": (chi.y - clo.y) * bt, "w": (chi.z - clo.z) * bt, "shoulderY": (sh.y - clo.y) * bt, "shoulderZ": abs(sh.z - cz) * bt, "shoulderX": (sh.x - cx) * bt},
-        "head": {"h": (hhi.y - hlo.y) * bh}, "unit": U}
+        "head": {"h": (hhi.y - hlo.y) * bh}, "unit": U, "bones": BONES}
+pcx, pcz = (plo.x + phi.x) / 2, (plo.z + phi.z) / 2
+info["deck"].update({"waistX": (cx - pcx) * bd, "waistY": (clo.y - phi.y) * bd, "waistJX": (wst.x - pcx) * bd, "waistJY": (wst.y - phi.y) * bd})   # where the chest stands on the pelvis, and the waist pivot
+info["torso"].update({"neckX": ((hlo.x + hhi.x) / 2 - cx) * bt, "neckY": (hlo.y - clo.y) * bt})   # where the head sits on the chest
 json.dump(info, open(out.replace(".glb", ".json"), "w"), indent=1); print(info)
 for o in list(bpy.data.objects):
     if not o.name.startswith("frame_") or "_" in o.name[6:] and not o.name.startswith("frame_") : bpy.data.objects.remove(o)

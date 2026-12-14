@@ -70,11 +70,12 @@ function frameBuild(s, stage, shape) {
     chain(rear, "leg1", leg); chain(rear, "leg2", leg); chain(front, "leg3", leg); chain(front, "leg4", leg);
     for (const k of ["near", "far"]) { const e = chain(neck, k, [["joint", Z, "shoulder"], ["strut", Z, "uarm"], ["joint", Z, "elbow"], ["strut", "M", "farm"]]); if (e >= 0) line({ p: e, k: "end" }, "S", [], "sabre"); }
     const t = chain(rear, "top", [["strut", Z, "uarm"], ["joint", Z, "knee"], ["strut", "M", "farm"]]); if (t >= 0) line({ p: t, k: "end" }, "S", [["flywheel"]], "barrel"); // the tail, a sting ending in a barrel
-  } else if (shape === "biped") { // the figure: torso, hips, legs, shoulders, arms, head
-    const t = add("torso", null, "XL");
-    for (const k of ["leg1", "leg2"]) chain(t, k, [["joint", "L", "hip"], ["strut", "L", "thigh"], ["joint", "L", "knee"], ["strut", "L", "shin"], ["joint", "L", "ankle"], ["foot", "L"]]);
-    for (const k of ["arm1", "arm2"]) { const e = chain(t, k, [["joint", "L", "shoulder"], ["strut", "L", "uarm"], ["joint", "L", "elbow"], ["strut", "M", "farm"]]); if (e >= 0) line({ p: e, k: "end" }, "S", [["flywheel"]], k === "arm1" ? "rifle" : "sabre"); }
-    if (stage >= 5) add("head", { p: t, k: "neck" }, "XL");
+  } else if (shape === "biped") { // the figure (mech11 / the lineup's fifth): pelvis, waist, chest, head; hip, thigh, knee, shin, ankle, foot; shoulder, upper arm, elbow, forearm, wrist; each at the figure's own size
+    const d = add("deck", null, "XL");
+    for (const k of ["hip1", "hip2"]) chain(d, k, [["joint", "L", "hip"], ["strut", "L", "thigh"], ["joint", "L", "knee"], ["strut", "L", "shin"], ["joint", "L", "ankle"], ["foot", "L"]]);
+    const t = add("torso", { p: d, k: "waist" }, "XL");
+    for (const k of ["arm1", "arm2"]) { const e = chain(t, k, [["joint", "M", "shoulder"], ["strut", "M", "uarm"], ["joint", "M", "elbow"], ["strut", "M", "farm"], ["joint", "M", "wrist"]]); if (e >= 0 && k === "arm1" && !bare) line({ p: e, k: "end" }, "S", [["flywheel"]], "rifle"); /* a small gun in the hand, to the figure's scale */ }
+    if (stage >= 5) add("head", { p: t, k: "neck" }, "L");
   } else if (shape === "gunship") { // endgame.py: hips on two bird legs, the torso over them, rifle arms, a sabre pair off the hips, a laser out of the back, the head on the neck
     const d = add("deck", null, "XL");
     for (const k of ["leg1", "leg2"]) chain(d, k, [["strut", "L", "thigh"], ["joint", "L", "knee"], ["strut", "L", "shin"], ["foot", "L"]]);
