@@ -65,6 +65,15 @@ const WEAPON_ON_FRAME = 0.62, DECK_K = 1; // the pelvis at its true size: the fi
 const DARK = new URLSearchParams(location.search).get("dark") !== "0";
 const KIT_FRAME = new URLSearchParams(location.search).get("kit") !== "0"; // the figure kit's parts are the default; ?kit=0 shows the old blockouts
 const KIT_DECK = { w: 1.2, d: 2.0, h: 0.22 }; // with the kit models the platform is cut down to the figure's own proportions (legs 1.25 long, torso 1.4 tall at M)
+// The figure kit was baked part by part at its own size letter (pelvis and chest XL, legs and head L, arms M), so the same
+// letter drew the pelvis 2.5 times smaller than the arm. Every kit part is now grown to the figure's own size at M: a
+// figure built all at M has the figure's proportions, and a bigger letter is a bigger part.
+const NATIVE_K = { deck: 2.5, torso: 2.5, joint_waist: 2.5, head: 1.6, foot: 1.6, strut_thigh: 1.6, strut_shin: 1.6, joint_hip: 1.6, joint_knee: 1.6, joint_ankle: 1.6 };
+const nativeK = (k) => NATIVE_K[k] || 1;
+function nativeInfo(j) {
+  const mul = (o, k) => { const r = {}; for (const [n, v] of Object.entries(o || {})) r[n] = typeof v === "number" ? v * k : v; return r; };
+  return { ...j, deck: mul(j.deck, 2.5), torso: mul(j.torso, 2.5), head: mul(j.head, 1.6), bones: { ...j.bones, thigh: j.bones.thigh * 1.6, shin: j.bones.shin * 1.6 } };
+}
 let FINFO = null; // models/frame.json: the kit parts' own sizes and joints (shoulder height, neck), at M size
 const MODELS = new Map(), JOINTS = new Map(), FRAMEMODELS = new Map(); // FRAMEMODELS: the figure kit's own parts as frame parts (models/frame.glb)
 const K = 1.2; // model units to arena units
@@ -86,10 +95,13 @@ function loadModels(onReady) {
     }
     modelsReady = true; onReady();
   }, undefined, () => { modelsReady = false; });
-  fetch(new URL("./models/frame.json", import.meta.url)).then((r) => r.json()).then((j) => { FINFO = j; if (j.deck) Object.assign(KIT_DECK, { w: j.deck.d * 1.4 * DECK_K, d: j.deck.w * 1.15 * DECK_K, h: j.deck.h * 0.7 * DECK_K }); /* the platform is the pelvis itself: legs and mounts sit on it */ onReady(); }).catch(() => {});
+  fetch(new URL("./models/frame.json", import.meta.url)).then((r) => r.json()).then((j) => { FINFO = nativeInfo(j); if (j.deck) Object.assign(KIT_DECK, { w: j.deck.d * 1.4 * DECK_K, d: j.deck.w * 1.15 * DECK_K, h: j.deck.h * 0.7 * DECK_K }); /* the platform is the pelvis itself: legs and mounts sit on it */ onReady(); }).catch(() => {});
   new GLTFLoader().load(new URL("./models/frame.glb", import.meta.url).href, (gl) => { // deck = pelvis, torso = chest, strut = thigh, joint = knee, foot, head
     gl.scene.traverse((o) => { if (/^frame_[a-z_]+$/.test(o.name)) FRAMEMODELS.set(o.name.slice(6), o); });
-    for (const o of FRAMEMODELS.values()) { o.removeFromParent(); o.position.set(0, 0, 0); o.updateMatrixWorld(true); o.traverse((m) => { m.userData.shared = true; }); }
+    for (const [k, o] of [...FRAMEMODELS]) { // each kit part was baked at its own size letter (the pelvis at XL, the thigh at L): grow it so that M is the figure's own size, for every part alike
+      o.removeFromParent(); o.position.set(0, 0, 0); o.traverse((m) => { m.userData.shared = true; });
+      const w = new THREE.Group(); w.name = o.name; o.scale.setScalar(nativeK(k)); w.add(o); w.updateMatrixWorld(true); FRAMEMODELS.set(k, w);
+    }
     onReady();
   }, undefined, () => {});
 }
@@ -589,7 +601,7 @@ export function createArena(canvas) {
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body); scene.add(root);
   let echo = null; // a frosted copy of the weapon that fights beside it (Ottilie)
-  let wkey = "", parts = { spins: [], rotors: [], floats: [], tip: new THREE.Object3D(), tip2: new THREE.Object3D(), size: new THREE.Vector3(1, 1, 1), center: new THREE.Vector3() }, markers = [];
+  let wkey = "", parts = { spins: [], rotors: [], floats: [], tip: new THREE.Object3D(), tip2: new THREE.Object3D(), size: new THREE.Vector3(1, 1, 1), center: new THREE.Vector3() }, markers = [], slots = [];
   // the gun's beam: a hot core inside a soft sheath, a flash at the muzzle and one where it lands,
   // and a light at the muzzle that throws blue onto the weapon while it fires
   const tracer = new THREE.Group();
@@ -819,7 +831,7 @@ export function createArena(canvas) {
     });
     return out;
   }
-  function buildWeapon(build, peak, held, hl, oc = {}, heldZ = "M") {
+  function buildWeapon(build, peak, held, hl, oc = {}, heldZ = "M", scan = null) {
     // A gentle droop: each spine joint tilts up to 6 degrees, more for a heavy, tip-heavy weapon; spears run nearly straight.
     const W = hasFrame(build) ? weaponsOf(build) : null;
     const ph = W ? (W[0] ? physics(W[0].sub) : null) : build.length ? physics(build) : null, hd = build.find((m) => HEADS[m.id]);
@@ -920,7 +932,7 @@ export function createArena(canvas) {
     }
     root.updateMatrixWorld(true);
     const all = new THREE.Box3().setFromObject(body);
-    for (const [i, n] of nodes) if (i >= 0) boxes.push(n.b.clone().applyMatrix4(n.holder.matrixWorld).expandByScalar(-0.06));
+    for (const [i, n] of nodes) if (i >= 0) { const bx = n.b.clone().applyMatrix4(n.holder.matrixWorld).expandByScalar(-0.06); bx.frame = !!FRAME[build[i].id]; boxes.push(bx); }
     if (!build.length) all.set(new THREE.Vector3(-0.4, -0.4, -0.4), new THREE.Vector3(0.4, 0.4, 0.4));
     // open sockets for the module in hand: a glowing marker where it would sit
     if (held) {
@@ -931,7 +943,7 @@ export function createArena(canvas) {
         const st = fs || seat(par, o.k, ext, o.p === -1 || main.has(o.p), 0.46 * Math.min(hf, par.f || 1), ext.model ? droop : BEND, hf);
         const mat = par.holder.matrixWorld.clone().multiply(new THREE.Matrix4().compose(st.pos, fs?.q || new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, st.bend)), new THREE.Vector3(1, 1, 1)));
         const wb = ext.b.clone().applyMatrix4(mat);
-        if (!o.insert && boxes.some((b) => b.intersectsBox(wb))) continue; // it would run into another module
+        if (!o.insert && boxes.some((b) => !(b.frame && (FRAME[held] || FRAME[pid])) && b.intersectsBox(wb))) continue; // it would run into another module (frame parts overlap each other, as the figure's shells do)
         const g = new THREE.Group(); g.applyMatrix4(mat);
         const c = ext.b.getCenter(new THREE.Vector3()), sz = ext.b.getSize(new THREE.Vector3());
         const e = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(sz.x, sz.y, sz.z)), MAT.ghost); e.position.copy(c); e.visible = false; g.add(e);
@@ -940,6 +952,30 @@ export function createArena(canvas) {
         hit.userData.sock = o; hit.userData.dot = dot; hit.userData.edge = e;
         body.add(g); markers.push(hit);
         all.union(wb);
+      }
+    }
+    slots = [];
+    if (scan && !held) { // the builder: every open spot that something in the shop fits, one box per spot (the smallest part that fits it)
+      const at = new Map();
+      for (const id of scan.ids) {
+        const hf = SIZES[scan.z]?.scale || 1, ext = sizedExt(extOf(id, 1), hf);
+        for (const o of openSockets(build, id, scan.z)) {
+          if (o.insert) continue;
+          const par = nodes.get(o.p); if (!par) continue;
+          const pid = build[o.p]?.id, fs = FRAME[pid] ? frameSeat(pid, id, par, o.k, ext, hf) : null;
+          const st = fs || seat(par, o.k, ext, o.p === -1 || main.has(o.p), 0.46 * Math.min(hf, par.f || 1), ext.model ? droop : BEND, hf);
+          const mat = par.holder.matrixWorld.clone().multiply(new THREE.Matrix4().compose(st.pos, fs?.q || new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, st.bend)), new THREE.Vector3(1, 1, 1)));
+          const wb = ext.b.clone().applyMatrix4(mat);
+          if (boxes.some((b) => !(b.frame && (FRAME[id] || FRAME[pid])) && b.intersectsBox(wb))) continue; // a weapon in a hand may touch the arm
+          const key = o.p + ":" + o.k, v = wb.getSize(new THREE.Vector3()), vol = v.x * v.y * v.z;
+          const cur = at.get(key) || { sock: { p: o.p, k: o.k }, ids: [], vol: Infinity };
+          cur.ids.push(id); const rank = FRAME[id] ? 0 : 1; if (rank < (cur.rank ?? 2) || (rank === cur.rank && vol < cur.vol)) Object.assign(cur, { vol, mat, b: ext.b, rank }); at.set(key, cur); // the box shows the smallest frame part that fits, else the smallest module
+        }
+      }
+      for (const sl of at.values()) {
+        const g = new THREE.Group(); g.applyMatrix4(sl.mat); const a = new THREE.Object3D(); g.add(a); body.add(g);
+        slots.push({ sock: sl.sock, ids: sl.ids, b: sl.b, anchor: a });
+        all.union(sl.b.clone().applyMatrix4(sl.mat)); // the view takes in every open spot, so the legs you could fit are on screen
       }
     }
     const halos = []; body.traverse((c) => { if (c.userData.halo) halos.push(c); });
@@ -1038,8 +1074,9 @@ export function createArena(canvas) {
   function frame(o) {
     const held = o.phase === "build" ? o.held : null;
     const heldZ = held ? o.heldZ || "M" : null;
-    const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k, markOf(m.lvl || 0), ocTier((o.oc || {})[m.id]), m.r || 0, !!m.evo, sizeOf(m), m.v || ""]), Math.min(15, Math.floor(o.peak / 2)), held, heldZ, o.hl ?? null, MODELS.size, FRAMEMODELS.size]);
-    if (key !== wkey) { wkey = key; if (echo) { root.remove(echo); echo = null; } buildWeapon(o.build, o.peak, held, o.hl ?? null, o.oc, heldZ || "M"); probeDirty = true; }
+    const scan = o.phase === "build" && o.scan ? o.scan : null;
+    const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k, markOf(m.lvl || 0), ocTier((o.oc || {})[m.id]), m.r || 0, !!m.evo, sizeOf(m), m.v || ""]), Math.min(15, Math.floor(o.peak / 2)), held, heldZ, o.hl ?? null, MODELS.size, FRAMEMODELS.size, scan]);
+    if (key !== wkey) { wkey = key; if (echo) { root.remove(echo); echo = null; } buildWeapon(o.build, o.peak, held, o.hl ?? null, o.oc, heldZ || "M", scan); probeDirty = true; }
     const wantEcho = o.phase === "fight" && !!o.echo;
     if (wantEcho && !echo) {
       echo = body.clone(true);
@@ -1089,7 +1126,7 @@ export function createArena(canvas) {
     light.color.copy(BLUE).multiplyScalar(12 + o.glow * 10 + Math.min(4, o.grade * 0.12)); // well above the lit room, so only these bloom
 
     if (parts.plan) parts.plan.visible = o.phase === "build"; // the stance plan shows at the bench only
-    const wantDark = DARK && o.phase === "build" && parts.framed && studio; // a frame at the bench stands on a dark stage like the lineup render
+    const wantDark = DARK && o.phase === "build" && (parts.framed || o.dark) && studio; // a frame at the bench stands on a dark stage like the lineup render
     if (wantDark !== darkOn) { darkOn = wantDark; if (studioRoom) studioRoom.visible = !darkOn; darkFloor.visible = darkOn; scene.background = new THREE.Color(darkOn ? 0x07080a : 0xdfe8f2); if (catcherM) catcherM.material.opacity = darkOn ? 0.5 : 0.35; scene.environmentIntensity = darkOn ? 0.8 : 0.38; }
     const wide = o.phase === "build" && parts.framed; // a frame at the bench gets room: the camera steps back and up
     cam.position.set(0, wide ? camY0 + 0.9 : camY0, camZ0); cam.lookAt(0, wide ? 2.4 : 1.6, 0);
@@ -1174,6 +1211,15 @@ export function createArena(canvas) {
   }
 
   // screen positions of the open sockets (used by tests and for hints)
+  // the builder's open spots on screen: each one's rectangle round where its part would sit, and what fits there
+  const slotRects = () => slots.map((sl) => {
+    const m = sl.anchor.matrixWorld, b = sl.b; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) {
+      const v = new THREE.Vector3(x, y, z).applyMatrix4(m), [sx, sy] = screen(v.x, v.y, v.z);
+      x0 = Math.min(x0, sx); y0 = Math.min(y0, sy); x1 = Math.max(x1, sx); y1 = Math.max(y1, sy);
+    }
+    return { sock: sl.sock, ids: sl.ids, rect: [x0, y0, x1, y1] };
+  });
   const sockets = () => markers.map((m) => { const v = m.getWorldPosition(new THREE.Vector3()); return { ...m.userData.sock, xy: screen(v.x, v.y, v.z) }; });
   function setQuality(q) {
     quality = q === "low" ? "low" : "high";
@@ -1181,5 +1227,5 @@ export function createArena(canvas) {
     applyQuality();
   }
   applyQuality();
-  return { resize, frame, screen, pointer, sockets, setQuality, get quality() { return quality; }, set onSocket(f) { onSocket = f; }, dispose: () => renderer.dispose(), get debug() { return { scene, body }; } };
+  return { resize, frame, screen, pointer, sockets, slotRects, setQuality, get quality() { return quality; }, set onSocket(f) { onSocket = f; }, dispose: () => renderer.dispose(), get debug() { return { scene, body }; } };
 }
