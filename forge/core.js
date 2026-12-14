@@ -69,9 +69,12 @@ export const FRAME = {
   head:  { label: "Head", stage: 5, cost: 5, levels: true, sight: 0.002, note: "Sits on the torso's neck. Every weapon on the frame gets more targets and crits more, and its levels add damage. With a deck, actuators, a torso, an arm and a head all fitted, the whole frame is worth far more." },
   torso: { label: "Torso shell", stage: 4, cost: 4, levels: true, root: true, hold: ["back1", "back2"], legs: ["leg1", "leg2"], limbs: ["arm1", "arm2"], neck: ["neck"], carry: 6, pw: 4, reactor: 0.0015,
     note: "Stands on a hub's mount, or on its own two legs. Its reactor feeds every weapon, and two shoulders carry arms: struts and actuators ending in a weapon. An arm's weapon swings through the line and staggers foes for the guns." },
-  deck:  { label: "Deck", stage: 2, cost: 3, levels: true, root: true, hold: ["mount1", "mount2", "mount3", "mount4"], legs: ["leg1", "leg2", "leg3", "leg4"], limbs: ["side1", "side2"], carry: 6, pw: 4, reactor: 0.0015,
+  deck:  { label: "Deck", stage: 2, cost: 3, levels: true, root: true, hold: ["mount1", "mount2", "mount3", "mount4", "waist"], legs: ["leg1", "leg2", "leg3", "leg4", "hip1", "hip2"], limbs: ["side1", "side2"], carry: 6, pw: 4, reactor: 0.0015,
     note: "A platform with four mounts on top, four legs underneath and two sides that carry booms or arms. Its reactor powers every weapon on it." },
 };
+// A weapon module can be a hub too: a flywheel carries legs on its rim and arms on its sides, so a weapon spine can be the body (the strider, the gunship).
+export const MODULE_HUBS = { flywheel: { legs: ["leg1", "leg2", "leg3", "leg4"], limbs: ["near", "far", "top"] }, coil: { legs: [], limbs: ["near", "far"] } }; // a coil is the strider's neck: arms hang off its sides
+export const hubOf = (id) => FRAME[id] || MODULE_HUBS[id];
 export const FULL_LOG = 0.7, WALK_COST = 0.35, WALK_CARRY = 0.6; // a complete frame is worth ×5; walking takes 35% off Grounded and lends up to 60% overkill carry
 export const ARM = { targets: 2, cleave: 0.5, stagger: 0.5, shieldCleave: 0.35 }; // arms: melee reach, Stagger (+50% from the other streams for 1 s), and what cleave alone does to shields
 export const FRAME_POINTS = [0, 15, 45, 75, 105, 135]; // by stage
@@ -403,7 +406,7 @@ export function mainChain(build) {
 // One weapon's sockets: its modules form a tree from the butt (-1).
 function openIn(build, id, z = "M") {
   const taken = new Set(build.map((m) => m.p + ":" + m.k)), chain = new Set(mainChain(build)), head = id && HEADS[id];
-  const out = [], fits = (p) => fitsOn(z, p < 0 ? null : sizeOf(build[p]));
+  const out = [], fits = (p) => { const pz = p < 0 ? null : sizeOf(build[p]); return fitsOn(z, pz) || (!!MODULE_HUBS[id] && pz != null && sizeRank(z) === sizeRank(pz) + 1); }; // a hub (a flywheel) may be a size bigger than the line it sits in: it stands on its own legs, as in the strider
   if (!taken.has("-1:end")) out.push({ p: -1, k: "end" });
   // A spine module can always go just behind the head: the head moves forward (if the new module can carry it).
   const hi = build.findIndex((m) => HEADS[m.id]);
@@ -445,7 +448,7 @@ export function armOf(build, i) {
     const m = build[i]; if (m.id !== "strut" && m.id !== "joint") return -1;
     const par = build[m.p]; if (!par) return -1;
     if (par.id === "strut" || par.id === "joint") { i = m.p; continue; }
-    return FRAME[par.id]?.limbs?.includes(m.k) ? m.p : -1;
+    return hubOf(par.id)?.limbs?.includes(m.k) ? m.p : -1;
   }
   return -1;
 }
@@ -473,15 +476,17 @@ function frameSockets(build, id, z) {
   }
   build.forEach((m, i) => {
     const G = FRAME[m.id];
-    if (!G || !fitsOn(z, sizeOf(m))) return;
-    if ((id === "ring" || id === "torso") && G.hold && !(id === "ring" && m.id === "ring")) for (const k of G.hold) {
+    if (!G && MODULE_HUBS[m.id] && fitsOn(z, sizeOf(m)) && (id === "strut" || id === "joint")) for (const k of [...MODULE_HUBS[m.id].legs, ...MODULE_HUBS[m.id].limbs]) if (!taken.has(i + ":" + k)) out.push({ p: i, k }); // a spine's hub carries legs and arms
+    if (!G) return;
+    const fit = fitsOn(z, sizeOf(m)), under = sizeRank(z) <= sizeRank(sizeOf(m)); // a hub carries anything its size or smaller (the figure's M arms on its XL chest); a chain steps one size at a time
+    if ((id === "ring" || id === "torso") && G.hold && under && !(id === "ring" && m.id === "ring")) for (const k of G.hold) {
       const j = build.findIndex((x) => x.p === i && x.k === k);
       if (j < 0) out.push({ p: i, k }); else if (!FRAME[build[j].id] && fitsOn(sizeOf(build[j]), z)) out.push({ p: i, k, under: j });
     }
-    if (id === "head" && m.id === "torso" && !taken.has(i + ":neck")) out.push({ p: i, k: "neck" });
-    if ((id === "strut" || id === "joint") && G.limbs) for (const k of G.limbs) if (!taken.has(i + ":" + k)) out.push({ p: i, k }); // an arm or boom hangs from a shoulder or a side
-    if ((id === "strut" || id === "joint") && (m.id === "strut" || m.id === "joint") && armOf(build, i) >= 0) { if (!taken.has(i + ":end")) out.push({ p: i, k: "end" }); return; } // and carries on
-    if ((id === "strut" || id === "foot" || id === "joint") && (m.id === "strut" || m.id === "joint" || m.p === -1)) for (const k of m.id === "strut" || m.id === "joint" ? G.chain : G.legs || []) if (!taken.has(i + ":" + k)) out.push({ p: i, k }); // legs hang from what stands on the floor
+    if (id === "head" && m.id === "torso" && under && !taken.has(i + ":neck")) out.push({ p: i, k: "neck" });
+    if ((id === "strut" || id === "joint") && G.limbs && under) for (const k of G.limbs) if (!taken.has(i + ":" + k)) out.push({ p: i, k }); // an arm or boom hangs from a shoulder or a side
+    if ((id === "strut" || id === "joint") && (m.id === "strut" || m.id === "joint") && armOf(build, i) >= 0) { if (fit && !taken.has(i + ":end")) out.push({ p: i, k: "end" }); return; } // and carries on
+    if ((id === "strut" || id === "foot" || id === "joint") && ((m.id === "strut" || m.id === "joint") ? fit : m.p === -1 && under)) for (const k of m.id === "strut" || m.id === "joint" ? G.chain : G.legs || []) if (!taken.has(i + ":" + k)) out.push({ p: i, k }); // legs hang from what stands on the floor
   });
   return out;
 }
@@ -611,8 +616,33 @@ export function remove(s, index) {
   return true;
 }
 export const ready = (s) => !!headOf(s);
-// Side parts can be turned on their socket in 15° steps, at the bench only: looks, no stats.
-export const canSpin = (m, b) => !!m && (m.id === "ring" && m.p === -1 || m.k !== "end" && m.p >= 0 && !FRAME[m.id] && !(b && FRAME[b[m.p]?.id])); // a standing ring turns its legs; other frame parts and what stands on them sit square
+// Styles: which of the figure's own parts a strut or actuator is drawn as (looks only, no stats). By default
+// it follows the figure: a leg is thigh then shin, hip/knee/ankle; an arm is upper arm then forearm,
+// shoulder/elbow/wrist; a joint stacked on a torso or deck reads as the waist. m.v picks one by hand.
+export const STYLES = { strut: ["thigh", "shin", "uarm", "farm"], joint: ["hip", "knee", "ankle", "shoulder", "elbow", "wrist", "waist"] };
+export function styleOf(build, i) {
+  const m = build[i]; if (!m || !STYLES[m.id]) return null;
+  if (m.v && STYLES[m.id].includes(m.v)) return m.v;
+  const leg = armOf(build, i) < 0, par = build[m.p], onHub = !!par && par.id !== "strut" && par.id !== "joint";
+  if (m.id === "strut") { // the first strut of a chain is the upper part, any after a joint the lower
+    let n = 0; for (let j = m.p, g = 0; j >= 0 && g < 50 && (build[j].id === "strut" || build[j].id === "joint"); j = build[j].p, g++) if (build[j].id === "joint" && (build[build[j].p]?.id === "strut" || build[build[j].p]?.id === "joint")) n++; // a joint right on the hub is a hip or shoulder, not a knee
+    return leg ? (n ? "shin" : "thigh") : (n ? "farm" : "uarm");
+  }
+  if (onHub) return leg ? "hip" : "shoulder";
+  const kid = build.find((c) => c.p === i);
+  if (kid?.id === "foot") return "ankle";
+  if (kid && !FRAME[kid.id] || !kid && !leg) return "wrist";
+  if (!kid) return "ankle";
+  return leg ? "knee" : "elbow";
+}
+export function restyle(s, i) { // the bench's style button: auto, then each style in turn
+  const m = s.build[i]; if (s.phase !== "build" || !m || !STYLES[m.id]) return false;
+  const L = STYLES[m.id], n = m.v ? L.indexOf(m.v) : -1;
+  if (n + 1 >= L.length) delete m.v; else m.v = L[n + 1];
+  return true;
+}
+// Side parts can be turned on their socket in 15° steps, at the bench only: looks, no stats. A torso on a hub tips forward, down to lying flat.
+export const canSpin = (m, b) => !!m && (m.id === "ring" && m.p === -1 || m.id === "torso" && m.p >= 0 && !!b && !!FRAME[b[m.p]?.id] || m.k !== "end" && m.p >= 0 && !FRAME[m.id] && !(b && FRAME[b[m.p]?.id])); // a standing ring turns its legs; other frame parts and what stands on them sit square
 export function spin(s, i) {
   const m = s.build[i];
   if (s.phase !== "build" || !canSpin(m, s.build)) return false;
@@ -966,24 +996,28 @@ function weaponStats(s) {
 // Sizes in cm, on the floor (x towards the foes, z across), matching the 3D layout.
 // An actuator's strength: its size and its levels (a joint's rate is FRAME.joint.force per level, ×10^ in Grounded)
 export const jointForce = (m) => SIZES[sizeOf(m)].stat * (1 + 0.04 * (m.lvl || 0));
-export const STANCE = { assist: 2.2, hip: 24, jointCarry: 0.25, groundF0: 2, groundCrit: 0.25, ringR: 24, ringHold: -13.5, strut: 60, splay: 24, pad: 14, deck: [110, 160], mountX: -0.12, mountZ: [0.16, -0.16, 0.47, -0.47],
+export const STANCE = { hubR: 22, assist: 2.2, hip: 24, jointCarry: 0.25, groundF0: 2, groundCrit: 0.25, ringR: 24, ringHold: -13.5, strut: 60, splay: 24, pad: 14, deck: [110, 160], mountX: -0.12, mountZ: [0.16, -0.16, 0.47, -0.47],
   soft: 25, cap: 40, footCap: 60, grip: { S: 0.55, M: 0.7, L: 0.85, XL: 1 }, kick: 1, swing: 0.5, lean: 120, full: 0.5, from: 0.2, rate: 0.3 };
 const legAngle = (m, k) => Math.PI / 2 + (+k.slice(3) - 1) * Math.PI * 2 / 3 + (m.r || 0) * Math.PI / 12; // a ring turns in 15° steps
 export function stanceOf(s, W = weaponsOf(s.build)) {
   const b = s.build, root = b.findIndex((m) => m.p === -1 && FRAME[m.id]);
-  if (root < 0) return null;
-  const R = b[root], sc = (m) => SIZES[sizeOf(m)].scale, kg = (m) => physOf(m.id, sizeOf(m)).kg, S = STANCE;
+  const legStart = (m) => (m.id === "strut" || m.id === "joint") && !!b[m.p] && b[m.p].id !== "strut" && b[m.p].id !== "joint" && !!hubOf(b[m.p].id)?.legs?.includes(m.k);
+  if (root < 0 && !b.some(legStart)) return null;
+  const R = root >= 0 ? b[root] : null, sc = (m) => SIZES[sizeOf(m)].scale, kg = (m) => physOf(m.id, sizeOf(m)).kg, S = STANCE;
   const reach = S.strut * Math.sin(S.splay * Math.PI / 180);
-  const legAt = (k) => {
-    if (R.id === "ring") { const a = legAngle(R, k), r = S.ringR * sc(R); return { x: Math.cos(a) * r, z: Math.sin(a) * r, ox: Math.cos(a), oz: Math.sin(a) }; }
-    if (R.id === "torso") { const sz = k === "leg1" ? 1 : -1; return { x: 0, z: sz * S.hip * sc(R), ox: 0, oz: sz }; } // two hips side by side
-    const n = +k.slice(3) - 1, sx = n < 2 ? 1 : -1, sz = n % 2 ? -1 : 1, [w, d] = S.deck, x = sx * 0.4 * w * sc(R), z = sz * 0.4 * d * sc(R), l = Math.hypot(x, z);
-    return { x, z, ox: x / l, oz: z / l };
+  const legAt = (h, k) => {
+    const H = b[h], at = hubAt(h);
+    if (H.id === "ring") { const a = legAngle(H, k), r = S.ringR * sc(H); return { x: at.x + Math.cos(a) * r, z: at.z + Math.sin(a) * r, ox: Math.cos(a), oz: Math.sin(a) }; }
+    if (H.id === "torso") { const sz = k === "leg1" ? 1 : -1; return { x: at.x, z: at.z + sz * S.hip * sc(H), ox: 0, oz: sz }; } // two hips side by side
+    if (!FRAME[H.id]) { const n = +k.slice(3), sd = n % 2 ? 1 : -1, fo = n > 2 ? 0.55 : -0.55, l = Math.hypot(fo, 1); return { x: at.x + fo * S.hubR * sc(H), z: at.z + sd * S.hubR * sc(H), ox: fo / l, oz: sd / l }; } // a spine's hub: legs out of its sides, leg1/leg2 reaching back, leg3/leg4 forward
+    if (k.startsWith("hip")) { const sz = k === "hip1" ? 1 : -1; return { x: at.x, z: at.z + sz * S.hip * sc(H), ox: 0, oz: sz }; } // the pelvis's own hips, side by side
+    const n = +k.slice(3) - 1, sx = n < 2 ? 1 : -1, sz = n % 2 ? -1 : 1, [w, d] = S.deck, x = sx * 0.4 * w * sc(H), z = sz * 0.4 * d * sc(H), l = Math.hypot(x, z);
+    return { x: at.x + x, z: at.z + z, ox: x / l, oz: z / l };
   };
   const feet = []; let force = 0;
   b.forEach((m, i) => {
-    if (m.p !== root || !(FRAME[R.id].legs || []).includes(m.k)) return;
-    const at = legAt(m.k); let j = i, out = 0, cap = Infinity, frameKg = 0, boost = 1;
+    if (!legStart(m)) return;
+    const at = legAt(m.p, m.k); let j = i, out = 0, cap = Infinity, frameKg = 0, boost = 1;
     for (let g = 0; j >= 0 && g < 50; g++) {
       const x = b[j]; frameKg += kg(x);
       if (x.id === "foot") { const pad = S.pad * sc(x); cap = Math.min(cap, S.footCap * SIZES[sizeOf(x)].kg) * boost; feet.push({ x: at.x + at.ox * out, z: at.z + at.oz * out, out, pad, cap, grip: S.grip[sizeOf(x)], leg: m.k }); break; }
@@ -995,13 +1029,25 @@ export function stanceOf(s, W = weaponsOf(s.build)) {
   });
   // what the legs carry: every weapon at its centre of mass, and the ring or deck and anything on it
   let mass = 0, mx = 0, mz = 0, kick = 0, all = 0, push = 0;
-  const holdAt = (h) => { // where a holder puts what it carries, on the floor plan
+  function holdAt(h) { // where a holder puts what it carries, on the floor plan
     const H = b[h];
     if (h === root) return H.id === "ring" ? { x: S.ringHold * sc(H), z: 0 } : H.id === "torso" ? { x: 0, z: 0 } : null;
+    if (H.id === "torso" && b[H.p]?.id === "deck" && H.k === "waist") return { x: 0, z: 0 }; // the chest on the pelvis, over the hips
     if (H.id === "torso" && b[H.p]?.id === "deck") { const k = +H.k.slice(5) - 1; return { x: S.mountX * S.deck[0] * sc(b[H.p]), z: S.mountZ[k] * S.deck[1] * sc(b[H.p]) }; }
     if (H.id === "ring" && b[H.p]?.id === "deck") { const k = +b[h].k.slice(5) - 1; return { x: S.mountX * S.deck[0] * sc(b[H.p]) + S.ringHold * sc(H), z: S.mountZ[k] * S.deck[1] * sc(b[H.p]) }; }
     return null;
-  };
+  }
+  // where a hub stands on the floor plan: a frame hub by its mount, a weapon hub (a spine's flywheel) along its weapon
+  function hubAt(h) {
+    const H = b[h];
+    if (FRAME[H.id]) return h === root ? { x: 0, z: 0 } : holdAt(h) || { x: 0, z: 0 };
+    const chain = []; let j = h;
+    while (j >= 0 && !FRAME[b[j].id]) { chain.push(j); j = b[j].p; }
+    const anchor = j >= 0 ? holdAt(j) || { x: 0, z: 0 } : { x: 0, z: 0 };
+    let x = 0; chain.reverse();
+    for (const c of chain) { const cm = physOf(b[c].id, sizeOf(b[c])).cm; if (c === h) { x += cm / 2; break; } x += cm; }
+    return { x: anchor.x + x, z: anchor.z };
+  }
   const add = (k, x, z) => { mass += k; mx += k * x; mz += k * z; };
   b.forEach((m, i) => { if (FRAME[m.id]) { all += kg(m); if (m.id === "ring" || m.id === "deck") { const p = i === root ? { x: 0, z: 0 } : holdAt(i) || { x: 0, z: 0 }; add(kg(m), p.x - (i === root ? 0 : S.ringHold * sc(m)), p.z); } else if (m.id === "torso") { const p = i === root ? { x: 0, z: 0 } : holdAt(i) || { x: 0, z: 0 }; add(kg(m), p.x, p.z); } else if ((m.id === "strut" || m.id === "joint") && armOf(b, i) >= 0) { const p = holdAt(armOf(b, i)) || { x: 0, z: 0 }; add(kg(m), p.x, p.z); } } });
   for (const w of W) {
@@ -1046,7 +1092,7 @@ export function stanceOf(s, W = weaponsOf(s.build)) {
   const stance = footprint * Math.min(1, load) * footing;
   const braced = clampN((stance - S.from) / (S.full - S.from), 0, 1);
   const reachMean = feet.length ? feet.reduce((a, f) => a + f.out, 0) / feet.length : 0;
-  return { root: R.id, feet, hull, com, mass: all, margin, footprint, load: Math.min(1, load), footing, stance, braced, kick, force, reach: reachMean, gripMean: grip };
+  return { root: R?.id || "spine", feet, hull, com, mass: all, margin, footprint, load: Math.min(1, load), footing, stance, braced, kick, force, reach: reachMean, gripMean: grip };
 }
 // What the frame gives each weapon: the stand under its ring or deck carries its weight, a steady
 // stand braces it, and each deck's reactor feeds every weapon on the frame.
@@ -1072,11 +1118,13 @@ export function frameOf(s, W = weaponsOf(s.build)) {
   return W.map((w) => {
     let h = b[w.root].p; const ta = h >= 0 ? armOf(b, h) : -1, lj = ta >= 0 && limbJoint(b, h); if (ta >= 0) h = ta; // an arm's weapon is held by its torso
     const H = h >= 0 ? b[h] : null, out = { arm: lj,  carry: 0, dmgLog: react, pw: W.length ? pw / W.length : 0, stance: st, brace: 0, braced: false, rateX: 1, ground, groundLog: ground * gl, sight, walk, full };
-    if (!H || !st) return out;
+    if (!st || (!H && !st.feet.length)) return out;
+    const Hb = H || b[w.root]; // a spine body stands on its own legs: it is its own holder
     out.brace = st.braced; out.braced = st.braced >= 1; // the whole frame's stance holds every weapon on it
-    out.carry = FRAME[H.id].carry * SIZES[sizeOf(H)].kg * st.braced; // a deck mount carries a little; a ring carries more
+    out.carry = (FRAME[Hb.id]?.carry ?? 6) * SIZES[sizeOf(Hb)].kg * st.braced; // a deck mount carries a little; a ring carries more
     out.rateX = 1 + STANCE.rate * st.stance; // recoil into the stand, back out as rate
-    if (H.id === "ring" && st.braced > 0) out.dmgLog += st.braced * grow(H, FRAME.ring.brace);
+    if (Hb.id === "ring" && st.braced > 0) out.dmgLog += st.braced * grow(Hb, FRAME.ring.brace);
+    if (false && Hb.id === "ring" && st.braced > 0) out.dmgLog += st.braced * grow(H, FRAME.ring.brace);
     return out;
   });
 }

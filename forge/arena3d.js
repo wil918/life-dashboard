@@ -14,7 +14,7 @@ import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { BokehPass } from "three/addons/postprocessing/BokehPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { openSockets, mainChain, HEADS, synergies, baseOf, markOf, physics, fusionOf, SIZES, sizeOf, FRAME, hasFrame, weaponsOf, stanceOf } from "./core.js";
+import { openSockets, mainChain, HEADS, synergies, baseOf, markOf, physics, fusionOf, SIZES, sizeOf, FRAME, hasFrame, weaponsOf, stanceOf, MODULE_HUBS, STYLES, styleOf } from "./core.js";
 
 const BG = 0xeff0f2;
 const BLUE = new THREE.Color(0x4d74ff);
@@ -34,6 +34,7 @@ const MAT = {
   // overclocked parts: graphite panels and clear windows (phase 3b)
   graphite: new THREE.MeshStandardMaterial({ color: 0x1f2125, roughness: 0.32, metalness: 0.1 }),
   graphite2: new THREE.MeshStandardMaterial({ color: 0x33363b, roughness: 0.38, metalness: 0.1 }),
+  smoke: new THREE.MeshPhysicalMaterial({ color: 0x8fa6d0, roughness: 0.05, metalness: 0.35, transparent: true, opacity: 0.55, depthWrite: false, clearcoat: 1, emissive: 0x1a3a7a, emissiveIntensity: 0.12 }), // the figure's smoke glass: its belly core and eyes, lit blue from inside
   clear: new THREE.MeshPhysicalMaterial({ color: 0xf2f6ff, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.22, depthWrite: false, clearcoat: 1 }),
   // ×100: the clear windows fill with light
   core: new THREE.MeshBasicMaterial({ color: BLUE.clone().multiplyScalar(2.2), toneMapped: false, transparent: true, opacity: 0.55, depthWrite: false }),
@@ -60,6 +61,8 @@ const ocTier = (n) => OC_TIERS.filter((x) => (n || 0) >= x).length;
 // the joint kit ("joint_<kind>", built at radius 0.3, its length in extras). Parts keep their own
 // proportions at one shared scale and meet socket to socket. Until it loads (or with ?blockout=1)
 // the blockout shapes stand in.
+const WEAPON_ON_FRAME = 0.62, DECK_K = 1; // the pelvis at its true size: the figure is built from its own parts
+const DARK = new URLSearchParams(location.search).get("dark") !== "0";
 const KIT_FRAME = new URLSearchParams(location.search).get("kit") !== "0"; // the figure kit's parts are the default; ?kit=0 shows the old blockouts
 const KIT_DECK = { w: 1.2, d: 2.0, h: 0.22 }; // with the kit models the platform is cut down to the figure's own proportions (legs 1.25 long, torso 1.4 tall at M)
 let FINFO = null; // models/frame.json: the kit parts' own sizes and joints (shoulder height, neck), at M size
@@ -83,9 +86,9 @@ function loadModels(onReady) {
     }
     modelsReady = true; onReady();
   }, undefined, () => { modelsReady = false; });
-  fetch(new URL("./models/frame.json", import.meta.url)).then((r) => r.json()).then((j) => { FINFO = j; onReady(); }).catch(() => {});
+  fetch(new URL("./models/frame.json", import.meta.url)).then((r) => r.json()).then((j) => { FINFO = j; if (j.deck) Object.assign(KIT_DECK, { w: j.deck.d * 1.4 * DECK_K, d: j.deck.w * 1.15 * DECK_K, h: j.deck.h * 0.7 * DECK_K }); /* the platform is the pelvis itself: legs and mounts sit on it */ onReady(); }).catch(() => {});
   new GLTFLoader().load(new URL("./models/frame.glb", import.meta.url).href, (gl) => { // deck = pelvis, torso = chest, strut = thigh, joint = knee, foot, head
-    gl.scene.traverse((o) => { if (/^frame_[a-z]+$/.test(o.name)) FRAMEMODELS.set(o.name.slice(6), o); });
+    gl.scene.traverse((o) => { if (/^frame_[a-z_]+$/.test(o.name)) FRAMEMODELS.set(o.name.slice(6), o); });
     for (const o of FRAMEMODELS.values()) { o.removeFromParent(); o.position.set(0, 0, 0); o.updateMatrixWorld(true); o.traverse((m) => { m.userData.shared = true; }); }
     onReady();
   }, undefined, () => {});
@@ -116,7 +119,7 @@ const skin = (o, light, oc, evo) => {
 const BANDS = { flywheel: [1.0, [-0.36, 0.36]], coil: [0.7, [-0.62, 0.62]], ratchet: [0.62, [-0.5, 0.5]], ballast: [0.68, [-0.55, 0.55]],
   capacitor: [0.4, [-0.5, 0.5]], lens: [0.4, [-0.3, 0.1]], prism: [0.5, [-0.45, 0.45]], magnet: [0.42, [-0.3, 0.3]] };
 // The figure kit's materials, mapped onto the game's: white shells and plates, frosted and clear glass, chrome, dark mechanics, blue lights.
-const FRAME_MAT = { whiteS: "panel", shellL: "panel", frostS: "frost", glassS: "clear", smoke: "dark", chrome: "metal", metal: "metal", dark: "dark", hsDark: "dark", hsGraph: "graphite", cablek: "dark" };
+const FRAME_MAT = { whiteS: "panel", shellL: "panel", frostS: "frost", glassS: "frost", smoke: "smoke", chrome: "metal", metal: "metal", dark: "dark", hsDark: "dark", hsGraph: "graphite", cablek: "dark" };
 function frameSkin(o, light) {
   o.traverse((m) => {
     if (!m.isMesh) return;
@@ -516,13 +519,21 @@ export function createArena(canvas) {
   }
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: 0xe1e3e6, roughness: 0.6, metalness: 0 }));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+  const benchBox = new THREE.Box3();
+  let studioRoom = null, catcherM = null, darkFloor = null, darkOn = false;
+  { // a dark stage for frames, as in the lineup render: a black backdrop and a pool of light on the floor
+    const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d"), gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+    gr.addColorStop(0, "rgba(120,124,132,1)"); gr.addColorStop(0.55, "rgba(40,42,46,1)"); gr.addColorStop(1, "rgba(8,9,11,1)"); g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    darkFloor = new THREE.Mesh(new THREE.CircleGeometry(16, 48), new THREE.MeshBasicMaterial({ map: tex })); darkFloor.rotation.x = -Math.PI / 2; darkFloor.position.y = 0.005; darkFloor.visible = false; scene.add(darkFloor);
+  }
   const probePanels = scene.children.filter((o) => o.layers.mask === 1 << PROBE);
   loadStudio(scene, (room) => { // the baked studio replaces the plain floor, the fog and the stand-in light panels
-    scene.add(room);
+    scene.add(room); studioRoom = room;
     ground.visible = false; probePanels.forEach((m) => { m.visible = false; });
     scene.fog = null; scene.background = new THREE.Color(0xdfe8f2); // the sky outside the window
     const catcher = new THREE.Mesh(new THREE.PlaneGeometry(60, 40), new THREE.ShadowMaterial({ opacity: 0.35 })); // live shadows of the weapon and foes on the baked floor
-    catcher.rotation.x = -Math.PI / 2; catcher.position.y = 0.012; catcher.receiveShadow = true; scene.add(catcher);
+    catcher.rotation.x = -Math.PI / 2; catcher.position.y = 0.012; catcher.receiveShadow = true; scene.add(catcher); catcherM = catcher;
     scene.environmentIntensity = 0.38; // the probe now sees a bright white room
     probeDirty = true; studio = true;
   });
@@ -605,16 +616,25 @@ export function createArena(canvas) {
 
   function disposeTree(o) { o.traverse((m) => { if (m.geometry && !m.userData.shared) m.geometry.dispose(); }); }
   loadModels(() => { wkey = ""; });
-  const makePart = (id) => (FRAME[id] ? framePart(id) : HEAD[id] ? HEAD[id](light) : GRIP_LEN[id] ? grip(id, light) : CORE[id](light));
+  const makePart = (id) => (FRAME[id.split(":")[0]] ? framePart(id) : HEAD[id] ? HEAD[id](light) : GRIP_LEN[id] ? grip(id, light) : CORE[id](light));
   // Frame parts, blockout shapes until the phase 4 models: at M, scaled with their size. A ring and a deck
   // have their origin at the middle of their top face; a strut runs along x from 0 to len; a foot hangs below 0.
   const FR = { ring: { r: 0.62, h: 0.24 }, deck: { w: 2.4, d: 3.6, h: 0.32 }, strut: 1.25 };
   function framePart(id) {
     const g = new THREE.Group();
-    const fm = KIT_FRAME && id !== "deck" ? FRAMEMODELS.get(id) : null; // a kit part: the figure's own model (?kit=1 while its sockets are being fitted)
-    if (fm) { const m = fm.clone(true); frameSkin(m, light); g.add(m); const b = new THREE.Box3().setFromObject(m); return { g, len: id === "strut" ? FR.strut : id === "joint" ? b.max.x : 0 }; }
-    if (id === "ring") { // a slewing ring: dark race under a white turntable, a light band round the joint
+    const [base, st] = id.split(":"); id = base; // "strut:shin": a strut drawn as the figure's shin (core STYLES)
+    const fm = KIT_FRAME && id !== "deck" ? FRAMEMODELS.get(st ? id + "_" + st : id) || FRAMEMODELS.get(id) || FRAMEMODELS.get({ strut: "strut_thigh", joint: "joint_knee" }[id]) : null; // a kit part: the figure's own model (?kit=1 while its sockets are being fitted)
+    if (fm) { const m = fm.clone(true); frameSkin(m, light); g.add(m); return { g, len: id === "strut" ? FINFO?.bones?.[st || "thigh"] ?? FR.strut : 0 }; } // a strut is as long as the figure's bone; an actuator sits on its pivot
+    if (id === "ring") { // a slewing ring: the flywheel model laid flat as the turntable (as in the renders), else a dark race under a white turntable
       const { r, h } = FR.ring;
+      const fe = KIT_FRAME && MODELS.has("flywheel_1") ? extOf("flywheel", 1) : null;
+      const fw = fe ? realPart("flywheel", 1, fe, light, 0, false, 1) : null;
+      if (fw) {
+        const bb = new THREE.Box3().setFromObject(fw), R = Math.max(bb.max.y, -bb.min.y, bb.max.z, -bb.min.z), k = r * 1.15 / R, cx = (bb.min.x + bb.max.x) / 2;
+        const pivot = new THREE.Group(); pivot.add(fw); fw.position.x = -cx; pivot.rotation.z = Math.PI / 2; pivot.scale.setScalar(k); pivot.position.y = -h * 0.3;
+        g.add(pivot);
+        return { g, len: 0 };
+      }
       g.add(mesh(new THREE.CylinderGeometry(r * 1.06, r * 1.1, h * 0.45, 40), MAT.dark, 0, -h * 0.78, 0));
       g.add(mesh(new THREE.CylinderGeometry(r, r, h * 0.55, 40), MAT.panel, 0, -h * 0.28, 0));
       g.add(ring(r * 1.03, 0.022, light, 0, -h * 0.55, 0, "y"));
@@ -623,12 +643,12 @@ export function createArena(canvas) {
     }
     if (id === "deck") { // a flat platform: white top, dark under-tray, a light line down each side
       const { w, d, h } = KIT_FRAME ? KIT_DECK : FR.deck;
+      const hub = KIT_FRAME ? FRAMEMODELS.get("deck") : null; // the kit's pelvis alone, true size, top face at the origin: no slab on it
+      if (hub) { const m = hub.clone(true); m.scale.setScalar(DECK_K); frameSkin(m, light); g.add(m); return { g, len: 0 }; } // a body big enough to carry the spine
       g.add(box(w, h * 0.6, d, MAT.panel, 0, -h * 0.3, 0, 0.08));
       g.add(box(w * 0.92, h * 0.4, d * 0.92, MAT.dark, 0, -h * 0.8, 0, 0.05));
       for (const z of [-1, 1]) g.add(box(w * 0.7, 0.03, 0.03, light, 0, -h * 0.3, z * (d / 2 + 0.005), 0.01));
-      const hub = KIT_FRAME ? FRAMEMODELS.get("deck") : null; // the kit's pelvis, true size, as the reactor hub under the platform
-      if (hub) { const m = hub.clone(true); frameSkin(m, light); m.position.y = -h * 0.8; g.add(m); }
-      else g.add(box(w * 0.3, h * 0.25, d * 0.3, MAT.metal, 0, -h * 1.05, 0, 0.04)); // the reactor's housing underneath
+      g.add(box(w * 0.3, h * 0.25, d * 0.3, MAT.metal, 0, -h * 1.05, 0, 0.04)); // the reactor's housing underneath
       return { g, len: 0 };
     }
     if (id === "torso") { // a torso shell stood on a mount: a dark waist, a white chest with a light band, a reactor housing at the back
@@ -672,12 +692,14 @@ export function createArena(canvas) {
     if (id === "deck") {
       const { w, d, h } = KIT_FRAME ? KIT_DECK : FR.deck;
       if (k.startsWith("side")) { const sz = k === "side1" ? 1 : -1; return { at: new THREE.Vector3(0, -h * 0.4, sz * d * 0.5), out: new THREE.Vector3(0, 0, sz), limb: true }; } // a side: an arm or a boom
-      if (k.startsWith("mount")) return { at: new THREE.Vector3(-w * 0.12, 0, [0.16, -0.16, 0.47, -0.47][+k.slice(5) - 1] * d) }; // in a row across the deck, all facing the foes
+      if (k.startsWith("hip") && FINFO) { const D = FINFO.deck, sz = k === "hip1" ? 1 : -1; return { at: new THREE.Vector3(D.hipX, D.hipY, sz * D.hipZ), out: new THREE.Vector3(0, 0, sz), hip: true }; } // the figure's own hips
+      if (k === "waist" && FINFO) return { at: new THREE.Vector3(FINFO.deck.waistX, FINFO.deck.waistY, 0), waist: true }; // the chest stands on the pelvis as in the figure
+      if (k.startsWith("mount")) return { at: new THREE.Vector3(-w * 0.12, 0, (KIT_FRAME ? [0.75, -0.75, 0.3, -0.3] : [0.16, -0.16, 0.47, -0.47])[+k.slice(5) - 1] * d) }; // on the kit pelvis the first two sit out at its sides, as the twin turrets do in the render // in a row across the deck, all facing the foes
       const n = +k.slice(3) - 1, sx = n < 2 ? 1 : -1, sz = n % 2 ? -1 : 1;
       return { at: new THREE.Vector3(sx * w * 0.4, -h, sz * d * 0.4), out: new THREE.Vector3(sx, 0, sz).normalize() };
     }
     const T = KIT_FRAME && FINFO ? FINFO.torso : null; // the kit chest: shoulders and neck where the figure has them
-    if (id === "torso" && k === "neck") return { at: new THREE.Vector3(0, T ? T.h : 1.62, 0) };
+    if (id === "torso" && k === "neck") return { at: new THREE.Vector3(T?.neckX ?? 0, T ? T.neckY ?? T.h : 1.62, 0) };
     if (id === "torso" && k.startsWith("leg")) { const sz = k === "leg1" ? 1 : -1; return { at: new THREE.Vector3(0, 0, sz * (T ? T.shoulderZ * 0.7 : 0.5)), out: new THREE.Vector3(0, 0, sz) }; } // a hip: the torso stands on its own legs
     if (id === "torso" && k.startsWith("back")) return { at: new THREE.Vector3(T ? -0.25 : -0.3, T ? T.shoulderY * 0.8 : 1.0, (k === "back1" ? 1 : -1) * 0.18) }; // a mount on the back
     if (id === "torso") return { at: new THREE.Vector3(T ? T.shoulderX : 0, T ? T.shoulderY : 1.3, (k === "arm1" ? 1 : -1) * (T ? T.shoulderZ : 0.78)), out: new THREE.Vector3(0, 0, k === "arm1" ? 1 : -1), limb: true }; // a shoulder
@@ -685,10 +707,10 @@ export function createArena(canvas) {
   }
   const extCache = new Map();
   function extOf(id, mk = 1) { // a module's bounds in its own frame: from its model at this Mark, else the blockout's (thickness included)
-    const me = FRAME[id] ? null : modelExt(id, mk);
+    const me = FRAME[id.split(":")[0]] ? null : modelExt(id, mk);
     if (me) return me;
     if (!extCache.has(id)) {
-      const p = makePart(id); if (!FRAME[id]) p.g.scale.set(1, THICK, THICK); p.g.updateMatrixWorld(true);
+      const p = makePart(id); if (!FRAME[id.split(":")[0]]) p.g.scale.set(1, THICK, THICK); p.g.updateMatrixWorld(true);
       extCache.set(id, { b: new THREE.Box3().setFromObject(p.g), len: p.len }); disposeTree(p.g);
     }
     return extCache.get(id);
@@ -738,27 +760,53 @@ export function createArena(canvas) {
 
   // A child on a frame part: { pos, q } in the parent's frame, and fq, the way its legs run (so a foot can sit flat).
   const X = new THREE.Vector3(1, 0, 0), DOWN = new THREE.Vector3(0, -1, 0);
-  function frameSeat(pid, cid, par, k, ext, f) {
+  function frameSeat(pid, cid, par, k, ext, f, armed = true, cr = 0) {
     const pf = par.f || 1, fq = par.fq || new THREE.Quaternion();
+    if (!FRAME[pid] && MODULE_HUBS[pid]) { // a weapon module as a hub (the strider's render): legs out of its sides, thighs up and out like a spider's; arms up and forward; a tail up and back
+      const R = Math.max(par.b.max.y, -par.b.min.y, par.b.max.z, -par.b.min.z), cx = par.len / 2, n = +k.replace("leg", "");
+      if (!Number.isNaN(n) && k.startsWith("leg")) {
+        const sd = n % 2 ? 1 : -1, fore = n > 2 ? 0.55 : -0.55; // leg1/leg2 reach back, leg3/leg4 forward
+        const d = new THREE.Vector3(fore, Math.sin(THREE.MathUtils.degToRad(28)), sd * Math.cos(THREE.MathUtils.degToRad(28))).normalize();
+        const q = new THREE.Quaternion().setFromUnitVectors(X, d);
+        return { pos: new THREE.Vector3(cx, 0, sd * R * 0.85), q, fq: q.clone(), leg: true };
+      }
+      if (k === "top") { const q = new THREE.Quaternion().setFromUnitVectors(X, new THREE.Vector3(-0.42, 0.91, 0).normalize()); return { pos: new THREE.Vector3(cx, R * 0.9, 0), q, fq: q.clone(), arm: true }; }
+      const sd = k === "far" ? -1 : 1, q = new THREE.Quaternion().setFromUnitVectors(X, new THREE.Vector3(0.35, 0.9, sd * 0.3).normalize());
+      return { pos: new THREE.Vector3(cx, 0, sd * R * 0.9), q, fq: q.clone(), arm: true };
+    }
     if (pid === "strut" || pid === "joint") { // along the leg: another strut carries on, a foot turns flat to the floor
+      if (pid === "joint" && cid === "strut" && par.leg) { // a knee: the lower leg bends down, so a leg splays out and then drops, like the render's spider legs
+        const dir = X.clone().applyQuaternion(fq), nd = dir.multiplyScalar(0.8).add(DOWN.clone().multiplyScalar(1.3)).normalize().applyQuaternion(fq.clone().invert());
+        const q = new THREE.Quaternion().setFromUnitVectors(X, nd);
+        return { pos: new THREE.Vector3(par.len, 0, 0), q, fq: fq.clone().multiply(q) };
+      }
+      if (pid === "joint" && cid === "strut" && par.arm && armed) { // an elbow: the forearm folds forward and down, as the renders hold their weapons
+        const out = X.clone().applyQuaternion(fq); out.x = 0; out.y = 0; // keep a little of the arm's sideways lean
+        const nd = new THREE.Vector3(0.72, -0.68, 0).add(out.multiplyScalar(0.1)).normalize().applyQuaternion(fq.clone().invert());
+        const q = new THREE.Quaternion().setFromUnitVectors(X, nd);
+        return { pos: new THREE.Vector3(par.len, 0, 0), q, fq: fq.clone().multiply(q) };
+      }
       const flat = cid === "foot" || !FRAME[cid]; // a foot lies flat; an arm's weapon turns back to face the foes
       const q = flat ? fq.clone().invert() : new THREE.Quaternion();
       return { pos: new THREE.Vector3(par.len, 0, 0), q, fq: flat ? new THREE.Quaternion() : fq.clone() };
     }
     const s = frameSock(pid, k, par.r || 0); if (!s) return null;
-    const at = s.at.clone().multiplyScalar(pf);
-    if (s.out && s.limb) { // a shoulder or a deck's side: the limb reaches out to the side and a little down
-      const q = new THREE.Quaternion().setFromUnitVectors(X, s.out.clone().add(new THREE.Vector3(0, -0.45, 0)).normalize());
-      return { pos: at, q, fq: q.clone() };
-    }
+    const at = s.at.clone().multiplyScalar(pf), hq = fq, W = (v) => v.clone().applyQuaternion(hq);
+    const aim = (d, extra) => { const q = new THREE.Quaternion().setFromUnitVectors(X, d.clone().normalize().applyQuaternion(hq.clone().invert())); return { pos: at, q, fq: hq.clone().multiply(q), ...extra }; }; // limbs aim in the world, however the hub is turned (a torso lying flat still hangs its arms down)
+    if (s.out && s.limb) return aim(pid === "torso" ? W(s.out).multiplyScalar(0.15).add(DOWN) : W(s.out).add(new THREE.Vector3(0, -0.45, 0)), { arm: pid === "torso" }); // a torso's arms hang at its sides; a deck's booms reach out
+    if (s.hip) return aim(DOWN, { leg: true }); // a hip: the leg hangs straight down
     if (s.out) { // a leg socket: down and a little out
-      if (cid === "foot") return { pos: at, q: new THREE.Quaternion(), fq: new THREE.Quaternion() };
-      const q = new THREE.Quaternion().setFromUnitVectors(X, s.out.clone().multiplyScalar(0.45).add(DOWN).normalize());
-      return { pos: at, q, fq: q.clone() };
+      if (cid === "foot") return { pos: at, q: hq.clone().invert(), fq: new THREE.Quaternion() };
+      return aim(W(s.out).multiplyScalar(pid === "deck" || pid === "ring" ? 1.1 : 0.45).add(DOWN), { leg: true }); // a deck or ring splays its legs wide, like the render
     }
-    if (cid === "ring" || cid === "torso") return { pos: at.add(new THREE.Vector3(0, cid === "ring" ? FR.ring.h * f : 0.02, 0)), q: new THREE.Quaternion() }; // a ring on a deck: its turntable on top
-    const lift = 0.16 * Math.min(pf, f); // a weapon: on a short post, its underside clear of the top
-    return { pos: at.add(new THREE.Vector3(0, lift - ext.b.min.y, 0)), q: new THREE.Quaternion(), post: lift, at: s.at.clone().multiplyScalar(pf) };
+    if (s.waist || cid === "torso") { // a chest on the pelvis or a mount; turned (↻) it tips forward to lie flat, bust down, as the gunship's does
+      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -cr * Math.PI / 12);
+      return { pos: s.waist ? at : at.add(new THREE.Vector3(0, 0.02, 0)), q, fq: hq.clone().multiply(q), waist: s.waist };
+    }
+    if (cid === "head") return { pos: at, q: new THREE.Quaternion() }; // the head on the neck, as on the figure
+    if (cid === "ring") return { pos: at.add(new THREE.Vector3(0, FR.ring.h * f, 0)), q: new THREE.Quaternion() }; // a ring on a deck: its turntable on top
+    const lift = 0.16 * Math.min(pf, f); // a weapon: on a short post, its underside clear of the top, aimed at the foes whichever way its hub is turned
+    return { pos: at.add(new THREE.Vector3(0, lift - ext.b.min.y, 0)), q: hq.clone().invert(), fq: new THREE.Quaternion(), post: lift, at: s.at.clone().multiplyScalar(pf) };
   }
 
   // The joints an active link runs through: a child's joint when its parent is in the same link.
@@ -789,13 +837,15 @@ export function createArena(canvas) {
     const fu = fusionOf(build), hyb = fu && MODELS.has(fu.id + "_1") ? fu.id : null, hi = build.findIndex((m) => HEADS[m.id]);
     rails = null;
     const pending = build.map((m, i) => i);
+    const armedSet = new Set(); // limb parts with a weapon further down: their elbows bend to hold it
+    build.forEach((m, i) => { if (FRAME[m.id]) return; for (let j = m.p, g = 0; j >= 0 && g < 60; j = build[j].p, g++) armedSet.add(j); });
     for (let guard = 0; pending.length && guard < 200; guard++) { // parents before children
       const j = pending.findIndex((i) => nodes.has(build[i].p));
       if (j < 0) break;
       const i = pending.splice(j, 1)[0], m = build[i], par = nodes.get(m.p);
       if (hyb && HEADS[m.id] && HEADS[build[m.p]?.id]) continue; // fused: the second head is part of the hybrid model
-      const f = SIZES[sizeOf(m)].scale, vid = hyb && i === hi ? hyb : m.id, ext = sizedExt(extOf(vid, markOf(m.lvl || 0)), f); // two fused heads draw as one hybrid head
-      const jf = Math.min(f, par.f || 1), pid = build[m.p]?.id, onFrame = !!FRAME[pid], isFrame = !!FRAME[m.id];
+      const f = SIZES[sizeOf(m)].scale, vid = hyb && i === hi ? hyb : STYLES[m.id] ? m.id + ":" + styleOf(build, i) : m.id, ext = sizedExt(extOf(vid, markOf(m.lvl || 0)), f); // two fused heads draw as one hybrid head
+      const jf = Math.min(f, par.f || 1), pid = build[m.p]?.id, onFrame = !!FRAME[pid] || (!!MODULE_HUBS[pid] && !!FRAME[m.id]), isFrame = !!FRAME[m.id];
       let jl = 0.46 * jf;
       if (onFrame) {} // frame sockets need no joint: legs and posts are drawn by frameSeat's caller
       else if (m.k === "end" && m.p >= 0) {
@@ -804,10 +854,14 @@ export function createArena(canvas) {
         else { const b = bellows(); b.g.position.x = par.len; b.g.scale.set(jf, THICK * jf, THICK * jf); par.holder.add(b.g); }
         if (lit.has(i)) par.holder.add(ring(Math.max(0.3 * jf, Math.min(radiusOf(par.b), radiusOf(ext.b))), 0.03, light, par.len + jl / 2)); // a lit band: a link runs through this joint
       } else if (m.k !== "end") neck(par.holder, par, m.k, lit.has(i), f);
-      const fs = onFrame ? frameSeat(pid, m.id, par, m.k, ext, f) : null;
+      const fs = onFrame ? frameSeat(pid, m.id, par, m.k, ext, f, armedSet.has(i), m.r || 0) : null;
       const st = fs || seat(par, m.k, ext, main.has(i), jl, ext.model ? droop : BEND, f);
       const holder = new THREE.Group(); holder.position.copy(st.pos); holder.rotation.z = st.bend || 0;
       if (fs?.q) holder.quaternion.copy(fs.q);
+      const mir = fs && pid !== "strut" && pid !== "joint" && Math.abs(fs.pos.z) > 0.01 ? fs.pos.z > 0 : !!par.mir; // the kit's limbs are its left side: a limb on the other side (+z) is mirrored, cables and all
+      if (fs?.waist && FRAMEMODELS.has("joint_waist")) { const w = FRAMEMODELS.get("joint_waist").clone(true); frameSkin(w, glows[0]); w.scale.setScalar(par.f || 1); w.position.set(FINFO.deck.waistJX * (par.f || 1), FINFO.deck.waistJY * (par.f || 1), 0); w.quaternion.setFromUnitVectors(X, new THREE.Vector3(0, 1, 0)); par.holder.add(w); } // the waist actuator between pelvis and chest
+      if (KIT_FRAME && W && !isFrame && (onFrame || pid === "strut" || pid === "joint" || m.p < 0)) holder.scale.setScalar(WEAPON_ON_FRAME); // weapons sized to the figure, as in the renders (0.62 of the module size), a spine body too
+      else if (KIT_FRAME && W && isFrame && m.p >= 0 && !FRAME[pid]) holder.scale.setScalar(1 / WEAPON_ON_FRAME); // legs and arms off a spine body keep their own size
       if (fs?.post) { const w = Math.min(0.34 * f, ext.len * 0.5), post = box(w, fs.post + 0.04, w, MAT.metal, fs.at.x + Math.min(ext.len * 0.5, 0.5 * f), fs.at.y + fs.post / 2, fs.at.z, 0.03); par.holder.add(post); }
       if (m.r && m.k !== "end" && !onFrame) { // spun on its socket in 15 degree steps, about the axis out of the parent through the attach point
         const [dx, dy, dz] = DIR[m.k], axis = new THREE.Vector3(dx, dy, dz).normalize(), q = new THREE.Quaternion().setFromAxisAngle(axis, m.r * Math.PI / 12);
@@ -817,7 +871,7 @@ export function createArena(canvas) {
       let mount = holder;
       if (m.k === "field") { mount = new THREE.Group(); holder.add(mount); floats.push(mount); }
       par.holder.add(holder);
-      const p = makePart(m.id), real = isFrame ? null : realPart(vid, markOf(m.lvl || 0), ext, glows[ocTier(oc[m.id]) >= 6 ? 2 : ocTier(oc[m.id])], oc[m.id] || 0, !!m.evo, f);
+      const p = makePart(isFrame ? vid : m.id), real = isFrame ? null : realPart(vid, markOf(m.lvl || 0), ext, glows[ocTier(oc[m.id]) >= 6 ? 2 : ocTier(oc[m.id])], oc[m.id] || 0, !!m.evo, f);
       if (real) {
         mount.add(real); disposeTree(p.g);
         real.traverse((c) => {
@@ -825,7 +879,7 @@ export function createArena(canvas) {
           const rp = c.name.match(/_(rail_up|rail_dn|tip|field)$/); if (rp) (rails ||= { k: 0 })[rp[1]] = c;
         });
       }
-      else { p.g.scale.set(f, isFrame ? f : THICK * f, isFrame ? f : THICK * f); mount.add(p.g); if (p.spin) spins.push(p.spin); }
+      else { p.g.scale.set(f, isFrame ? f : THICK * f, isFrame ? f : THICK * f); if (isFrame && mir) p.g.scale.z *= -1; mount.add(p.g); if (p.spin) spins.push(p.spin); }
       if (p.float) floats.push(p.float);
       if (HEADS[m.id] && HEADS[build[m.p]?.id]) { tip2.removeFromParent(); tip2.position.set(p.tip * f, 0, 0); holder.add(tip2); tip2.userData.on = true; } // a hybrid's second head
       else if (HEADS[m.id] && tips.length) { const tp = new THREE.Object3D(); tp.position.set(hyb && ext.model ? ext.len : p.tip * f, 0, 0); holder.add(tp); tips.push(tp); } // another weapon's head on the frame: its own muzzle
@@ -840,7 +894,7 @@ export function createArena(canvas) {
         const ticks = Math.min(15, Math.floor(peak / 2)); // a light for every two grades ever reached
         if (!real) for (let t = 0; t < ticks; t++) p.g.add(box(0.06, 0.16, 0.03, light, 0.2 + t * 0.12 + (baseOf(m.id) === "blade" ? 0.9 : 0.4), -0.12, m.id === "weight" ? 0.62 : m.id === "cleaver" ? 0.4 : 0.26, 0.01));
       }
-      nodes.set(i, { holder, mount, len: ext.len, b: ext.b, sock: ext.sock, model: !!ext.model, f, fq: fs?.fq || par.fq, r: m.r || 0 });
+      nodes.set(i, { holder, mount, len: ext.len, b: ext.b, sock: ext.sock, model: !!ext.model, f, fq: fs?.fq || par.fq, leg: fs?.leg ?? par.leg, arm: fs?.arm ?? par.arm, mir, r: m.r || 0 });
     }
     let plan = null;
     if (W && build.some((m) => m.p < 0 && FRAME[m.id])) { // the stance on the floor: the outline of the feet, and where the weight leans
@@ -984,7 +1038,7 @@ export function createArena(canvas) {
   function frame(o) {
     const held = o.phase === "build" ? o.held : null;
     const heldZ = held ? o.heldZ || "M" : null;
-    const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k, markOf(m.lvl || 0), ocTier((o.oc || {})[m.id]), m.r || 0, !!m.evo, sizeOf(m)]), Math.min(15, Math.floor(o.peak / 2)), held, heldZ, o.hl ?? null, MODELS.size, FRAMEMODELS.size]);
+    const key = JSON.stringify([o.build.map((m) => [m.id, m.p, m.k, markOf(m.lvl || 0), ocTier((o.oc || {})[m.id]), m.r || 0, !!m.evo, sizeOf(m), m.v || ""]), Math.min(15, Math.floor(o.peak / 2)), held, heldZ, o.hl ?? null, MODELS.size, FRAMEMODELS.size]);
     if (key !== wkey) { wkey = key; if (echo) { root.remove(echo); echo = null; } buildWeapon(o.build, o.peak, held, o.hl ?? null, o.oc, heldZ || "M"); probeDirty = true; }
     const wantEcho = o.phase === "fight" && !!o.echo;
     if (wantEcho && !echo) {
@@ -1035,16 +1089,19 @@ export function createArena(canvas) {
     light.color.copy(BLUE).multiplyScalar(12 + o.glow * 10 + Math.min(4, o.grade * 0.12)); // well above the lit room, so only these bloom
 
     if (parts.plan) parts.plan.visible = o.phase === "build"; // the stance plan shows at the bench only
+    const wantDark = DARK && o.phase === "build" && parts.framed && studio; // a frame at the bench stands on a dark stage like the lineup render
+    if (wantDark !== darkOn) { darkOn = wantDark; if (studioRoom) studioRoom.visible = !darkOn; darkFloor.visible = darkOn; scene.background = new THREE.Color(darkOn ? 0x07080a : 0xdfe8f2); if (catcherM) catcherM.material.opacity = darkOn ? 0.5 : 0.35; scene.environmentIntensity = darkOn ? 0.8 : 0.38; }
     const wide = o.phase === "build" && parts.framed; // a frame at the bench gets room: the camera steps back and up
-    cam.position.set(0, wide ? camY0 + 1.4 : camY0, wide ? camZ0 * 1.2 : camZ0); cam.lookAt(0, wide ? 3.0 : 1.6, 0);
+    cam.position.set(0, wide ? camY0 + 0.9 : camY0, camZ0); cam.lookAt(0, wide ? 2.4 : 1.6, 0);
     if (o.phase === "build") {
       let s = Math.min(1.3, 6.2 / Math.max(1, parts.size.length() / 2)); // fits however it is turned
       body.position.copy(parts.center).negate();
-      if (parts.framed) s = Math.min(s, 7.4 / Math.max(1, parts.size.y), 12 / Math.max(1, Math.hypot(parts.size.x, parts.size.z))); // a frame stands on the floor: its whole height in view, feet above the ground
+      if (parts.framed) s = Math.min(9 / Math.max(1, parts.size.length() / 2), 6.6 / Math.max(1, parts.size.y), 10 / Math.max(1, Math.hypot(parts.size.x, parts.size.z))); // a frame fills the view, as the lineup render does // a frame stands on the floor: its whole height in view, feet above the ground
       root.scale.setScalar(s);
-      root.position.set(0, parts.framed ? (parts.center.y - parts.minY) * s + 0.1 + 0.5 * Math.abs(pitch) * parts.size.z * s : 2.2, 0);
+      root.position.set(0, parts.framed ? (parts.center.y - parts.minY) * s + 0.03 : 2.2, 0); // body sits at minus its centre, so its lowest point is the centre height below the root
       const idle = o.now - touched > 6000 ? Math.sin(t * 0.35) * 0.25 : 0;
-      root.rotation.set(pitch, yaw + idle, 0, "XYZ");
+      root.rotation.set(parts.framed ? 0 : pitch, yaw + idle + (parts.framed ? -0.45 : 0), 0, "XYZ"); // a frame stands upright, seen three-quarters from the front as in the renders
+      if (parts.framed) { root.updateMatrixWorld(true); benchBox.setFromObject(body); root.position.y += 0.03 - benchBox.min.y; } // however it is turned, its lowest point rests on the floor
       tracer.visible = muzzle.visible = impact.visible = false; muzzleLight.intensity = 0;
       foes.clear(); drawFoes([]);
     } else {
@@ -1124,5 +1181,5 @@ export function createArena(canvas) {
     applyQuality();
   }
   applyQuality();
-  return { resize, frame, screen, pointer, sockets, setQuality, get quality() { return quality; }, set onSocket(f) { onSocket = f; }, dispose: () => renderer.dispose() };
+  return { resize, frame, screen, pointer, sockets, setQuality, get quality() { return quality; }, set onSocket(f) { onSocket = f; }, dispose: () => renderer.dispose(), get debug() { return { scene, body }; } };
 }
