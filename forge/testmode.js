@@ -29,7 +29,8 @@ const STARTER = ["standard", "blade", "flywheel", "capacitor", "coil", "lens", "
 // An example frame: a braced ring with one weapon, or a deck on four legs with two rings and a third weapon.
 function frameBuild(s, stage) {
   s.build = []; s.points = 999;
-  const gun = (at, head, z = "L") => { const n = s.build.length; C.add(s, "flywheel", at, z); C.add(s, head, { p: n, k: "end" }, z); };
+  const bare = new URLSearchParams(location.search).get("bare") === "1"; // ?bare=1: the frame alone (small weapons only), for looking at it
+  const gun = (at, head, z = "L") => { if (bare) z = "S"; const n = s.build.length; C.add(s, "flywheel", at, z); C.add(s, head, { p: n, k: "end" }, z); };
   if (stage >= 4) { // stage 4: a torso on the deck with two arms, each ending in a weapon, and a gun on another mount
     C.add(s, "deck", null, "XL");
     for (let i = 0; i < 4; i++) { C.add(s, "strut", null, "L"); C.add(s, "joint", null, "L"); C.add(s, "foot", null, "L"); }
@@ -39,13 +40,13 @@ function frameBuild(s, stage) {
       const a = s.build.length; C.add(s, "strut", { p: t, k }, "L"); C.add(s, "joint", { p: a, k: "end" }, "L"); C.add(s, "strut", { p: a + 1, k: "end" }, "M");
       gun({ p: a + 2, k: "end" }, k === "arm1" ? "blade" : "barrel", "M");
     }
-    for (const k of ["mount2", "mount3"]) { const n = s.build.length; C.add(s, "flywheel", { p: 0, k }, "XL"); C.add(s, k === "mount2" ? "barrel" : "blade", { p: n, k: "end" }, "XL"); }
+    for (const k of ["mount2", "mount3"]) { const n = s.build.length; const X = bare ? "S" : "XL"; C.add(s, "flywheel", { p: 0, k }, X); C.add(s, k === "mount2" ? "barrel" : "blade", { p: n, k: "end" }, X); }
     if (stage >= 5) C.add(s, "head", { p: t, k: "neck" }, "XL"); // stage 5: a head on the neck
     s.build.forEach((m) => { if (m.id === "joint") m.lvl = 60; });
   } else if (stage >= 3) { // stage 3: XL guns on the deck, an actuator in every leg
     C.add(s, "deck", null, "XL");
     for (let i = 0; i < 4; i++) { C.add(s, "strut", null, "L"); C.add(s, "joint", null, "L"); C.add(s, "foot", null, "L"); }
-    for (const k of ["mount1", "mount2", "mount3", "mount4"]) { const n = s.build.length; C.add(s, "flywheel", { p: 0, k }, "XL"); C.add(s, k === "mount2" || k === "mount4" ? "barrel" : "blade", { p: n, k: "end" }, "XL"); }
+    for (const k of ["mount1", "mount2", "mount3", "mount4"]) { const n = s.build.length; const X = bare ? "S" : "XL"; C.add(s, "flywheel", { p: 0, k }, X); C.add(s, k === "mount2" || k === "mount4" ? "barrel" : "blade", { p: n, k: "end" }, X); }
     s.build.forEach((m) => { if (m.id === "joint") m.lvl = 60; });
   } else if (stage >= 2) {
     C.add(s, "deck", null, "XL"); C.add(s, "ring", { p: 0, k: "mount1" }, "L"); C.add(s, "ring", { p: 0, k: "mount2" }, "L");
@@ -55,7 +56,7 @@ function frameBuild(s, stage) {
     C.add(s, "ring", null, "L"); for (let i = 0; i < 3; i++) C.add(s, "strut"); for (let i = 0; i < 3; i++) C.add(s, "foot");
     gun({ p: 0, k: "end" }, "blade");
   }
-  for (const id of ["capacitor", "lens", "coil", "ratchet", "capacitor", "lens"]) C.add(s, id);
+  if (!bare) for (const id of ["capacitor", "lens", "coil", "ratchet", "capacitor", "lens"]) C.add(s, id);
 }
 
 export function mountTest(api) {

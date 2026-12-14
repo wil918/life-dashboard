@@ -60,6 +60,7 @@ const ocTier = (n) => OC_TIERS.filter((x) => (n || 0) >= x).length;
 // the joint kit ("joint_<kind>", built at radius 0.3, its length in extras). Parts keep their own
 // proportions at one shared scale and meet socket to socket. Until it loads (or with ?blockout=1)
 // the blockout shapes stand in.
+const KIT_FRAME = new URLSearchParams(location.search).get("kit") === "1";
 const MODELS = new Map(), JOINTS = new Map(), FRAMEMODELS = new Map(); // FRAMEMODELS: the figure kit's own parts as frame parts (models/frame.glb)
 const K = 1.2; // model units to arena units
 let modelsReady = null;
@@ -607,7 +608,7 @@ export function createArena(canvas) {
   const FR = { ring: { r: 0.62, h: 0.24 }, deck: { w: 2.4, d: 3.6, h: 0.32 }, strut: 1.25 };
   function framePart(id) {
     const g = new THREE.Group();
-    const fm = FRAMEMODELS.get(id); // a kit part: the figure's own model
+    const fm = KIT_FRAME ? FRAMEMODELS.get(id) : null; // a kit part: the figure's own model (?kit=1 while its sockets are being fitted)
     if (fm) { const m = fm.clone(true); frameSkin(m, light); g.add(m); const b = new THREE.Box3().setFromObject(m); return { g, len: id === "strut" ? FR.strut : id === "joint" ? b.max.x : 0 }; }
     if (id === "ring") { // a slewing ring: dark race under a white turntable, a light band round the joint
       const { r, h } = FR.ring;
