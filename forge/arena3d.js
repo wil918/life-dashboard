@@ -671,13 +671,16 @@ export function createArena(canvas) {
     }
     if (id === "deck") {
       const { w, d, h } = KIT_FRAME ? KIT_DECK : FR.deck;
+      if (k.startsWith("side")) { const sz = k === "side1" ? 1 : -1; return { at: new THREE.Vector3(0, -h * 0.4, sz * d * 0.5), out: new THREE.Vector3(0, 0, sz), limb: true }; } // a side: an arm or a boom
       if (k.startsWith("mount")) return { at: new THREE.Vector3(-w * 0.12, 0, [0.16, -0.16, 0.47, -0.47][+k.slice(5) - 1] * d) }; // in a row across the deck, all facing the foes
       const n = +k.slice(3) - 1, sx = n < 2 ? 1 : -1, sz = n % 2 ? -1 : 1;
       return { at: new THREE.Vector3(sx * w * 0.4, -h, sz * d * 0.4), out: new THREE.Vector3(sx, 0, sz).normalize() };
     }
     const T = KIT_FRAME && FINFO ? FINFO.torso : null; // the kit chest: shoulders and neck where the figure has them
     if (id === "torso" && k === "neck") return { at: new THREE.Vector3(0, T ? T.h : 1.62, 0) };
-    if (id === "torso") return { at: new THREE.Vector3(T ? T.shoulderX : 0, T ? T.shoulderY : 1.3, (k === "arm1" ? 1 : -1) * (T ? T.shoulderZ : 0.78)), out: new THREE.Vector3(0, 0, k === "arm1" ? 1 : -1) }; // a shoulder
+    if (id === "torso" && k.startsWith("leg")) { const sz = k === "leg1" ? 1 : -1; return { at: new THREE.Vector3(0, 0, sz * (T ? T.shoulderZ * 0.7 : 0.5)), out: new THREE.Vector3(0, 0, sz) }; } // a hip: the torso stands on its own legs
+    if (id === "torso" && k.startsWith("back")) return { at: new THREE.Vector3(T ? -0.25 : -0.3, T ? T.shoulderY * 0.8 : 1.0, (k === "back1" ? 1 : -1) * 0.18) }; // a mount on the back
+    if (id === "torso") return { at: new THREE.Vector3(T ? T.shoulderX : 0, T ? T.shoulderY : 1.3, (k === "arm1" ? 1 : -1) * (T ? T.shoulderZ : 0.78)), out: new THREE.Vector3(0, 0, k === "arm1" ? 1 : -1), limb: true }; // a shoulder
     return null;
   }
   const extCache = new Map();
@@ -744,7 +747,7 @@ export function createArena(canvas) {
     }
     const s = frameSock(pid, k, par.r || 0); if (!s) return null;
     const at = s.at.clone().multiplyScalar(pf);
-    if (s.out && pid === "torso") { // a shoulder: the arm hangs out to the side and a little down
+    if (s.out && s.limb) { // a shoulder or a deck's side: the limb reaches out to the side and a little down
       const q = new THREE.Quaternion().setFromUnitVectors(X, s.out.clone().add(new THREE.Vector3(0, -0.45, 0)).normalize());
       return { pos: at, q, fq: q.clone() };
     }

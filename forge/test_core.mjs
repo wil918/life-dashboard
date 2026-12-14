@@ -549,5 +549,22 @@ console.log("overclocks ok");
     assert.equal(C.newFight(20000).siege, 0); assert.ok(C.newFight(20010).siege > 2);
     const early = C.newState(); early.bestEver = 11000; assert.ok(C.canAdd(early, "head", { p: 0, k: "neck" }, "XL"), "heads need stage 5");
   }
+  { // freeform: any hub can be the root, legs and limbs hang from any hub
+    const t = C.newState(); t.bestEver = 21000; t.points = 999; t.perks.slots = 5;
+    assert.ok(C.add(t, "torso", null, "XL"), "a torso can be the root");
+    assert.ok(C.add(t, "strut", { p: 0, k: "leg1" }, "L") && C.add(t, "joint", null, "L") && C.add(t, "foot", null, "L"), "a leg from the torso's hip");
+    assert.ok(C.add(t, "strut", { p: 0, k: "leg2" }, "L") && C.add(t, "joint", null, "L") && C.add(t, "foot", null, "L"), "and a second one");
+    const a = t.build.length; assert.ok(C.add(t, "strut", { p: 0, k: "arm1" }, "L") && C.add(t, "joint", { p: a, k: "end" }, "L") && C.add(t, "strut", { p: a + 1, k: "end" }, "M"), "an arm");
+    let n = t.build.length; assert.ok(C.add(t, "flywheel", { p: a + 2, k: "end" }, "M") && C.add(t, "blade", { p: n, k: "end" }, "M"), "a weapon on the arm");
+    n = t.build.length; assert.ok(C.add(t, "flywheel", { p: 0, k: "back1" }, "XL") && C.add(t, "barrel", { p: n, k: "end" }, "XL"), "a gun on the torso's back");
+    assert.ok(C.add(t, "head", { p: 0, k: "neck" }, "XL"), "and a head");
+    const st = C.stanceOf(t); assert.equal(st.feet.length, 2); assert.ok(st.stance > 0 && st.stance <= 1, "a biped can stand");
+    const S = C.stats(t); assert.ok(S.frame && S.streams?.length === 1 && [S, ...S.streams].some((x) => x.arm), "arm and back gun are two streams");
+    const d = C.newState(); d.bestEver = 21000; d.points = 999; d.perks.slots = 5; C.add(d, "deck", null, "XL");
+    const b0 = d.build.length; assert.ok(C.add(d, "strut", { p: 0, k: "side1" }, "L") && C.add(d, "strut", { p: b0, k: "end" }, "L"), "a boom from the deck's side");
+    n = d.build.length; assert.ok(C.add(d, "flywheel", { p: b0 + 1, k: "end" }, "M") && C.add(d, "blade", { p: n, k: "end" }, "M"), "a weapon at the boom's end");
+    assert.ok(C.add(d, "torso", { p: 0, k: "mount1" }, "XL") && C.add(d, "torso", { p: d.build.findIndex((m) => m.id === "torso"), k: "back1" }, "XL"), "a torso on a mount, and one on its back");
+    assert.ok(C.frameOf(d).every((x) => Number.isFinite(x.dmgLog)), "no NaN");
+  }
   console.log("frames ok");
 }

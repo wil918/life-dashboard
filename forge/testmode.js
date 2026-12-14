@@ -24,14 +24,30 @@ STAGES.mount = { ...STAGES.endgame, frame: 1 };
 STAGES.platform = { ...STAGES.endgame, frame: 2 };
 STAGES.legs = { ...STAGES.endgame, wave: 5200, frame: 3 };
 STAGES.arms = { ...STAGES.endgame, wave: 10200, frame: 4 };
+STAGES.biped = { ...STAGES.endgame, wave: 20200, frame: 5, shape: "biped" }; // the figure: a torso on its own two legs, arms, a head, a gun on its back
+STAGES.boom = { ...STAGES.endgame, wave: 10200, frame: 4, shape: "boom" }; // a deck with a boom out of each side, and a torso on a mount
 STAGES.head = { ...STAGES.endgame, wave: 20200, frame: 5 };
 const STARTER = ["standard", "blade", "flywheel", "capacitor", "coil", "lens", "ratchet"];
 // An example frame: a braced ring with one weapon, or a deck on four legs with two rings and a third weapon.
-function frameBuild(s, stage) {
+function frameBuild(s, stage, shape) {
   s.build = []; s.points = 999;
   const bare = new URLSearchParams(location.search).get("bare") === "1"; // ?bare=1: the frame alone (small weapons only), for looking at it
-  const gun = (at, head, z = "L") => { if (bare) z = "S"; const n = s.build.length; C.add(s, "flywheel", at, z); C.add(s, head, { p: n, k: "end" }, z); };
-  if (stage >= 4) { // stage 4: a torso on the deck with two arms, each ending in a weapon, and a gun on another mount
+  const gun = (at, head, z = "L") => { if (bare) z = { XL: "L", L: "M", M: "S", S: "S" }[z]; /* one size down, so it still fits on its part */ const n = s.build.length; C.add(s, "flywheel", at, z); C.add(s, head, { p: n, k: "end" }, z); };
+  if (shape === "biped") {
+    const X = bare ? "L" : "XL";
+    C.add(s, "torso", null, "XL");
+    for (const k of ["leg1", "leg2"]) { C.add(s, "strut", { p: 0, k }, "L"); C.add(s, "joint", null, "L"); C.add(s, "strut", null, "L"); C.add(s, "joint", null, "L"); C.add(s, "foot", null, "L"); }
+    for (const k of ["arm1", "arm2"]) { const a = s.build.length; C.add(s, "strut", { p: 0, k }, "L"); C.add(s, "joint", { p: a, k: "end" }, "L"); C.add(s, "strut", { p: a + 1, k: "end" }, "M"); gun({ p: a + 2, k: "end" }, k === "arm1" ? "blade" : "barrel", "M"); }
+    { const n = s.build.length; C.add(s, "flywheel", { p: 0, k: "back1" }, X); C.add(s, "barrel", { p: n, k: "end" }, X); }
+    C.add(s, "head", { p: 0, k: "neck" }, "XL");
+    s.build.forEach((m) => { if (m.id === "joint") m.lvl = 60; });
+  } else if (shape === "boom") {
+    C.add(s, "deck", null, "XL");
+    for (let i = 0; i < 4; i++) { C.add(s, "strut", null, "L"); C.add(s, "joint", null, "L"); C.add(s, "foot", null, "L"); }
+    for (const k of ["side1", "side2"]) { const a = s.build.length; C.add(s, "strut", { p: 0, k }, "L"); C.add(s, "strut", { p: a, k: "end" }, "L"); gun({ p: a + 1, k: "end" }, k === "side1" ? "blade" : "barrel", "L"); }
+    C.add(s, "torso", { p: 0, k: "mount1" }, "XL");
+    s.build.forEach((m) => { if (m.id === "joint") m.lvl = 60; });
+  } else if (stage >= 4) { // stage 4: a torso on the deck with two arms, each ending in a weapon, and a gun on another mount
     C.add(s, "deck", null, "XL");
     for (let i = 0; i < 4; i++) { C.add(s, "strut", null, "L"); C.add(s, "joint", null, "L"); C.add(s, "foot", null, "L"); }
     C.add(s, "torso", { p: 0, k: "mount1" }, "XL");
@@ -40,13 +56,13 @@ function frameBuild(s, stage) {
       const a = s.build.length; C.add(s, "strut", { p: t, k }, "L"); C.add(s, "joint", { p: a, k: "end" }, "L"); C.add(s, "strut", { p: a + 1, k: "end" }, "M");
       gun({ p: a + 2, k: "end" }, k === "arm1" ? "blade" : "barrel", "M");
     }
-    for (const k of ["mount2", "mount3"]) { const n = s.build.length; const X = bare ? "S" : "XL"; C.add(s, "flywheel", { p: 0, k }, X); C.add(s, k === "mount2" ? "barrel" : "blade", { p: n, k: "end" }, X); }
+    for (const k of ["mount2", "mount3"]) { const n = s.build.length; const X = bare ? "L" : "XL"; C.add(s, "flywheel", { p: 0, k }, X); C.add(s, k === "mount2" ? "barrel" : "blade", { p: n, k: "end" }, X); }
     if (stage >= 5) C.add(s, "head", { p: t, k: "neck" }, "XL"); // stage 5: a head on the neck
     s.build.forEach((m) => { if (m.id === "joint") m.lvl = 60; });
   } else if (stage >= 3) { // stage 3: XL guns on the deck, an actuator in every leg
     C.add(s, "deck", null, "XL");
     for (let i = 0; i < 4; i++) { C.add(s, "strut", null, "L"); C.add(s, "joint", null, "L"); C.add(s, "foot", null, "L"); }
-    for (const k of ["mount1", "mount2", "mount3", "mount4"]) { const n = s.build.length; const X = bare ? "S" : "XL"; C.add(s, "flywheel", { p: 0, k }, X); C.add(s, k === "mount2" || k === "mount4" ? "barrel" : "blade", { p: n, k: "end" }, X); }
+    for (const k of ["mount1", "mount2", "mount3", "mount4"]) { const n = s.build.length; const X = bare ? "L" : "XL"; C.add(s, "flywheel", { p: 0, k }, X); C.add(s, k === "mount2" || k === "mount4" ? "barrel" : "blade", { p: n, k: "end" }, X); }
     s.build.forEach((m) => { if (m.id === "joint") m.lvl = 60; });
   } else if (stage >= 2) {
     C.add(s, "deck", null, "XL"); C.add(s, "ring", { p: 0, k: "mount1" }, "L"); C.add(s, "ring", { p: 0, k: "mount2" }, "L");
@@ -102,7 +118,7 @@ export function mountTest(api) {
       if (b.dataset.stage === "fresh") { Object.assign(s, C.newState()); toBench(); done(); return; }
       unlock(); rich();
       Object.assign(s, { closes: 0, patentsEver: 0, patents: {}, patentBank: 0, patrons: {}, patronSpent: 0, pacts: {}, mastery: {} }, S.ws ? JSON.parse(JSON.stringify(S.ws)) : {});
-      if (S.frame) frameBuild(s, S.frame);
+      if (S.frame) frameBuild(s, S.frame, S.shape);
       else if (!s.build.length || C.hasFrame(s.build)) { s.build = []; s.points = 999; for (const id of STARTER) C.add(s, id); }
       setLevels(S.lvl); setOc(S.oc); s.grade = s.peak = S.grade; s.scrap = s.scrap.max(C.Big.of(S.scrap)); setWave(S.wave); s.wave = S.wave;
       if (S.ws?.patrons?.ottilie && !s.rack[0]?.dmg) { const st = C.stats(s); s.rack.unshift({ name: "Test echo", kind: "Sword", parts: [], grade: s.grade, best: s.wave, at: Date.now(), dmg: st.dmg * 0.6, dmgExp: st.dmgExp, rate: st.rate, crit: st.crit, critX: st.critX }); }
