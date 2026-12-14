@@ -66,7 +66,7 @@ function frameBuild(s, stage, shape) {
     const front = add("flywheel", { p: rt, k: "end" }, H);
     const neck = add("coil", { p: front, k: "end" }, Z);
     const hd = add("point", { p: neck, k: "end" }, Z); if (hd >= 0) add("barrel", { p: hd, k: "near" }, "M"); // the railspear
-    const leg = [["strut", "L", "thigh"], ["joint", "L", "knee"], ["strut", "L", "shin"], ["foot", "L"]];
+    const leg = [["strut", "XL", "thigh"], ["joint", "L", "knee"], ["strut", "L", "shin"], ["foot", "L"]]; // the render's spider legs are as big as the hubs
     chain(rear, "leg1", leg); chain(rear, "leg2", leg); chain(front, "leg3", leg); chain(front, "leg4", leg);
     for (const k of ["near", "far"]) { const e = chain(neck, k, [["joint", Z, "shoulder"], ["strut", Z, "uarm"], ["joint", Z, "elbow"], ["strut", "M", "farm"]]); if (e >= 0) line({ p: e, k: "end" }, "S", [], "sabre"); }
     const t = chain(rear, "top", [["strut", Z, "uarm"], ["joint", Z, "knee"], ["strut", "M", "farm"]]); if (t >= 0) line({ p: t, k: "end" }, "S", [["flywheel"]], "barrel"); // the tail, a sting ending in a barrel

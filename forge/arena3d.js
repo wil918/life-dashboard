@@ -1082,11 +1082,11 @@ export function createArena(canvas) {
     const wantDark = DARK && o.phase === "build" && parts.framed && studio; // a frame at the bench stands on a dark stage like the lineup render
     if (wantDark !== darkOn) { darkOn = wantDark; if (studioRoom) studioRoom.visible = !darkOn; darkFloor.visible = darkOn; scene.background = new THREE.Color(darkOn ? 0x07080a : 0xdfe8f2); if (catcherM) catcherM.material.opacity = darkOn ? 0.5 : 0.35; scene.environmentIntensity = darkOn ? 0.7 : 0.38; }
     const wide = o.phase === "build" && parts.framed; // a frame at the bench gets room: the camera steps back and up
-    cam.position.set(0, wide ? camY0 + 1.4 : camY0, wide ? camZ0 * 1.2 : camZ0); cam.lookAt(0, wide ? 3.0 : 1.6, 0);
+    cam.position.set(0, wide ? camY0 + 0.9 : camY0, camZ0); cam.lookAt(0, wide ? 2.4 : 1.6, 0);
     if (o.phase === "build") {
       let s = Math.min(1.3, 6.2 / Math.max(1, parts.size.length() / 2)); // fits however it is turned
       body.position.copy(parts.center).negate();
-      if (parts.framed) s = Math.min(s, 7.4 / Math.max(1, parts.size.y), 12 / Math.max(1, Math.hypot(parts.size.x, parts.size.z))); // a frame stands on the floor: its whole height in view, feet above the ground
+      if (parts.framed) s = Math.min(9 / Math.max(1, parts.size.length() / 2), 5.2 / Math.max(1, parts.size.y), 10 / Math.max(1, Math.hypot(parts.size.x, parts.size.z))); // a frame fills the view, as the lineup render does // a frame stands on the floor: its whole height in view, feet above the ground
       root.scale.setScalar(s);
       root.position.set(0, parts.framed ? (parts.center.y - parts.minY) * s + 0.03 : 2.2, 0); // body sits at minus its centre, so its lowest point is the centre height below the root
       const idle = o.now - touched > 6000 ? Math.sin(t * 0.35) * 0.25 : 0;
