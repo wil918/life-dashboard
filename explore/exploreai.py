@@ -73,8 +73,15 @@ PROPOSAL_TOOLS = [
         {"project_id": S, "stages": {"type": "array", "items": {"type": "object", "properties": {
             "title": S, "description": S, "tasks": {"type": "array", "items": TASK_ITEM}}, "required": ["title"]}}},
         ["project_id", "stages"]),
-    _fn("propose_pathway", "Suggest a learning pathway: foundations, first attempt, application, refinement. "
-        "Keep foundations small; get to a practical attempt early.",
+    _fn("propose_pathway_items", "Suggest concepts and exercises for a stage of an existing learning pathway "
+        "(the stage's id, kind or title). Fill the earliest unfinished stage first. Optionally give the stage a "
+        "description. Use this, not propose_pathway, for a pathway that already exists.",
+        {"pathway_id": S, "stage": S, "stage_description": S, "items": {"type": "array", "items": {
+            "type": "object", "properties": {"kind": {"type": "string", "enum": ["concept", "exercise"]},
+                                             "title": S, "description": S, "estimate_min": N, "skill": S},
+            "required": ["title"]}}}, ["pathway_id", "stage"]),
+    _fn("propose_pathway", "Suggest a NEW learning pathway: foundations, first attempt, application, refinement. "
+        "Keep foundations small; get to a practical attempt early. Not for a pathway that already exists.",
         {"title": S, "objective": S, "interest": S, "skills": NAMES, "stages": {"type": "array", "items": {
             "type": "object", "properties": {"kind": {"type": "string", "enum": list(svc.STAGE_KIND)}, "title": S,
                                              "description": S, "items": {"type": "array", "items": {
@@ -202,6 +209,20 @@ def _breakdown_new(p):
     return ns, nt
 
 
+def _pw_stage(pathway_id, stage):
+    """A pathway stage named by id, kind (foundations, first_attempt...) or title."""
+    stage = _str(stage, 200)
+    rows = svc.rows("SELECT id, kind, title FROM learning_stages WHERE pathway_id = ? ORDER BY position, created_at", (pathway_id,))
+    for r in rows:
+        if stage and stage in (r["id"],):
+            return r["id"]
+    for r in rows:
+        if stage and stage.lower() in (r["kind"], r["title"].lower(), r["kind"].replace("_", " ")):
+            return r["id"]
+    raise svc.Bad(f"no stage {stage!r} in that pathway; its stages are: " +
+                  (", ".join(f"{r['title']} ({r['kind']})" for r in rows) or "none"))
+
+
 def _stage_id(project_id, stage):
     """A stage named by id or by title (models use either). None if not given; Bad if it doesn't match."""
     stage = _str(stage, 200)
@@ -267,6 +288,23 @@ def validate(kind, p):
     elif kind == "pathway":
         if not _str(p.get("title")) or not isinstance(p.get("stages"), list) or not p["stages"]:
             raise svc.Bad("a pathway needs a title and stages")
+        iid = (_interest_ids([p["interest"]]) or [None])[0] if p.get("interest") else None
+        same = svc.rows("SELECT id, title FROM learning_pathways WHERE status IN ('active', 'paused') AND "
+                        "(title = ? COLLATE NOCASE OR (? IS NOT NULL AND interest_id = ?))", (_str(p["title"], 200), iid, iid))
+        if same:
+            raise svc.Bad(f"there is already a pathway for this: {same[0]['title']!r} (pathway_id {same[0]['id']}). "
+                          "Add to its stages with propose_pathway_items instead, earliest unfinished stage first")
+    elif kind == "pathway_items":
+        _need("pathways", p.get("pathway_id"), "pathway")
+        sid = _pw_stage(p["pathway_id"], p.get("stage"))
+        p["stage"] = sid
+        its = p.get("items") or []
+        if not isinstance(its, list) or len(its) > 15:
+            raise svc.Bad("items must be a list of up to 15 concepts/exercises")
+        have = {r["title"].strip().lower() for r in svc.rows("SELECT title FROM exercises WHERE stage_id = ?", (sid,))}
+        new = [i for i in its if isinstance(i, dict) and _str(i.get("title")) and _str(i["title"], 200).lower() not in have]
+        if not new and not _str(p.get("stage_description")):
+            raise svc.Bad("nothing new for that stage (those items are already there)")
     elif kind in ("exercise", "alternative"):
         if not _str(p.get("title")):
             raise svc.Bad("title is required")
@@ -422,6 +460,20 @@ def apply(kind, p, conv=None):
             for s in sk:
                 svc.db().execute("INSERT OR IGNORE INTO interest_skills VALUES (?, ?)", (iid, s))
         return {"pathway_id": pw["id"]}
+    if kind == "pathway_items":
+        have = {r["title"].strip().lower() for r in svc.rows("SELECT title FROM exercises WHERE stage_id = ?", (p["stage"],))}
+        made = []
+        for it in p.get("items") or []:
+            if isinstance(it, dict) and _str(it.get("title")) and _str(it["title"], 200).lower() not in have:
+                have.add(_str(it["title"], 200).lower())
+                made.append(svc.create("exercises", {
+                    "title": _str(it["title"], 200), "description": _str(it.get("description")),
+                    "kind": it.get("kind") if it.get("kind") in ("concept", "exercise") else "exercise",
+                    "stage_id": p["stage"], "estimate_min": _mins(it.get("estimate_min")),
+                    "skill_id": _skill_id(it.get("skill"), True) if it.get("skill") else None})["id"])
+        if _str(p.get("stage_description")):
+            svc.update("stages", p["stage"], {"description": _str(p["stage_description"])})
+        return {"pathway_id": p["pathway_id"], "exercises": made}
     if kind == "exercise":
         task = svc.get("tasks", p["task_id"]) if p.get("task_id") else None
         ex = svc.create("exercises", {
@@ -575,6 +627,11 @@ def summarise(kind, p):
         ns, nt = _breakdown_new(p)
         return f"Add {ns} stage{'s' * (ns != 1)} and {nt} task{'s' * (nt != 1)} to the project" + (
             " (stages it already has are reused)" if ns < len(p["stages"]) else "")
+    if kind == "pathway_items":
+        st = svc.get("stages", p["stage"])
+        n = len([i for i in p.get("items") or [] if isinstance(i, dict) and _str(i.get("title"))])
+        return f"Add {n} item{'s' * (n != 1)} to the “{st['title'] if st else 'stage'}” stage" + (
+            " and describe it" if _str(p.get("stage_description")) else "")
     if kind == "pathway":
         return f"Create a learning pathway: {t('title')} ({len(p['stages'])} stages)"
     if kind == "exercise":
@@ -688,7 +745,12 @@ def context_for(role, entity_type, entity_id):
             ex = svc.get("exercises", b["exercise_id"]) if b["exercise_id"] else None
             if ex:
                 base["practice_exercise"] = _compact(ex, ("id", "title", "description", "status"))
-    elif entity_type == "pathway" and entity_id:
+    if role == "learning" and entity_type != "pathway":
+        base["existing_pathways"] = [
+            {"id": pw["id"], "title": pw["title"], "interest": (svc.get("interests", pw["interest_id"]) or {}).get("name"),
+             "stages": [f"{x['title']} ({x['kind']}, {'done' if x['done_at'] else 'not done'})" for x in st["stages"] if x["pathway_id"] == pw["id"]]}
+            for pw in st["pathways"] if pw["status"] in ("active", "paused")]
+    if entity_type == "pathway" and entity_id:
         pw = svc.get("pathways", entity_id)
         if pw:
             stages = [s for s in st["stages"] if s["pathway_id"] == entity_id]
@@ -776,6 +838,9 @@ don't propose a new breakdown of them (to remove duplicates use propose_tidy_pla
 propose_stage_update): refine the existing tasks with propose_task_update and add missing ones with
 propose_tasks. Put the specifics you and the user worked out (exact tools, sizes, quantities, the materials list)
 into task descriptions, not vague wording like "and any other tools".
+For learning pathways: if one already exists for the subject, add to it with propose_pathway_items; never propose
+a new pathway or a duplicate stage. Work stage by stage in order: fill the earliest stage that isn't done
+(usually foundations) before later ones like refinement.
 You cannot browse the web or look anything up. Never name a specific video, channel, article, link or author as if
 you had found it; describe what to look for and use propose_resource, which saves a search link.
 You cannot change anything yourself: the only way anything changes is a propose_ tool call this turn, which shows a card.
@@ -1017,6 +1082,8 @@ def fill_defaults(kind, args, conv):
             if author and author.lower() in said.lower():
                 args["user_author"] = author
         return
+    if kind == "pathway_items" and conv.get("entity_type") == "pathway" and not svc.get("pathways", args.get("pathway_id") or ""):
+        args["pathway_id"] = conv["entity_id"]
     pid = conversation_project(conv)
     if kind in NEEDS_PROJECT and pid and not args.get("project_id"):
         args["project_id"] = pid

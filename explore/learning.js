@@ -73,7 +73,8 @@ export function pathwayPage(id) {
       h("div.row", {}, select({ active: "Active", paused: "Paused", completed: "Completed", archived: "Archived" }, p.status, put("status")),
         h("select", { onchange: (e) => put("interest_id")(e.target.value || null) }, h("option", { value: "" }, "No interest"),
           s.interests.filter((i) => i.status !== "archived").map((i) => h("option", { value: i.id, selected: i.id === p.interest_id }, i.name))))),
-      h("div.actions", {}, h("button.key.dark", { type: "button", onclick: () => openCompanion({ role: "learning", entity_type: "pathway", entity_id: id }) }, "Companion"))),
+      h("div.actions", {}, h("button.key.dark", { type: "button", onclick: () => openCompanion({ role: "learning", entity_type: "pathway", entity_id: id }) }, "Companion"),
+        h("button.key", { type: "button", title: "Delete this pathway", onclick: () => deletePathway(p, stages) }, "Delete"))),
     section(h("h2", {}, "Objective"), inlineText(p.objective, put("objective"), { multiline: true, placeholder: "What you'd like to be able to do" })),
     h("div.pathway", {}, stages.map((st) => stageBlock(st, p)), h("div.stage-add", {}, addStage,
       h("button.link", { type: "button", onclick: () => openCompanion({ role: "learning", entity_type: "pathway", entity_id: id, prompt: "Suggest concepts and exercises for these stages. Ask me what I already know first." }) }, "Fill stages with the companion"))),
@@ -170,4 +171,14 @@ export function skillPage(id) {
         section(h("h2", {}, "Exercises"), exercises.length ? h("ul.plain", {}, exercises.map((x) => h("li", {}, x.title, x.status === "done" ? " ✓" : ""))) : h("p.muted", {}, "None.")),
         h("p", {}, h("button.link.small", { type: "button", onclick: async () => { if (await confirmDialog(`Delete the skill “${k.name}”? Tasks and sessions keep their records but lose the link.`, "Delete")) { await act("DELETE", "skills/" + id); location.hash = "#learning"; } } }, "Delete skill")))),
   ];
+}
+
+async function deletePathway(p, stages) {
+  const items = store.s.exercises.filter((e) => stages.some((st) => st.id === e.stage_id)).length;
+  const parts = [stages.length && `${stages.length} stage${stages.length === 1 ? "" : "s"}`, items && `${items} concept${items === 1 ? "" : "s"} and exercise${items === 1 ? "" : "s"}`].filter(Boolean);
+  const what = `Delete the pathway “${p.title}”${parts.length ? " with its " + parts.join(" and ") : ""}? Your practice history stays. This can't be undone. (Setting it to Archived hides it and keeps everything.)`;
+  if (await confirmDialog(what, "Delete")) {
+    await act("DELETE", `pathways/${p.id}/forever`, undefined, "Deleted");
+    location.hash = "#learning";
+  }
 }

@@ -664,6 +664,9 @@ def delete(api, rid, forever=False):
     if forever and api == "resources":  # a book's chapters go with it
         for c in rows("SELECT id FROM resources WHERE parent_id = ?", (rid,)):
             delete("resources", c["id"], forever=True)
+    if forever and api == "pathways":  # its stages' concepts and exercises go with it (stages cascade)
+        for e in rows("SELECT e.id FROM exercises e JOIN learning_stages s ON s.id = e.stage_id WHERE s.pathway_id = ?", (rid,)):
+            delete("exercises", e["id"])
     if api in ARCHIVE_ON_DELETE and not forever:
         return update(api, rid, {"status": ARCHIVE_ON_DELETE[api]})
     table = TABLES[api][0]
@@ -1144,7 +1147,7 @@ def _route(method, parts, body):
             return 200, update(api, parts[1], _json(body))
         if method == "DELETE":
             return 200, delete(api, parts[1])
-    if n == 3 and parts[2] == "forever" and method == "DELETE" and api == "resources":
+    if n == 3 and parts[2] == "forever" and method == "DELETE" and api in ("resources", "pathways"):
         return 200, delete(api, parts[1], forever=True)
     if n == 3 and parts[2] == "tags" and method == "PUT":
         return 200, set_tags(api, parts[1], _json(body).get("tags"))
