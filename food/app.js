@@ -5,6 +5,7 @@ import {
   planWeek, weekStartOf, isoDate, addDays, hm, toMin, isoAt, importExport, importExtras, isExtras, detectTerms,
   DAY_NAMES, MEAL_SLOTS, DEFAULT_SETTINGS, WORK, STORE_ORDER, listText, qtyText,
 } from "./planner.js";
+import { withExtras, PACK_TEXT } from "./presets.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -22,6 +23,7 @@ function load() {
 let db = load();
 const save = () => localStorage.setItem(KEY, JSON.stringify(db));
 const library = () => db.library || null;
+const allRecipes = () => withExtras((db.library && db.library.recipes) || []);
 const settings = () => {
   const s = { ...DEFAULT_SETTINGS, ...db.settings };
   const byDow = gym.curve && gym.curve.samples ? gym.curve.byDow : null;
@@ -107,6 +109,7 @@ function render() {
   $("#workHours").hidden = !w.busy;
   $("#workStart").value = hm(Math.min(WORK.start, w.workStart ?? WORK.start));
   $("#workEnd").value = hm(Math.max(WORK.end, w.workEnd ?? WORK.end));
+  $("#presetPick").hidden = !lib;
   document.body.classList.toggle("empty", !lib);
   if (!lib) {
     $("#timetable").innerHTML = `<div class="empty-note"><b>No food plan yet.</b> Open <a href="#library">Library</a> and import <i>food-export.json</i> from the Food project.</div>`;
@@ -115,6 +118,7 @@ function render() {
   }
   plan = planWeek({ start, week: w, library: lib, commitments, settings: settings() });
   drawTimetable();
+  drawPresetPick();
   drawMeals();
   drawShopping();
   drawStatus();
@@ -170,7 +174,7 @@ const crowdWord = (c) => (c <= 30 ? "quiet" : c <= 50 ? "fairly quiet" : c <= 70
 
 function recipeSelect(day, slot, sel, overridden) {
   const lib = library(), groups = { breakfast: [], lunch: [], dinner: [], snack: [] };
-  for (const r of lib.recipes) (groups[r.meal] || groups.dinner).push(r);
+  for (const r of allRecipes()) (groups[r.meal] || groups.dinner).push(r);
   const order = slot === "breakfast" ? ["breakfast", "snack", "lunch", "dinner"] : ["lunch", "dinner", "breakfast", "snack"];
   const opts = order.map((g) => `<optgroup label="${g[0].toUpperCase() + g.slice(1)}">${groups[g].map((r) => `<option value="${esc(r.id)}"${r.id === sel ? " selected" : ""}>${esc(r.name)}</option>`).join("")}</optgroup>`).join("");
   return `<select data-day="${day}" data-slot="${slot}" class="${overridden ? "swapped" : ""}"><option value="">—</option>${opts}</select>`;
@@ -178,14 +182,19 @@ function recipeSelect(day, slot, sel, overridden) {
 
 function drawMeals() {
   const w = wk(), lib = library();
-  const byId = Object.fromEntries(lib.recipes.map((r) => [r.id, r]));
+  const byId = Object.fromEntries(allRecipes().map((r) => [r.id, r]));
   const cookDays = new Map(plan.cooks.map((c) => [c.day, c]));
-  let html = `<div class="meals-head"><h2>${w.busy ? "Busy" : "Normal"} week meals</h2><span class="sub">Portions ×${plan.scale} to hit your targets. Swap any meal; the shopping list and cooks follow.</span>${Object.keys(w.meals || {}).length ? `<button type="button" class="link" id="resetMeals">Back to the plan</button>` : ""}</div><div class="days">`;
+  const pr = plan.preset || {};
+  let html = `<div class="meals-head"><h2>${esc(pr.name || "Week")}</h2><span class="sub">${esc(pr.blurb || "")} Portions ×${plan.scale}, about ${pr.avg ? `${pr.avg.kcal} kcal and ${pr.avg.protein} g protein a day` : "your targets"}.${pr.notes ? " " + esc(pr.notes) : ""} Swap any meal; the shopping list and cooks follow.</span>${Object.keys(w.meals || {}).length ? `<button type="button" class="link" id="resetMeals">Back to the plan</button>` : ""}</div><div class="days">`;
   for (const m of plan.meals) {
     const o = (w.meals || {})[m.day] || {};
     const cook = cookDays.get(m.day);
     html += `<div class="day${cook ? " cookday" : ""}"><h3>${DAY_NAMES[m.day]}${cook ? `<em title="${esc(cook.recipes.map((id) => byId[id]?.name).join(", "))}">cook</em>` : ""}</h3>`;
-    for (const s of MEAL_SLOTS) html += `<label class="slot"><span>${s}</span>${recipeSelect(m.day, s, m[s], s in o)}</label>`;
+    const pk = plan.pack[m.day] && !("lunch" in o) ? plan.pack[m.day] : null;
+    for (const s of MEAL_SLOTS) {
+      const tag = s === "lunch" && pk ? ` <i class="pack" title="${esc(PACK_TEXT[pk])}">${pk === "cold" ? "packed, cold" : "packed, reheat"}</i>` : "";
+      html += `<label class="slot"><span>${s}${tag}</span>${recipeSelect(m.day, s, m[s], s in o)}</label>`;
+    }
     html += `<div class="snacks">${(m.snacks || []).map((id) => esc(byId[id]?.name || "")).join(" · ")}</div>`;
     const a = ate[isoDate(addDays(start, m.day))], t = lib.targets || {};
     if (a && a.kcal != null) {
@@ -196,6 +205,20 @@ function drawMeals() {
   }
   $("#meals").innerHTML = html + "</div>";
 }
+
+function drawPresetPick() {
+  const w = wk(), auto = plan.presets.find((p) => p.id === (w.busy ? "busy" : plan.term ? "term" : "normal")) || plan.preset;
+  $("#presetPick").innerHTML = `<option value="">Auto: ${esc(auto ? auto.name : "")}</option>` +
+    plan.presets.map((p) => `<option value="${esc(p.id)}"${w.preset === p.id ? " selected" : ""}>${esc(p.name)}</option>`).join("");
+  $("#presetPick").value = w.preset && plan.presets.some((p) => p.id === w.preset) ? w.preset : "";
+  $("#presetPick").title = "The food plan for this week. Auto: busy on a busy week, term in term time, else normal.";
+}
+$("#presetPick").onchange = (e) => {
+  const w = wk();
+  if (e.target.value) w.preset = e.target.value; else delete w.preset;
+  w.meals = {}; // a different week of food: swaps made for the old one don't carry over
+  save(); render();
+};
 
 function drawShopping() {
   const list = plan.shopping;
@@ -225,7 +248,11 @@ function tomorrowSleep() {
   const s0 = weekStartOf(tom);
   const p = isoDate(s0) === isoDate(start) ? plan : planWeek({ start: s0, week: db.weeks[isoDate(s0)] || { busy: false, meals: {}, have: {} }, library: library(), commitments, settings: settings() });
   const sl = p.sleep.find((x) => x.day === tom.getDay());
-  return sl ? { ...sl, date: isoDate(tom), label: DAY_NAMES[tom.getDay()] } : null;
+  if (!sl) return null;
+  const meal = p.meals.find((m) => m.day === tom.getDay());
+  const pk = p.pack[tom.getDay()] && !((db.weeks[isoDate(s0)] || {}).meals || {})[tom.getDay()]?.lunch ? p.pack[tom.getDay()] : null;
+  const lunch = pk && meal && meal.lunch ? (allRecipes().find((r) => r.id === meal.lunch) || {}).name : null;
+  return { ...sl, date: isoDate(tom), label: DAY_NAMES[tom.getDay()], pack: lunch ? { name: lunch, how: pk } : null };
 }
 function drawTonight() {
   const sl = tomorrowSleep();
@@ -236,6 +263,7 @@ function drawTonight() {
   $("#tonightText").innerHTML = sl.out
     ? `Out tonight, home about ${hm(sl.home)}. Alarm <b>${hm(sl.alarm)}</b> ${sl.label}${sl.short ? `, under ${settings().sleepHours} hours` : ""}.`
     : `Bed by <b>${hm(bed)}</b> for the <b>${hm(sl.alarm)}</b> alarm ${sl.label} (${alarmWhy(sl).split(", ").slice(1).join(", ")}).`;
+  if (sl.pack) $("#tonightText").innerHTML += ` Lunch to pack in the morning: <b>${esc(sl.pack.name)}</b>, ${sl.pack.how === "cold" ? "eaten cold" : "for the microwave"}.`;
   $("#setAlarm").textContent = set && set.time === hm(sl.alarm) ? `Alarm set for ${set.time}` : `Set alarm for ${hm(sl.alarm)}`;
   $("#autoAlarm").checked = !!settings().autoAlarm;
 }
@@ -282,7 +310,7 @@ function drawDetail() {
   const e = picked != null ? plan.events[picked] : null;
   const box = $("#detail");
   if (!e) { box.hidden = true; return; }
-  const lib = library(), byId = Object.fromEntries(lib.recipes.map((r) => [r.id, r]));
+  const lib = library(), byId = Object.fromEntries(allRecipes().map((r) => [r.id, r]));
   let body = "";
   if (e.kind === "gym") {
     body = `<p class="sub">${hm(e.start)}–${hm(e.end)}, ${crowdWord(e.crowd)} (about ${e.crowd}% full). Leave at ${hm(e.start - settings().gymTravel)}.</p><ol class="ex">${(e.session.exercises || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ol>`;
@@ -390,8 +418,16 @@ $("#healthFile").onchange = async (e) => {
 };
 
 // ---------- library ----------
+function drawPresets() {
+  const lib = library();
+  if (!lib) { $("#presetList").innerHTML = ""; return; }
+  const ps = planWeek({ start, week: wk(), library: lib, commitments, settings: settings() }).presets;
+  $("#presetList").innerHTML = ps.map((p) => `<li><b>${esc(p.name)}</b><span>${p.avg.kcal} kcal · ${p.avg.protein} g protein a day · ×${p.scale}${p.gym === "busy" ? " · busy gym" : ""}</span><p>${esc(p.blurb || "")}</p></li>`).join("");
+}
+
 function drawLibrary() {
   drawRoutine();
+  drawPresets();
   drawGymLink();
   drawHealthLink();
   const lib = library();
@@ -399,7 +435,7 @@ function drawLibrary() {
   $("#libEmpty").hidden = !!lib;
   if (!lib) { $("#recipes").innerHTML = ""; $("#gymPlans").innerHTML = ""; }
   else {
-    $("#recipes").innerHTML = lib.recipes.map((r) => `<li><details><summary><b>${esc(r.name)}</b><span>${esc(r.meal)} · ${r.minutes} min · ${r.servings} portion${r.servings > 1 ? "s" : ""}${r.macros ? ` · ${Math.round(r.macros.kcal)} kcal, ${Math.round(r.macros.protein)} g protein` : ""}</span></summary><small>${esc((r.ingredients || []).map((i) => i.item.replace(/ \(portion of batch recipe\)/i, " (portion)")).join(", "))}</small><p>${esc(r.method)}</p></details></li>`).join("");
+    $("#recipes").innerHTML = allRecipes().map((r) => `<li><details><summary><b>${esc(r.name)}</b><span>${esc(r.meal)}${r.estimate ? " · added for the term weeks, macros estimated" : ""} · ${r.minutes} min · ${r.servings} portion${r.servings > 1 ? "s" : ""}${r.macros ? ` · ${Math.round(r.macros.kcal)} kcal, ${Math.round(r.macros.protein)} g protein` : ""}</span></summary><small>${esc((r.ingredients || []).map((i) => i.item.replace(/ \(portion of batch recipe\)/i, " (portion)")).join(", "))}</small><p>${esc(r.method)}</p></details></li>`).join("");
     const sess = (l) => (l || []).map((s) => `<li><details><summary>${esc(s.short || s.name)} <span>${s.minutes} min</span></summary><ol>${(s.exercises || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ol></details></li>`).join("") || "<li class=empty>None</li>";
     $("#gymPlans").innerHTML = `<div><h3>Normal week</h3><ol>${sess(lib.gym?.normal)}</ol></div><div><h3>Busy week</h3><ol>${sess(lib.gym?.busy)}</ol></div>`;
     $("#libSource").textContent = `Imported ${new Date(lib.importedAt || Date.now()).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}${lib.products ? `, with ${lib.products.length} products and prices` : ", without the extras file (no stores or prices yet)"}.`;

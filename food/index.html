@@ -25,6 +25,7 @@
       <input type="time" id="workEnd" step="900" min="20:00" value="20:00">
     </label>
   </div>
+  <label class="preset">Food <select id="presetPick" hidden></select></label>
   <span class="gym-live" id="gymLive" hidden></span>
   <nav class="tabs"><a href="#week" class="active">Week</a><a href="#library">Library</a></nav>
 </header>
@@ -84,6 +85,11 @@
         <p class="sub" id="crowdNote">Sessions go where these bars are lowest.</p>
       </div>
       <div class="col">
+      <div class="panel">
+        <div class="panel-head"><h2>Week presets</h2></div>
+        <p class="sub">Pick one per week with Food at the top. Term weeks have quick weekday breakfasts and packed lunches that keep cold or go in a microwave.</p>
+        <ul class="presets" id="presetList"></ul>
+      </div>
       <div class="panel" id="routine">
         <div class="panel-head"><h2>Routine</h2></div>
         <h3>Term time</h3>

@@ -182,6 +182,10 @@ When the selected chart is a holding below your average cost, an "Average down" 
 - Saved in localStorage (`dash.food`). Logic in `food/planner.js` (no DOM). Tests: `node food/test_planner.mjs`.
 - The board, rails, light bar, shelf with jars and the kettlebell are modelled in `tools/build_room.py` (preview: `--models --shots food,food-wide`). Until the room is baked again, the page shows on the bare wall.
 
+### Week presets
+
+Food at the top picks the week's food plan: the Food project's normal and busy weeks, plus two term weeks (`food/presets.js`). Term weeks keep weekday breakfasts to overnight oats or a 6 minute porridge, and pack weekday lunches that are either fine cold or made for a microwave; the meal cards mark them, and the Tonight panel says what to pack. Portions are scaled to the Food project's kcal target. Auto picks busy on a busy week, term in term time, else normal. Changing the preset clears that week's swaps.
+
 ### The Gym Group and Cronometer
 
 - **The Gym Group**: in Library, connect with your Gym Group email and PIN. The login is checked with The Gym Group, then kept in `fitness/gymgroup.json` (only on this Mac, git-ignored). The page shows the live headcount, ticks off gym sessions you actually went to, and the server samples your gym every 15 minutes (06:00-23:00) while it runs. Once an hour of the week has 3 readings, gym slots are picked from your gym's own numbers instead of the typical curve. This uses the unofficial API behind the Gym Group app, so it can stop working if they change it.

@@ -218,4 +218,32 @@ const own = { ...DEFAULT_SETTINGS.busyness, byDow: Array.from({ length: 7 }, () 
 own.byDow[1][13] = 90; // Mondays at 1pm are packed at your gym
 assert.equal(crowd({ ...DEFAULT_SETTINGS, busyness: own }, 1, 780, 840), 90);
 assert.equal(crowd({ ...DEFAULT_SETTINGS, busyness: own }, 1, 840, 900), crowd(DEFAULT_SETTINGS, 1, 840, 900), "no reading: the typical value");
+// ---------- week presets ----------
+{
+  const { TERM_PRESETS, presetsFor, presetForWeek, EXTRA_RECIPES } = await import("./presets.js");
+  // a library with every dish the term presets name, 500 kcal / 30 g protein each
+  const names = new Set();
+  for (const t of TERM_PRESETS) {
+    for (const c of t.cooks) c.recipes.forEach((n) => names.add(n));
+    for (const d of t.days) [d.b, d.l, d.d, ...d.s].forEach((n) => names.add(n));
+  }
+  const extra = new Set(EXTRA_RECIPES.map((r) => r.name));
+  const recipes = [...names].filter((n) => !extra.has(n)).map((n, i) => ({ id: "r" + i, name: n, minutes: 20, servings: 4, meal: "dinner", tags: [], ingredients: [{ item: n + " stuff", qty: 100, unit: "g", aisle: "other" }], macros: { kcal: 500, protein: 30 } }));
+  const lib = { recipes, plans: library.plans, gym: library.gym, targets: { kcal: 2700, protein: 170 } };
+  const ps = presetsFor(lib);
+  const term = ps.find((x) => x.id === "term");
+  assert.ok(term && ps.some((x) => x.id === "term-onecook"), "term presets offered when the dishes are there");
+  assert.ok(term.days.every((d) => d.breakfast && d.lunch && d.dinner), "every meal resolved, the pasta pot included");
+  assert.ok(Math.abs(term.avg.kcal - 2700) < 120, "scaled to the target: " + term.avg.kcal);
+  for (const d of [1, 2, 3, 4, 5]) assert.ok(term.pack[d], "weekday lunches are packed");
+  assert.ok(!term.pack[0] && !term.pack[6], "weekend lunches aren't");
+  assert.equal(presetForWeek(ps, { busy: false }, true).preset.id, "term", "term time picks the term week");
+  assert.equal(presetForWeek(ps, { busy: true }, true).preset.id, "busy", "a busy week wins");
+  assert.equal(presetForWeek(ps, { busy: false, preset: "term-onecook" }, false).preset.id, "term-onecook", "a picked preset wins");
+  assert.ok(!presetsFor(library).some((x) => x.id === "term"), "not offered when most of its dishes are missing");
+  const pw = planWeek({ start: new Date(2026, 9, 11), week: { busy: false, preset: "term" }, library: lib, commitments: [], settings });
+  assert.equal(pw.preset.id, "term");
+  assert.ok(pw.shopping.some((x) => x.item === "wholewheat penne (dry)"), "the pasta pot's penne is on the list");
+  assert.equal(pw.cooks.map((c) => c.day).join(","), "0,3,5");
+}
 console.log("ok");

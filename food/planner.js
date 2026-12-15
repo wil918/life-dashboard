@@ -1,3 +1,6 @@
+import { withExtras, presetsFor, presetForWeek } from "./presets.js";
+export { PACK_TEXT } from "./presets.js";
+
 // Weekly food and gym planner: the pure part (no DOM, no fetch), so node can test it.
 //
 // A week runs Sunday to Saturday, like the Food project's plans. Days are 0 (Sun) .. 6
@@ -368,12 +371,15 @@ export function planWeek({ start, week, library, commitments, settings }) {
   settings = { ...DEFAULT_SETTINGS, ...(settings || {}) };
   const busy = !!week.busy;
   const mode = busy ? "busy" : "normal";
-  const recipes = library.recipes || [];
+  const recipes = withExtras(library.recipes || []);
   const byId = Object.fromEntries(recipes.map((r) => [r.id, r]));
-  const fplan = (library.plans && library.plans[mode]) || { cooks: [], days: [], scale: 1 };
   const events = [];
   const blocks = commitmentsToBlocks(commitments, start);
   const terms = settings.terms && settings.terms.length ? settings.terms : detectTerms(commitments);
+  const term = [1, 2, 3, 4, 5].some((d) => inTerm(addDays(start, d), terms));
+  const presets = presetsFor(library);
+  const { preset, auto } = presetForWeek(presets, week, term);
+  const fplan = preset || { cooks: [], days: [], scale: 1, pack: {} };
   const commute = settings.commute;
 
   // the fixed frame of each day: work on a busy week, otherwise 10 to 5 at uni in term time
@@ -493,7 +499,7 @@ export function planWeek({ start, week, library, commitments, settings }) {
   events.sort((a, b) => a.day - b.day || a.start - b.start);
   return {
     events, blocks: blocks.filter((b) => !b.hidden), meals, cooks, shopping, sleep, terms,
-    term: [1, 2, 3, 4, 5].some((d) => inTerm(addDays(start, d), terms)),
+    term, presets, preset: fplan, presetAuto: auto, pack: fplan.pack || {},
     scale: fplan.scale || 1, missedGym: sessions.length - gym.length, mode,
   };
 }

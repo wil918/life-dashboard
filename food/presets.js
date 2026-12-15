@@ -1,0 +1,166 @@
+// Week presets: ready-made food weeks to pick from, built from the Food project's recipes.
+//
+// The Food project gives two plans (normal and busy). The term presets below are written
+// for uni weeks: weekday breakfasts are made the night before or take under 10 minutes,
+// and weekday lunches are packed in the morning and eaten around 1 pm, so each one either
+// keeps cold in a lunch bag or reheats in a microwave. Everything is described by recipe
+// name so it follows the user's own recipe library; a name the library doesn't have is
+// dropped, except the extra recipes here, which are added when missing.
+
+/**
+ * Recipes the term presets need that the Food project doesn't have. Macros are per
+ * serving, worked out from typical UK supermarket labels (estimates, flagged as such).
+ */
+export const EXTRA_RECIPES = [
+  {
+    id: "x-chicken-pasta-pot",
+    name: "Chicken pasta pot",
+    minutes: 12,
+    servings: 1,
+    meal: "lunch",
+    tags: ["batch", "quick", "packed"],
+    ingredients: [
+      { item: "wholewheat penne (dry)", qty: 80, unit: "g", aisle: "dry" },
+      { item: "Sunday roast chicken tray (portion of batch recipe)", qty: 1, unit: "portion", aisle: "other" },
+      { item: "Roast veg tray (portion of batch recipe)", qty: 1, unit: "portion", aisle: "other" },
+      { item: "olive oil", qty: 5, unit: "g", aisle: "dry" },
+    ],
+    method: "1. The night before, cook the penne 10 minutes, rinse under cold water and drain. 2. Toss with a portion of chicken, a portion of roast veg, the oil, lemon, salt and pepper. 3. Box it and keep it in the fridge. Eat cold or microwave 2 to 3 minutes until steaming. Keeps 1 day once made up.",
+    macros: { kcal: 726, protein: 51.2, carbs: 76, fat: 16.5, fibre: 10 },
+    estimate: true,
+  },
+];
+
+const day = (b, l, d, s, pack) => ({ b, l, d, s, pack });
+
+/**
+ * The presets. `pack` marks a lunch that goes in a lunch bag: "cold" (fine cold, with an
+ * ice pack) or "reheat" (microwave at uni until steaming hot).
+ */
+export const TERM_PRESETS = [
+  {
+    id: "term",
+    name: "Term week",
+    blurb: "Overnight oats made on Sunday cover Monday to Thursday breakfasts. Weekday lunches are packed: chicken bowls, bolognese and dal for the microwave, and a pasta pot that is fine cold. Two cooks, Sunday and Wednesday, plus a quick salmon traybake on Friday.",
+    gym: "normal",
+    cooks: [
+      { day: 0, recipes: ["Sunday roast chicken tray", "Roast veg tray", "Turkey bolognese", "Batch basmati rice", "Overnight oats jars"] },
+      { day: 3, recipes: ["Red lentil and spinach dal"] },
+      { day: 5, recipes: ["Salmon, potato and broccoli traybake"] },
+    ],
+    days: [
+      day("Eggs on toast with spinach", "Chicken wrap", "Bolognese pasta", ["Greek yogurt and berries", "Banana with peanut butter"]),
+      day("Overnight oats (from jar)", "Chicken rice bowl", "Bolognese pasta", ["Handful of almonds", "Cottage cheese with carrot sticks"], "reheat"),
+      day("Overnight oats (from jar)", "Chicken pasta pot", "Bolognese sweet potato", ["Greek yogurt and berries", "Banana with peanut butter"], "cold"),
+      day("Overnight oats (from jar)", "Bolognese pasta", "Dal with rice", ["Handful of almonds", "Cottage cheese with carrot sticks"], "reheat"),
+      day("Overnight oats (from jar)", "Chicken rice bowl", "Bolognese pasta", ["Greek yogurt and berries", "Banana with peanut butter"], "reheat"),
+      day("Banana porridge", "Dal with rice", "Salmon, potato and broccoli traybake", ["Handful of almonds", "Cottage cheese with carrot sticks", "Glass of milk"], "reheat"),
+      day("Eggs on toast with spinach", "Salmon, potato and broccoli traybake", "Dal with rice", ["Greek yogurt and berries", "Banana with peanut butter", "Peanut butter toast"]),
+    ],
+    notes: "Dal makes 6: the last 3 portions go in the freezer for next week.",
+  },
+  {
+    id: "term-onecook",
+    name: "Term week, one big cook",
+    blurb: "For a heavy term week: one long Sunday cook (chicken, roast veg, chilli, rice, oats). Packed lunches: the pasta pot and frittata slices eaten cold, chilli with rice or in a wrap for the microwave. A short frittata job on Wednesday and salmon on Friday.",
+    gym: "normal",
+    cooks: [
+      { day: 0, recipes: ["Sunday roast chicken tray", "Roast veg tray", "Big pot chilli con carne", "Batch basmati rice", "Overnight oats jars"] },
+      { day: 3, recipes: ["Leftover veg frittata"] },
+      { day: 5, recipes: ["Salmon, potato and broccoli traybake"] },
+    ],
+    days: [
+      day("Eggs on toast with spinach", "Chicken wrap", "Chilli with rice", ["Greek yogurt and berries", "Banana with peanut butter"]),
+      day("Overnight oats (from jar)", "Chicken pasta pot", "Chilli jacket sweet potato", ["Greek yogurt and berries", "Handful of almonds"], "cold"),
+      day("Overnight oats (from jar)", "Chilli with rice", "Chicken rice bowl", ["Banana with peanut butter", "Cottage cheese with carrot sticks"], "reheat"),
+      day("Overnight oats (from jar)", "Chilli burrito wrap", "Chicken rice bowl", ["Greek yogurt and berries", "Handful of almonds"], "reheat"),
+      day("Overnight oats (from jar)", "Frittata slice with salad", "Chilli with rice", ["Banana with peanut butter", "Cottage cheese with carrot sticks"], "cold"),
+      day("Banana porridge", "Frittata slice with salad", "Salmon, potato and broccoli traybake", ["Greek yogurt and berries", "Handful of almonds", "Glass of milk"], "cold"),
+      day("Eggs on toast with spinach", "Frittata slice with salad", "Salmon, potato and broccoli traybake", ["Banana with peanut butter", "Cottage cheese with carrot sticks", "Peanut butter toast"]),
+    ],
+    notes: "Chilli makes 6: the last portion goes in the freezer on Sunday.",
+  },
+];
+
+/** How a packed lunch travels, for the meal card and the night-before note. */
+export const PACK_TEXT = {
+  cold: "Packed, eat cold. Straight from the fridge into a lunch bag with an ice pack.",
+  reheat: "Packed, microwave at uni until steaming hot all through. Fridge to lunch bag with an ice pack; frozen rice can go in frozen and thaw on the way. Reheat once only.",
+};
+
+const norm = (s) => String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
+
+/** The library's recipes plus the extra ones the presets need (once). */
+export function withExtras(recipes) {
+  const have = new Set((recipes || []).map((r) => norm(r.name)));
+  return (recipes || []).concat(EXTRA_RECIPES.filter((r) => !have.has(norm(r.name))));
+}
+
+/** Average planned kcal and protein a day at scale 1 (batch pots themselves aren't eaten). */
+export function dayMacros(plan, recipes) {
+  const byId = Object.fromEntries(recipes.map((r) => [r.id, r]));
+  const out = [];
+  for (const d of plan.days || []) {
+    let kcal = 0, protein = 0, known = true;
+    for (const id of [d.breakfast, d.lunch, d.dinner, ...(d.snacks || [])]) {
+      if (!id) continue;
+      const m = byId[id] && byId[id].macros;
+      if (!m) { known = false; continue; }
+      kcal += Number(m.kcal) || 0; protein += Number(m.protein) || 0;
+    }
+    out.push({ day: d.day, kcal, protein, known });
+  }
+  return out;
+}
+
+/** The portion scale that brings the week's average to the kcal target (0.05 steps). */
+export function scaleFor(plan, recipes, kcal) {
+  const dm = dayMacros(plan, recipes);
+  const avg = dm.reduce((a, x) => a + x.kcal, 0) / (dm.length || 1);
+  if (!kcal || !avg) return 1;
+  return Math.round((kcal / avg) * 20) / 20;
+}
+
+/**
+ * Every preset for this library: the Food project's normal and busy plans, then the term
+ * ones, resolved to recipe ids. Each: { id, name, blurb, gym, scale, cooks, days, pack, notes }.
+ */
+export function presetsFor(library) {
+  const recipes = withExtras(library.recipes || []);
+  const byName = Object.fromEntries(recipes.map((r) => [norm(r.name), r.id]));
+  const id = (n) => byName[norm(n)] || null;
+  const kcal = library.targets && library.targets.kcal;
+  const out = [];
+  const plans = library.plans || {};
+  if (plans.normal) out.push({ id: "normal", name: "Normal week", blurb: "The Food project's normal plan: two batch cooks plus two quick fresh dinners.", gym: "normal", pack: {}, ...plans.normal });
+  if (plans.busy) out.push({ id: "busy", name: "Busy week", blurb: "The Food project's busy plan: one 90 minute Sunday cook covers almost everything.", gym: "busy", pack: {}, ...plans.busy });
+  for (const p of TERM_PRESETS) {
+    const days = p.days.map((d, i) => ({ day: i, breakfast: id(d.b), lunch: id(d.l), dinner: id(d.d), snacks: (d.s || []).map(id).filter(Boolean) }));
+    const plan = {
+      id: p.id, name: p.name, blurb: p.blurb, gym: p.gym, notes: p.notes,
+      cooks: p.cooks.map((c) => ({ day: c.day, recipes: c.recipes.map(id).filter(Boolean) })),
+      days,
+      pack: Object.fromEntries(p.days.map((d, i) => [i, d.pack]).filter((x) => x[1])),
+    };
+    // only offer it when the library has (nearly) all its dishes: it's written for the Food project's recipes
+    const want = p.days.reduce((n, d) => n + 3 + (d.s || []).length, 0);
+    const got = days.reduce((n, d) => n + [d.breakfast, d.lunch, d.dinner].filter(Boolean).length + d.snacks.length, 0);
+    if (got < want * 0.9 || plan.cooks.some((c) => !c.recipes.length)) continue;
+    plan.scale = scaleFor(plan, recipes, kcal) || 1.4;
+    out.push(plan);
+  }
+  for (const p of out) {
+    const dm = dayMacros(p, recipes);
+    const s = p.scale || 1;
+    p.avg = { kcal: Math.round((dm.reduce((a, x) => a + x.kcal, 0) / (dm.length || 1)) * s), protein: Math.round((dm.reduce((a, x) => a + x.protein, 0) / (dm.length || 1)) * s) };
+  }
+  return out;
+}
+
+/** The preset a week uses: the one picked, else busy on a busy week, term in term time, else normal. */
+export function presetForWeek(presets, week, term) {
+  const pick = week && week.preset && presets.find((p) => p.id === week.preset);
+  if (pick) return { preset: pick, auto: false };
+  const want = week && week.busy ? "busy" : term ? "term" : "normal";
+  return { preset: presets.find((p) => p.id === want) || presets.find((p) => p.id === "normal") || presets[0] || null, auto: true };
+}
