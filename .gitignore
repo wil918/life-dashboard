@@ -19,3 +19,5 @@ sleep/ringing.pid
 weather/settings.json
 # Food planner: the Food project export (personal: health, weight, addresses) stays on this Mac
 food/food-export*.json
+# Explore: the database and journal images stay on this Mac
+explore/data/
