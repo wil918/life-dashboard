@@ -24,3 +24,8 @@ fitness/gymgroup.json
 fitness/gym-samples.json
 fitness/nutrition.json
 fitness/*.tmp
+# Explore: the database and journal images stay on this Mac
+explore/data/
+# Vision: edits, daily goal entries and the reel media stay on this Mac
+vision/data/
+vision/media/
