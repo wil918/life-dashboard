@@ -42,6 +42,8 @@ import weathersvc  # noqa: E402  (temperature, feels like and layers: /api/weath
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "explore"))
 import exploresvc  # noqa: E402  (Explore: interests, ideas, projects, learning: /api/explore/*)
 import exploreai  # noqa: E402  (Explore's companion on the local model: /api/explore/ai/*)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "vision"))
+import visionsvc  # noqa: E402  (Vision: the ideal-life reel and daily goals: /api/vision/*)
 
 PORT = int(os.environ.get("DASH_PORT", "8787"))
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -255,6 +257,82 @@ class Handler(SimpleHTTPRequestHandler):
         self._send_json(*(ibkr.handle(method, parsed.path, body) or (404, {"error": "not found"})))
         return True
 
+    def _vision(self, method):
+        parsed = urllib.parse.urlparse(self.path)
+        if not parsed.path.startswith(visionsvc.PREFIX):
+            return False
+        sub = parsed.path[len(visionsvc.PREFIX):]
+        if method == "GET" and sub.startswith("media/"):
+            parts = [urllib.parse.unquote(x) for x in sub.split("/")[1:]]
+            path = visionsvc.media_path(*parts) if len(parts) == 2 else None
+            if not path or not os.path.isfile(path):
+                self.send_error(404)
+                return True
+            self._send_file_range(path, visionsvc.TYPES[os.path.splitext(path)[1].lower()])
+            return True
+        if method == "POST":
+            if self.headers.get("Origin") not in (None, f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}"):
+                self._send_json(403, {"error": "cross-origin request refused"})
+                return True
+            length = int(self.headers.get("Content-Length") or 0)
+            if sub == "media":
+                q = urllib.parse.parse_qs(parsed.query)
+                try:
+                    name = visionsvc.save_upload(q.get("chapter", [""])[0], q.get("name", [""])[0], self.rfile, length)
+                except ValueError as err:
+                    self.close_connection = True  # the unread body would confuse a kept-alive connection
+                    self._send_json(400, {"error": str(err)})
+                    return True
+                self._send_json(200, {"name": name, **visionsvc.state()})
+                return True
+            if length > 200_000:
+                self._send_json(413, {"error": "request too large"})
+                return True
+            body = self.rfile.read(length) if length else b""
+            self._send_json(*visionsvc.handle_api(method, parsed.path, body))
+            return True
+        self._send_json(*visionsvc.handle_api(method, parsed.path))
+        return True
+
+    def _send_file_range(self, path, ctype):
+        """Send a file, honouring a single "Range: bytes=a-b" (Safari needs it to play video)."""
+        size = os.path.getsize(path)
+        start, end = 0, size - 1
+        m = re.match(r"bytes=(\d*)-(\d*)$", self.headers.get("Range") or "")
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                start = int(m.group(1))
+                end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+            else:
+                start = max(0, size - int(m.group(2)))
+            if start > end or start >= size:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        else:
+            self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("Cache-Control", "private, max-age=3600")
+        self.end_headers()
+        try:
+            with open(path, "rb") as f:
+                f.seek(start)
+                left = end - start + 1
+                while left:
+                    chunk = f.read(min(left, 1 << 20))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
     def _sleep(self, method):
         parsed = urllib.parse.urlparse(self.path)
         if not parsed.path.startswith(sleepsvc.PREFIX):
@@ -293,7 +371,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if self._hifi("POST"):
             return
-        if self._sleep("POST"):
+        if self._sleep("POST") or self._vision("POST"):
             return
         if self._fashion("POST") or self._ibkr("POST"):
             return
@@ -308,7 +386,7 @@ class Handler(SimpleHTTPRequestHandler):
         if self._fashion("GET") or self._mail("GET") or self._assistant("GET") or self._forge("GET"):
             return
         parsed = urllib.parse.urlparse(self.path)
-        if self._ibkr("GET") or self._sleep("GET") or self._hifi("GET"):
+        if self._ibkr("GET") or self._sleep("GET") or self._hifi("GET") or self._vision("GET"):
             return
         if parsed.path.rstrip("/") == weathersvc.PREFIX:
             self._send_json(*weathersvc.handle(parsed.path, urllib.parse.parse_qs(parsed.query)))
@@ -354,6 +432,13 @@ class Handler(SimpleHTTPRequestHandler):
         explore_data = os.path.realpath(os.path.join(ROOT, "explore", "data")).lower()
         explore_dir = os.path.realpath(os.path.join(ROOT, "explore")).lower()
         if real.startswith(explore_data) or (real.startswith(explore_dir + os.sep) and real.endswith((".py", ".pyc", ".db"))):
+            self.send_error(404)
+            return
+        # Vision: edits, daily entries and media stay private (media goes through /api/vision/media).
+        vision_dir = os.path.realpath(os.path.join(ROOT, "vision")).lower()
+        if real.startswith(vision_dir + os.sep) and (
+                real.startswith(os.path.join(vision_dir, "data")) or real.startswith(os.path.join(vision_dir, "media"))
+                or real.endswith((".py", ".pyc"))):
             self.send_error(404)
             return
         if parsed.path == "/api/frame-check":

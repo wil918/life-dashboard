@@ -194,6 +194,24 @@ plugged in with the lid open). You can set several alarms, as clock times or "in
 background jobs: sleep/runner.py. The first time, macOS asks to let the Terminal control Spotify.
 Alarms ring at full volume by default: the Mac's volume, Spotify's, and an external monitor's own speakers, which macOS can't control, set over DDC with [m1ddc](https://github.com/waydabber/m1ddc) (`brew install m1ddc`; works only if the monitor accepts DDC volume, and Settings shows whether it does). 
 
+## Vision (the ideal life, as a reel and daily goals)
+
+`Vision →` on the glass opens `vision/`: one distilled lifestyle written in the present tense,
+split into chapters (Sea, Body, Ritual, Studio, Work, Write, Mind, Evening, Home, Love), and a
+goals list. The reel (`vision/reel.js`) plays the chapters' lines one at a time over each
+chapter's pictures and clips:
+
+- **Sleep mode:** once the music and alarm prompts are done, it plays once, slow and dim.
+  "Vision" under the clock plays it again.
+- **Alarm:** it loops, bright, while the alarm rings, with the sum that stops it at the foot.
+  Once the alarm stops it turns into the morning page: the goals, and a box to write them out
+  in your own words. One entry per day; the Today tab shows the streak and the last days.
+
+Add pictures or clips by dropping them on a chapter in the Reel tab, or put files straight
+into `vision/media/<chapter id>/` (jpg, png, webp, gif, mp4, mov, webm). Each chapter lists
+shots to look for, linked to a Pexels search. Edits, entries and media stay on this Mac
+(`vision/data/`, `vision/media/`, git-ignored). Tests: `python3 vision/test_vision.py`.
+
 ## Weather and layers
 
 Under the greeting on the main hologram: the temperature, what it feels like, the sky, and

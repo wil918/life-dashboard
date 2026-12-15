@@ -21,3 +21,6 @@ weather/settings.json
 food/food-export*.json
 # Explore: the database and journal images stay on this Mac
 explore/data/
+# Vision: edits, daily goal entries and the reel media stay on this Mac
+vision/data/
+vision/media/

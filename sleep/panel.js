@@ -13,6 +13,8 @@
   const MINUTES = [15, 30, 45, 60, 90];
 
   let box, btn, status = { settings: {}, alarms: [] }, step = null, note = "", pollTimer = null, busy = false;
+  // the vision reel (vision/reel.js) listens for these: it plays when sleep settles and while an alarm rings
+  let settled = false, wasRinging = false;
 
   async function api(path, body) {
     const opts = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
@@ -30,6 +32,10 @@
   async function refresh() {
     try { const s = await api("status"); status = s; } catch { status = { settings: status.settings || {}, alarms: [], offline: true }; }
     if (status.ringing && isOn()) setOn(false, { quiet: true });
+    if (!!status.ringing !== wasRinging) {
+      wasRinging = !!status.ringing;
+      document.dispatchEvent(new CustomEvent("dash:alarm", { detail: { ringing: wasRinging } }));
+    }
     render();
     schedulePoll();
   }
@@ -49,6 +55,7 @@
       for (const id of ["#holoEmail", "#holoAsk"]) { const p = $(id); if (p && !p.hidden) p.querySelector(".holo-close")?.click(); }
       if ($("#viewer") && !$("#viewer").hidden) $("#homeBtn")?.click();
       step = quiet ? null : "music";
+      settled = quiet;   // a reload in sleep mode doesn't replay the reel
       draftAlarms = null;
       note = "";
     } else step = null;
@@ -378,8 +385,11 @@
     if (!box) return;
     if (!status.ringing) box.replaceChildren();
     if (status.ringing) {
-      box.hidden = false;
-      box.replaceChildren(ringView());   // kept between polls, so a half-typed answer stays
+      // over the vision reel when it plays, else under the clock
+      const host = window.VisionReel?.ringHost?.() || box;
+      box.hidden = host !== box;
+      if (host !== box) box.replaceChildren();
+      host.replaceChildren(ringView());   // kept between polls, so a half-typed answer stays
       ringInput?.focus({ preventScroll: true });
       return;
     }
@@ -394,6 +404,10 @@
       else if (step?.startsWith("edit-")) box.append(editStep(step.slice(5)));
     }
     if (note) box.append(h("p", { className: "sl-note", textContent: note }));
+    if (isOn() && !step && !settled) {
+      settled = true;
+      document.dispatchEvent(new CustomEvent("dash:sleep-settled"));
+    }
     if (!step || !isOn()) {
       box.append(statusLine() || "");
       if (isOn()) {
@@ -406,7 +420,9 @@
         set.addEventListener("click", () => { step = "settings"; note = ""; render(); });
         const wake = h("button", { type: "button", textContent: "Wake up", className: "sl-wake" });
         wake.addEventListener("click", () => setOn(false));
-        links.append(music, alarm, set, wake);
+        const vision = h("button", { type: "button", textContent: "Vision" });
+        vision.addEventListener("click", () => window.VisionReel?.play("night"));
+        links.append(music, alarm, set, ...(window.VisionReel ? [vision] : []), wake);
         box.append(links);
       }
     }
@@ -425,6 +441,7 @@
     let saved = false;
     try { saved = localStorage.getItem(KEY) === "1"; } catch {}
     if (saved) setOn(true, { quiet: true });
+    document.addEventListener("dash:reel", () => { if (status.ringing) render(); });
     refresh();
   }
 
