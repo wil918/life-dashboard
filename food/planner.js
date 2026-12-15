@@ -33,10 +33,19 @@ export const DEFAULT_SETTINGS = {
   weekendCookFrom: 900, // Sunday cook from 15:00
   shopAt: 540, shopMinutes: 75, // Saturday 9:00, there and back
   busyness: DEFAULT_BUSYNESS,
+  // routine (guesses until the user sets them in Library)
+  termHours: [600, 1020], // term time: 10:00 to 17:00 blocked on weekdays
+  terms: null, // [{start, end}] to override the terms found in the timetable
+  commute: 30, // minutes each way to uni or work
+  morningPrep: 60, // alarm to out of the door
+  sleepHours: 8,
+  freeWake: 510, // 8:30 on a morning with nothing on
+  autoAlarm: false, autoAlarmAt: 1260, // set tomorrow's alarm by itself at 21:00
 };
 
+
 export const WORK = { start: 600, end: 1200 }; // busy week: 10am to 8pm, at least
-export const WORK_DAYS = [1, 2, 3, 4, 5]; // Mon..Fri
+export const WORK_DAYS = [1, 2, 3, 4, 5]; // Mon..Fri, also the term-time days
 
 // ---------- dates ----------
 /** The Sunday that starts the week holding `d`. */
@@ -315,8 +324,40 @@ export function listText(items) {
 }
 
 // ---------- the whole week ----------
+// ---------- term time ----------
 /**
- * week: { busy, workStart, workEnd, meals: {day: {slot: id}}, have: {key: true} }
+ * Terms from the imported timetable: weeks (Mon-Fri) with at least two lessons are term
+ * weeks; runs of them with at most one empty week between (reading week) make a term.
+ * Returns [{ start: "YYYY-MM-DD" (a Monday), end: "YYYY-MM-DD" (a Friday) }].
+ */
+export function detectTerms(commitments) {
+  const weeks = new Map();
+  for (const c of commitments || []) {
+    const s = new Date(c.start);
+    if (isNaN(s) || s.getDay() === 0 || s.getDay() === 6) continue;
+    const mon = addDays(weekStartOf(s), 1);
+    const k = isoDate(mon);
+    weeks.set(k, (weeks.get(k) || 0) + 1);
+  }
+  const term = [...weeks.entries()].filter(([, n]) => n >= 2).map(([k]) => k).sort();
+  const out = [];
+  for (const k of term) {
+    const last = out[out.length - 1];
+    const mon = new Date(k + "T00:00:00");
+    if (last && (mon - new Date(last.lastMon + "T00:00:00")) / 86400000 <= 14) last.lastMon = k;
+    else out.push({ firstMon: k, lastMon: k });
+  }
+  return out.map((t) => ({ start: t.firstMon, end: isoDate(addDays(new Date(t.lastMon + "T00:00:00"), 4)) }));
+}
+export function inTerm(date, terms) {
+  const k = isoDate(date);
+  return (terms || []).some((t) => t.start <= k && k <= t.end);
+}
+
+/**
+ * week: { busy, workStart, workEnd, meals: {day: {slot: id}}, have: {key: true},
+ *         custom: [{ id, kind: "busy" | "out", day, start, end, title }] }
+ *   A night out's end can run past midnight (end > 1440 means the next morning).
  * library: { recipes, plans: { normal, busy }, gym: { normal, busy }, staples }
  * commitments: timetable entries (already without this planner's own)
  */
@@ -329,12 +370,63 @@ export function planWeek({ start, week, library, commitments, settings }) {
   const fplan = (library.plans && library.plans[mode]) || { cooks: [], days: [], scale: 1 };
   const events = [];
   const blocks = commitmentsToBlocks(commitments, start);
-  if (busy) {
-    const ws = Math.min(WORK.start, week.workStart ?? WORK.start), we = Math.max(WORK.end, week.workEnd ?? WORK.end);
-    for (const d of WORK_DAYS) events.push({ kind: "work", day: d, start: ws, end: we, title: "Work" });
+  const terms = settings.terms && settings.terms.length ? settings.terms : detectTerms(commitments);
+  const commute = settings.commute;
+
+  // the fixed frame of each day: work on a busy week, otherwise 10 to 5 at uni in term time
+  for (const d of WORK_DAYS) {
+    if (busy) {
+      const ws = Math.min(WORK.start, week.workStart ?? WORK.start), we = Math.max(WORK.end, week.workEnd ?? WORK.end);
+      events.push({ kind: "work", day: d, start: ws, end: we, title: "Work" });
+    } else if (inTerm(addDays(start, d), terms)) {
+      events.push({ kind: "uni", day: d, start: settings.termHours[0], end: settings.termHours[1], title: "Uni" });
+    }
   }
+  // what the user added: busy time, and nights out (which can run into the next morning)
+  for (const c of week.custom || []) {
+    const base = { kind: c.kind === "out" ? "out" : "busy", title: c.title || (c.kind === "out" ? "Going out" : "Busy"), custom: c.id };
+    events.push({ ...base, day: c.day, start: c.start, end: Math.min(1440, c.end) });
+    if (c.end > 1440 && c.day < 7) events.push({ ...base, day: c.day + 1, start: 0, end: c.end - 1440, tail: true });
+  }
+  // travel to and from the day out: around the first and last of work, uni and lessons
+  const away = (d) => blocks.filter((b) => b.day === d && !b.hidden).concat(events.filter((e) => e.day === d && (e.kind === "work" || e.kind === "uni")));
+  const span = {};
+  for (let d = 0; d < 7; d++) {
+    const a = away(d).filter((x) => x.end > 300); // ignore anything ending before 5am (a night out's tail)
+    if (!a.length) continue;
+    const s0 = Math.min(...a.map((x) => x.start)), e0 = Math.max(...a.map((x) => x.end));
+    span[d] = [s0, e0];
+    if (commute) {
+      events.push({ kind: "travel", day: d, start: Math.max(0, s0 - commute), end: s0, title: "Travel" });
+      events.push({ kind: "travel", day: d, start: e0, end: Math.min(1440, e0 + commute), title: "Travel" });
+    }
+  }
+
+  // sleep: home time after a night out, and the earliest the day can start
+  const homeAt = {}; // day -> minutes after midnight that morning
+  for (const c of week.custom || []) {
+    if (c.kind !== "out") continue;
+    const next = c.day + 1, at = c.end > 1440 ? c.end - 1440 : c.end >= 1200 ? 0 : null;
+    if (at != null) homeAt[next] = Math.max(homeAt[next] ?? 0, at);
+  }
+  const sleepMin = settings.sleepHours * 60;
+  const needUp = (d) => { // latest wake that still makes the first fixed thing of the day
+    const first = [...away(d), ...events.filter((e) => e.day === d && e.kind === "busy")].filter((x) => x.end > 300)
+      .sort((x, y) => x.start - y.start)[0];
+    if (!first) return null;
+    const out = first.kind === "busy" ? 0 : commute;
+    return first.start - out - settings.morningPrep;
+  };
+  const lieIn = (d) => Math.max(settings.freeWake, homeAt[d] != null ? homeAt[d] + sleepMin : 0);
+  // nothing is planned before you're up: after a night out a free morning stays free
+  for (let d = 0; d < 7; d++) {
+    const need = needUp(d);
+    const up = need == null ? (homeAt[d] != null ? lieIn(d) : settings.earliest) : Math.min(need, homeAt[d] != null ? lieIn(d) : settings.earliest);
+    blocks.push({ day: d, start: 0, end: Math.max(settings.earliest, up + settings.morningPrep / 2), kind: "asleep", hidden: true });
+  }
+
   const taken = () => blocks.concat(events);
-  const workEnd = (d) => events.find((e) => e.kind === "work" && e.day === d)?.end;
+  const dayEnd = (d) => (span[d] ? span[d][1] + (commute || 0) : null);
 
   const meals = weekMeals(fplan, week.meals);
   const cooks = weekCooks(fplan, meals, recipes);
@@ -352,21 +444,23 @@ export function planWeek({ start, week, library, commitments, settings }) {
     const title = rs.length > 2 ? `Cook: ${rs.length} dishes` : `Cook ${rs.map((r) => r.name).join(" + ")}`;
     let slot;
     const d = c.day;
+    const late = dayEnd(d);
     if (d === 0 || d === 6) {
       slot = freeSlot(taken(), d, mins, settings.weekendCookFrom, 1320) || freeSlot(taken(), d, mins, settings.weekendCookFrom, 600);
-    } else if (workEnd(d) != null) {
-      slot = freeSlot(taken(), d, mins, workEnd(d) + 15, 1395);
+    } else if (late != null && late + 15 > settings.dinnerAt - mins) {
+      slot = freeSlot(taken(), d, mins, Math.ceil((late + 15) / 15) * 15, 1395);
     } else {
       const want = Math.floor((settings.dinnerAt - mins) / 15) * 15;
       slot = freeSlot(taken(), d, mins, want, 1380) || freeSlot(taken(), d, mins, want, settings.earliest);
     }
+    if (!slot) slot = freeSlot(taken(), d, mins, 1080, 1410) || freeSlot(taken(), d, mins, 1080, 600); // anywhere that day
     if (slot) events.push({ kind: "cook", ...slot, title, recipes: c.recipes });
   }
 
   // a midweek top-up for fresh things eaten Thursday on (only with the store data)
   if (shopping.some((x) => x.store === "Co-op" && !(week.have && week.have[x.key]))) {
-    const d = 3, we = workEnd(d);
-    const top = freeSlot(taken(), d, 30, we != null ? we + 15 : 1050, 1290) || freeSlot(taken(), d, 30, 1050, 600);
+    const d = 3, late = dayEnd(d);
+    const top = freeSlot(taken(), d, 30, late != null ? Math.ceil((late + 15) / 15) * 15 : 1050, 1290) || freeSlot(taken(), d, 30, 1050, 600);
     if (top) events.push({ kind: "shop", ...top, title: "Co-op top-up", store: "Co-op" });
   }
 
@@ -375,8 +469,30 @@ export function planWeek({ start, week, library, commitments, settings }) {
   const gym = scheduleGym(settings, taken(), sessions);
   events.push(...gym);
 
+  // alarms: in time for the first thing that needs you up (a morning gym session included);
+  // a free morning gets the usual lie-in, longer after a night out. Bedtime is the alarm
+  // minus the hours of sleep you want, the night before.
+  const sleep = [];
+  for (let d = 0; d <= 7; d++) {
+    let need = d < 7 ? needUp(d) : null;
+    const g = d < 7 ? gym.find((e) => e.day === d && e.start < 720) : null;
+    if (g) {
+      const forGym = g.start - settings.gymTravel - Math.round(settings.morningPrep / 2);
+      need = need == null ? forGym : Math.min(need, forGym);
+    }
+    const free = homeAt[d] != null ? lieIn(d) : settings.freeWake;
+    const alarm = Math.max(0, Math.floor((need == null ? free : Math.min(need, free)) / 5) * 5);
+    const bed = alarm - sleepMin; // minutes relative to that day's midnight (negative: the evening before)
+    const home = homeAt[d] ?? null;
+    sleep.push({ day: d, alarm, bed, out: home != null, home, short: home != null && alarm - home < sleepMin, why: need != null && need <= free ? (g && need === g.start - settings.gymTravel - Math.round(settings.morningPrep / 2) ? "gym" : "day") : home != null ? "lie-in" : "free" });
+  }
+
   events.sort((a, b) => a.day - b.day || a.start - b.start);
-  return { events, blocks, meals, cooks, shopping, scale: fplan.scale || 1, missedGym: sessions.length - gym.length, mode };
+  return {
+    events, blocks: blocks.filter((b) => !b.hidden), meals, cooks, shopping, sleep, terms,
+    term: [1, 2, 3, 4, 5].some((d) => inTerm(addDays(start, d), terms)),
+    scale: fplan.scale || 1, missedGym: sessions.length - gym.length, mode,
+  };
 }
 
 // ---------- the Food project's export ----------

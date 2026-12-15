@@ -2,7 +2,7 @@
 // A small made-up export in the same shape as the Food project's food-export.json.
 import assert from "node:assert/strict";
 import {
-  planWeek, weekStartOf, isoDate, hm, importExport, importExtras, isExtras, crowd, parsePlanText,
+  detectTerms, inTerm, addDays, planWeek, weekStartOf, isoDate, hm, importExport, importExtras, isExtras, crowd, parsePlanText,
   findProduct, qtyText, shortSession, DEFAULT_SETTINGS, WORK,
 } from "./planner.js";
 
@@ -52,6 +52,14 @@ const clash = (evs) => {
   for (const a of evs) for (const b of evs) if (a !== b && a.day === b.day && a.start < b.end && b.start < a.end) return [fmt(a), fmt(b)];
   return null;
 };
+// what the planner places (gym, cooking, shopping) never overlaps anything else;
+// work, uni and travel are the frame and may lie over lessons
+const FLEX = new Set(["gym", "cook", "shop"]);
+const flexClash = (p) => {
+  const all = p.events.concat(p.blocks);
+  for (const a of all.filter((e) => FLEX.has(e.kind))) for (const b of all) if (a !== b && a.day === b.day && a.start < b.end && b.start < a.end) return [fmt(a), fmt(b)];
+  return null;
+};
 
 // parsing the plan text
 const { library, settings } = importExport(EXPORT);
@@ -85,7 +93,7 @@ for (let i = 1; i < gym.length; i++) {
   if (/Lower/.test(gym[i].title) && /Lower/.test(gym[i - 1].title)) assert.ok(gym[i].day - gym[i - 1].day > 1, "no lower days back to back");
 }
 for (const e of gym) assert.ok(e.crowd <= 50, "gym at a quiet time: " + fmt(e));
-assert.equal(clash(p.events.concat(p.blocks)), null, "nothing overlaps");
+assert.equal(flexClash(p), null, "nothing overlaps");
 assert.ok(p.events.some((e) => e.kind === "shop" && e.day === -1), "Saturday shop");
 const cooks = p.events.filter((e) => e.kind === "cook");
 assert.deepEqual(cooks.map((c) => c.day), [0, 2]);
@@ -111,10 +119,7 @@ assert.deepEqual(bg.map((e) => e.title), ["Busy day 1", "Busy day 2"]);
 assert.ok(bg[1].day - bg[0].day >= 2, "busy sessions at least 2 days apart");
 const thu = p.events.find((e) => e.kind === "cook" && e.day === 4);
 assert.ok(thu && thu.start >= WORK.end, "weekday cook after work");
-// work is a blanket over the day; everything else must stay clear of it and of classes
-const others = p.events.filter((e) => e.kind !== "work");
-assert.equal(clash(others.concat(p.blocks)), null);
-for (const e of others) assert.equal(clash([e, ...work]), null, "nothing during work");
+assert.equal(flexClash(p), null, "nothing during work, classes or travel");
 assert.equal(p.scale, 1.45);
 
 // "10am to 8pm minimum": a later start or earlier finish is ignored, longer days are kept
@@ -146,4 +151,65 @@ assert.equal(p.shopping.find((x) => x.item === "olive oil").staple, true);
 assert.ok(crowd(DEFAULT_SETTINGS, 1, 780, 840) < crowd(DEFAULT_SETTINGS, 1, 1080, 1140));
 assert.ok(crowd(DEFAULT_SETTINGS, 1, 1080, 1140) > crowd(DEFAULT_SETTINGS, 3, 1080, 1140), "Mondays are worse");
 assert.deepEqual(parsePlanText("", []).days, []);
+
+// ---------- term time, alarms, nights out, busy time ----------
+// a term of lessons Mon 5 Oct - Fri 11 Dec 2026 with an empty reading week, then spring from 11 Jan
+const lessons = [];
+const lesson = (date, h0, h1) => lessons.push({ title: "Lecture", start: `${date}T${hm(h0 * 60)}:00`, end: `${date}T${hm(h1 * 60)}:00`, source: "ics" });
+for (let w = 0; w < 10; w++) {
+  if (w === 5) continue; // reading week
+  const mon = addDays(new Date(2026, 9, 5), w * 7);
+  lesson(isoDate(addDays(mon, 1)), 11, 13);
+  lesson(isoDate(addDays(mon, 3)), 14, 16);
+}
+for (let w = 0; w < 3; w++) {
+  const mon = addDays(new Date(2027, 0, 11), w * 7);
+  lesson(isoDate(addDays(mon, 0)), 12, 14);
+  lesson(isoDate(addDays(mon, 2)), 9, 10); // an early one, before the 10-5 block
+}
+const terms = detectTerms(lessons);
+assert.deepEqual(terms, [{ start: "2026-10-05", end: "2026-12-11" }, { start: "2027-01-11", end: "2027-01-29" }]);
+assert.ok(inTerm(new Date(2026, 10, 2), terms), "reading week is still term");
+assert.ok(!inTerm(new Date(2026, 11, 22), terms), "Christmas isn't");
+
+// a term week: 10-5 on weekdays plus lessons, with travel either side
+const jan = weekStartOf(new Date(2027, 0, 13)); // Sun 10 Jan 2027
+p = planWeek({ start: jan, week: { busy: false }, library, commitments: lessons, settings });
+assert.ok(p.term);
+const uni = p.events.filter((e) => e.kind === "uni");
+assert.deepEqual(uni.map((e) => [e.day, e.start, e.end]), [1, 2, 3, 4, 5].map((d) => [d, 600, 1020]));
+const wedTravel = p.events.filter((e) => e.kind === "travel" && e.day === 3);
+assert.deepEqual(wedTravel.map((e) => [e.start, e.end]), [[510, 540], [1020, 1050]], "travel before the 9am lesson and after 5pm");
+assert.equal(flexClash(p), null, "gym and cooking stay out of uni, lessons and travel");
+const al = (d) => p.sleep.find((x) => x.day === d);
+assert.equal(al(3).alarm, 540 - 30 - 60, "Wed: 9:00 lesson, 30 min travel, an hour to get ready");
+assert.equal(al(1).alarm, 510, "Mon: 10:00 start -> 8:30");
+assert.equal(al(3).bed, al(3).alarm - 480, "bedtime 8 hours before");
+// outside term: no uni block
+p = planWeek({ start: weekStartOf(new Date(2026, 11, 23)), week: { busy: false }, library, commitments: lessons, settings });
+assert.ok(!p.term && !p.events.some((e) => e.kind === "uni"));
+
+// a night out on Friday until 2am, with a free Saturday: the alarm moves to 10:00 and the morning stays free
+p = planWeek({ start: jan, week: { busy: false, custom: [{ id: "o1", kind: "out", day: 5, start: 1200, end: 1560, title: "Out" }] }, library, commitments: lessons, settings });
+const sat = p.sleep.find((x) => x.day === 6);
+assert.equal(sat.alarm, 600);
+assert.ok(sat.out && !sat.short);
+assert.ok(!p.events.some((e) => e.day === 6 && ["gym", "cook", "shop"].includes(e.kind) && e.start < 630), "nothing planned before the lie-in ends");
+assert.ok(p.events.some((e) => e.kind === "out" && e.day === 6 && e.end === 120), "the night shows past midnight");
+// out on Thursday until 1am with uni on Friday: the alarm stays, flagged short
+p = planWeek({ start: jan, week: { busy: false, custom: [{ id: "o2", kind: "out", day: 4, start: 1170, end: 1500 }] }, library, commitments: lessons, settings });
+const fri = p.sleep.find((x) => x.day === 5);
+assert.equal(fri.alarm, 510);
+assert.ok(fri.short);
+
+// busy time added on a day: the plan works around it
+const before = planWeek({ start: jan, week: { busy: false }, library, commitments: lessons, settings });
+const moved = before.events.find((e) => e.kind === "cook" && e.day >= 1 && e.day <= 5) || before.events.find((e) => e.kind === "cook");
+p = planWeek({ start: jan, week: { busy: false, custom: [{ id: "b1", kind: "busy", day: moved.day, start: moved.start - 60, end: moved.end + 60, title: "Dentist" }] }, library, commitments: lessons, settings });
+const after = p.events.find((e) => e.kind === "cook" && e.day === moved.day);
+assert.ok(after && (after.start >= moved.end + 60 || after.end <= moved.start - 60), "cooking moved out of the busy time");
+assert.equal(flexClash(p), null);
+// busy first thing pulls the alarm in, with no commute
+p = planWeek({ start: jan, week: { busy: false, custom: [{ id: "b2", kind: "busy", day: 0, start: 540, end: 600 }] }, library, commitments: lessons, settings });
+assert.equal(p.sleep.find((x) => x.day === 0).alarm, 480);
 console.log("ok");

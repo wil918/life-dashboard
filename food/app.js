@@ -2,7 +2,7 @@
 // state (localStorage "dash.food"), draws the week and talks to the shared timetable and
 // task list through the dashboard's /api/fashion/* proxy.
 import {
-  planWeek, weekStartOf, isoDate, addDays, hm, toMin, isoAt, importExport, importExtras, isExtras,
+  planWeek, weekStartOf, isoDate, addDays, hm, toMin, isoAt, importExport, importExtras, isExtras, detectTerms,
   DAY_NAMES, MEAL_SLOTS, DEFAULT_SETTINGS, WORK, STORE_ORDER, listText, qtyText,
 } from "./planner.js";
 
@@ -101,6 +101,7 @@ function render() {
   drawShopping();
   drawStatus();
   drawDetail();
+  drawTonight();
 }
 
 function drawTimetable() {
@@ -110,20 +111,36 @@ function drawTimetable() {
   let html = `<div class="tt-hours"><div class="tt-head"></div><div class="tt-body">${Array.from({ length: rows }, (_, i) => `<span style="top:${(i / rows) * 100}%">${String(H0 + i).padStart(2, "0")}</span>`).join("")}</div></div>`;
   for (const d of cols) {
     const date = addDays(start, d);
-    const head = d < 0 ? `Sat ${date.getDate()}<small>shop</small>` : `${DAY_NAMES[d]} ${date.getDate()}`;
+    const sl = plan.sleep.find((x) => x.day === d);
+    const alarm = sl ? `<small class="alarm${sl.short ? " short" : ""}" title="${esc(alarmWhy(sl))}">⏰ ${hm(sl.alarm)}</small>` : `<small>shop</small>`;
+    const head = d < 0 ? `Sat ${date.getDate()}${alarm}` : `${DAY_NAMES[d]} ${date.getDate()}${alarm}`;
     const items = plan.blocks.filter((b) => b.day === d).concat(plan.events.filter((e) => e.day === d));
     const body = items.map((e) => {
       const top = ((Math.max(e.start, H0 * 60) - H0 * 60) / (rows * 60)) * 100;
       const h = ((Math.min(e.end, H1 * 60) - Math.max(e.start, H0 * 60)) / (rows * 60)) * 100;
       if (h <= 0) return "";
       const i = plan.events.indexOf(e);
-      const meta = e.kind === "gym" ? `${hm(e.start)} · ${crowdWord(e.crowd)}` : e.end - e.start < 60 ? hm(e.start) : `${hm(e.start)}–${hm(e.end)}`;
+      const cu = e.custom ? (wk().custom || []).find((c) => c.id === e.custom) : null;
+      const meta = cu ? `${hm(cu.start)}–${hm(cu.end % 1440)}${cu.end > 1440 ? " (next day)" : ""}` : e.kind === "gym" ? `${hm(e.start)} · ${crowdWord(e.crowd)}` : e.end - e.start < 60 ? hm(e.start) : `${hm(e.start)}–${hm(e.end % 1440)}`;
       const short = e.end - e.start < 60 ? " short" : "";
-      return `<button type="button" class="ev ${e.kind}${short}${picked === i ? " picked" : ""}" ${i >= 0 ? `data-ev="${i}"` : "disabled"} style="top:${top}%;height:${h}%" title="${esc(e.title)} ${hm(e.start)}–${hm(e.end)}"><b>${esc(e.title)}</b><span>${meta}</span></button>`;
+      const frame = i < 0 || e.kind === "travel" || e.kind === "uni" || e.kind === "work"; // clicks fall through to add busy time
+      return `<button type="button" class="ev ${e.kind}${short}${frame ? " frame" : ""}${picked === i ? " picked" : ""}" ${frame ? 'tabindex="-1"' : `data-ev="${i}"`} style="top:${top}%;height:${h}%" title="${esc(e.title)} ${hm(e.start)}–${hm(e.end)}"><b>${esc(e.title)}</b><span>${meta}</span></button>`;
     }).join("");
-    html += `<div class="tt-col${d < 0 ? " before" : ""}${isoDate(date) === today ? " today" : ""}"><div class="tt-head">${head}</div><div class="tt-body">${gridLines(rows)}${body}</div></div>`;
+    // bedtime the night after this day: tomorrow's alarm minus the sleep you want
+    const nextSl = plan.sleep.find((x) => x.day === d + 1);
+    let bed = "";
+    if (nextSl && !nextSl.out) {
+      const b = 1440 + nextSl.bed;
+      const at = Math.min(Math.max(b, H0 * 60), H1 * 60 - 25); // after midnight: pinned to the bottom
+      bed = `<div class="bed" style="top:${((at - H0 * 60) / (rows * 60)) * 100}%" title="Bed by ${hm(((b % 1440) + 1440) % 1440)} for ${settings().sleepHours} hours before the ${hm(nextSl.alarm)} alarm"><span>Bed ${hm(((b % 1440) + 1440) % 1440)}</span></div>`;
+    }
+    html += `<div class="tt-col${d < 0 ? " before" : ""}${isoDate(date) === today ? " today" : ""}" data-day="${d}"><div class="tt-head">${head}</div><div class="tt-body">${gridLines(rows)}${body}${bed}</div></div>`;
   }
   $("#timetable").innerHTML = html;
+}
+function alarmWhy(sl) {
+  const n = { day: "for the first thing of the day", gym: "for a morning gym session", free: "nothing on: the usual lie-in", "lie-in": "a lie-in after your night out" }[sl.why] || "";
+  return `Alarm ${hm(sl.alarm)}, ${n}${sl.short ? ". Under your hours of sleep after the night out" : ""}`;
 }
 const gridLines = (rows) => Array.from({ length: rows }, (_, i) => `<i style="top:${(i / rows) * 100}%"></i>`).join("");
 const crowdWord = (c) => (c <= 30 ? "quiet" : c <= 50 ? "fairly quiet" : c <= 70 ? "busy" : "packed");
@@ -173,13 +190,48 @@ function row(x) {
   return `<li class="${x.have ? "have" : ""}"><label title="For ${esc(x.for.join(", "))}"><input type="checkbox" data-have="${esc(x.key)}"${x.have ? " checked" : ""}><span class="q">${esc(qtyText(x))}</span><span class="it">${esc(x.item)}${packs}</span></label></li>`;
 }
 
+// ---------- tonight: bedtime and tomorrow's alarm ----------
+function tomorrowSleep() {
+  const now = new Date(), tom = addDays(now, 1);
+  const s0 = weekStartOf(tom);
+  const p = isoDate(s0) === isoDate(start) ? plan : planWeek({ start: s0, week: db.weeks[isoDate(s0)] || { busy: false, meals: {}, have: {} }, library: library(), commitments, settings: settings() });
+  const sl = p.sleep.find((x) => x.day === tom.getDay());
+  return sl ? { ...sl, date: isoDate(tom), label: DAY_NAMES[tom.getDay()] } : null;
+}
+function drawTonight() {
+  const sl = tomorrowSleep();
+  if (!sl) { $("#tonight").hidden = true; return; }
+  $("#tonight").hidden = false;
+  const bed = ((sl.bed % 1440) + 1440) % 1440;
+  const set = db.alarmSet && db.alarmSet.date === sl.date ? db.alarmSet : null;
+  $("#tonightText").innerHTML = sl.out
+    ? `Out tonight, home about ${hm(sl.home)}. Alarm <b>${hm(sl.alarm)}</b> ${sl.label}${sl.short ? `, under ${settings().sleepHours} hours` : ""}.`
+    : `Bed by <b>${hm(bed)}</b> for the <b>${hm(sl.alarm)}</b> alarm ${sl.label} (${alarmWhy(sl).split(", ").slice(1).join(", ")}).`;
+  $("#setAlarm").textContent = set && set.time === hm(sl.alarm) ? `Alarm set for ${set.time}` : `Set alarm for ${hm(sl.alarm)}`;
+  $("#autoAlarm").checked = !!settings().autoAlarm;
+}
+$("#setAlarm").onclick = async () => {
+  const sl = tomorrowSleep();
+  if (!sl) return;
+  try {
+    const r = await fetch("/api/sleep/alarm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ alarms: [{ time: hm(sl.alarm) }] }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+    db.alarmSet = { date: sl.date, time: hm(sl.alarm) }; save();
+    $("#alarmStatus").textContent = "Set on the Mac (replaces the other alarms).";
+  } catch (err) {
+    $("#alarmStatus").textContent = "Couldn't set it: " + err.message;
+  }
+  drawTonight();
+};
+$("#autoAlarm").onchange = (e) => { db.settings.autoAlarm = e.target.checked; save(); };
+
 function drawStatus() {
   const w = wk();
   const n = plan.blocks.filter((b) => b.day >= 0).length;
   $("#ttNote").textContent = ttState === "off"
     ? "Your timetable isn't reachable (the fashion tool is off), so this ignores your classes. Start it and reload."
     : ttState === "loading" ? "Reading your timetable…"
-      : `Planned around ${n} timetable ${n === 1 ? "entry" : "entries"}. Gym, cooking${w.busy ? " and work" : ""} go in, so the task scheduler plans around them.`;
+      : `${plan.term && !w.busy ? "Term time: 10 to 5 blocked, plus lessons and travel. " : ""}Planned around ${n} timetable ${n === 1 ? "entry" : "entries"}. Gym, cooking${w.busy ? ", work" : ""} and what you add go in, so the task scheduler plans around them.`;
   let s = w.sentAt ? `Sent ${new Date(w.sentAt).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}` : "";
   if (plan.missedGym > 0) s = `${plan.missedGym} gym session${plan.missedGym > 1 ? "s" : ""} didn't fit this week.`;
   $("#sendStatus").textContent = s;
@@ -212,8 +264,37 @@ function drawDetail() {
   box.hidden = false;
 }
 
+// ---------- routine ----------
+function drawRoutine() {
+  const s = settings();
+  const found = detectTerms(commitments);
+  const terms = s.terms && s.terms.length ? s.terms : found;
+  $("#termList").innerHTML = terms.length
+    ? terms.map((t, i) => `<li><input type="date" data-term="${i}" data-end="0" value="${t.start}"> to <input type="date" data-term="${i}" data-end="1" value="${t.end}"></li>`).join("")
+    : `<li class="empty">${ttState === "ok" ? "No term weeks found in your timetable." : "Your timetable isn't reachable, so no terms yet."}</li>`;
+  $("#termNote").textContent = s.terms && s.terms.length ? "Your own dates." : found.length ? "Found from the weeks with lessons in your timetable. Change a date to fix it." : "";
+  $("#resetTerms").hidden = !(s.terms && s.terms.length);
+  for (const [id, v] of Object.entries({ rUniFrom: hm(s.termHours[0]), rUniTo: hm(s.termHours[1]), rFree: hm(s.freeWake) })) $("#" + id).value = v;
+  for (const [id, v] of Object.entries({ rCommute: s.commute, rPrep: s.morningPrep, rSleep: s.sleepHours })) $("#" + id).value = v;
+}
+$("#routine").addEventListener("change", (e) => {
+  const t = e.target, s = db.settings;
+  if (t.dataset.term != null) {
+    const terms = JSON.parse(JSON.stringify(settings().terms && settings().terms.length ? settings().terms : detectTerms(commitments)));
+    terms[+t.dataset.term][t.dataset.end === "1" ? "end" : "start"] = t.value;
+    s.terms = terms;
+  } else if (t.id === "rUniFrom" || t.id === "rUniTo") s.termHours = [toMin($("#rUniFrom").value), toMin($("#rUniTo").value)];
+  else if (t.id === "rFree") s.freeWake = toMin(t.value);
+  else if (t.id === "rCommute") s.commute = Math.max(0, +t.value || 0);
+  else if (t.id === "rPrep") s.morningPrep = Math.max(0, +t.value || 0);
+  else if (t.id === "rSleep") s.sleepHours = Math.min(12, Math.max(5, +t.value || 8));
+  save(); drawRoutine(); render();
+});
+$("#resetTerms").onclick = () => { db.settings.terms = null; save(); drawRoutine(); render(); };
+
 // ---------- library ----------
 function drawLibrary() {
+  drawRoutine();
   const lib = library();
   $("#recipeCount").textContent = lib ? `${lib.recipes.length}` : "";
   $("#libEmpty").hidden = !!lib;
@@ -266,10 +347,65 @@ $("#shopList").addEventListener("change", (e) => {
 });
 $("#timetable").addEventListener("click", (e) => {
   const b = e.target.closest("[data-ev]");
-  if (!b) return;
-  const i = +b.dataset.ev;
-  picked = picked === i ? null : i;
-  drawTimetable(); drawDetail();
+  if (b) {
+    const ev = plan.events[+b.dataset.ev];
+    if (ev.custom) { openForm(ev.tail ? ev.day - 1 : ev.day, null, ev.custom); return; }
+    const i = +b.dataset.ev;
+    picked = picked === i ? null : i;
+    drawTimetable(); drawDetail();
+    return;
+  }
+  const col = e.target.closest(".tt-col"), body = e.target.closest(".tt-body");
+  if (!col || !body || +col.dataset.day < 0) return;
+  const r = body.getBoundingClientRect();
+  const min = H0 * 60 + ((e.clientY - r.top) / r.height) * (H1 - H0) * 60;
+  openForm(+col.dataset.day, Math.floor(min / 30) * 30);
+});
+
+// ---------- busy time and nights out ----------
+const timeOpts = (from, to, sel) => {
+  let o = "";
+  for (let m = from; m <= to; m += 15) o += `<option value="${m}"${m === sel ? " selected" : ""}>${hm(m % 1440)}${m >= 1440 ? " (next day)" : ""}</option>`;
+  return o;
+};
+function openForm(day, at, id) {
+  const w = wk();
+  const c = id ? (w.custom || []).find((x) => x.id === id) : { kind: "busy", day, start: at, end: at + 120, title: "" };
+  if (!c) return;
+  const f = $("#evForm");
+  f.innerHTML = `<div class="panel-head"><h2>${id ? "Edit" : "Add to"} ${DAY_NAMES[c.day]} ${addDays(start, c.day).getDate()}</h2><button type="button" class="link" data-x="close">Close</button></div>
+    <div class="seg"><button type="button" data-k="busy" aria-pressed="${c.kind !== "out"}">Busy</button><button type="button" data-k="out" aria-pressed="${c.kind === "out"}">Going out</button></div>
+    <label>What <input name="title" value="${esc(c.title || "")}" placeholder="${c.kind === "out" ? "Going out" : "Busy"}"></label>
+    <div class="two"><label>From <select name="start">${timeOpts(360, 1425, c.start)}</select></label>
+    <label>Until <select name="end">${timeOpts(375, c.kind === "out" ? 1440 + 360 : 1440, c.end)}</select></label></div>
+    <p class="sub">${c.kind === "out" ? "Home time sets the next alarm: a lie-in if the next morning is free." : "Gym, cooking and shopping move around it."}</p>
+    <div class="actions"><button type="button" class="key dark" data-x="save">Save</button>${id ? `<button type="button" class="link" data-x="del">Remove</button>` : ""}</div>`;
+  f.hidden = false;
+  f.dataset.id = id || "";
+  f.dataset.day = c.day;
+  f.dataset.kind = c.kind;
+}
+$("#evForm").addEventListener("click", (e) => {
+  const f = $("#evForm"), w = wk();
+  const k = e.target.dataset.k, x = e.target.dataset.x;
+  if (k) {
+    f.dataset.kind = k;
+    f.querySelectorAll("[data-k]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.k === k)));
+    const endSel = f.querySelector("[name=end]"), cur = +endSel.value;
+    endSel.innerHTML = timeOpts(375, k === "out" ? 1440 + 360 : 1440, Math.min(cur, k === "out" ? 1800 : 1440));
+    f.querySelector(".sub").textContent = k === "out" ? "Home time sets the next alarm: a lie-in if the next morning is free." : "Gym, cooking and shopping move around it.";
+    return;
+  }
+  if (x === "close") { f.hidden = true; return; }
+  w.custom ||= [];
+  if (x === "del") { w.custom = w.custom.filter((c) => c.id !== f.dataset.id); f.hidden = true; save(); render(); return; }
+  if (x === "save") {
+    const s0 = +f.querySelector("[name=start]").value, e0 = +f.querySelector("[name=end]").value;
+    if (e0 <= s0) { f.querySelector(".sub").textContent = "Until has to be after From."; return; }
+    const item = { id: f.dataset.id || "c" + Date.now().toString(36), kind: f.dataset.kind, day: +f.dataset.day, start: s0, end: e0, title: f.querySelector("[name=title]").value.trim() };
+    w.custom = w.custom.filter((c) => c.id !== item.id).concat(item);
+    f.hidden = true; save(); render();
+  }
 });
 $("#detail").addEventListener("click", (e) => { if (e.target.id === "closeDetail") { picked = null; drawTimetable(); drawDetail(); } });
 
@@ -309,20 +445,22 @@ $("#shopTask").onclick = async () => {
   }
 };
 
-const KIND = { work: "work", gym: "gym", cook: "cooking" };
+const KIND = { work: "work", gym: "gym", cook: "cooking", busy: "busy", out: "social" };
 $("#sendPlan").onclick = async () => {
   const w = wk(), tr = settings().gymTravel;
   $("#sendStatus").textContent = "Sending…";
   try {
     for (const id of w.sent || []) await api("DELETE", `/commitments/${id}`).catch(() => {});
     w.sent = [];
-    const evs = plan.events.filter((e) => KIND[e.kind]);
+    const evs = plan.events.filter((e) => KIND[e.kind] && !e.tail);
     for (const [i, e] of evs.entries()) {
       const gym = e.kind === "gym";
       const c = await api("POST", "/commitments", {
         title: gym ? `Gym: ${e.title}` : e.title,
         start: isoAt(start, e.day, gym ? e.start - tr : e.start),
-        end: isoAt(start, e.day, gym ? e.end + tr : e.end),
+        end: e.custom && (wk().custom || []).find((c) => c.id === e.custom)?.end > 1440
+          ? isoAt(start, e.day + 1, (wk().custom || []).find((c) => c.id === e.custom).end - 1440)
+          : isoAt(start, e.day, gym ? e.end + tr : e.end),
         kind: KIND[e.kind], source: SOURCE, external_uid: `food:${isoDate(start)}:${e.kind}:${e.day}:${i}`,
         support_level: "none", travel_minutes: gym ? tr : null,
       });
