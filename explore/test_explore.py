@@ -384,9 +384,14 @@ class CompanionTest(Base):
         self.assertEqual(out["proposals"], [])
         self.assertIn("Explore check", model.seen[1][-1]["content"])
         self.assertIn("nothing has changed", out["reply"])
-        model = fake_model([{"content": "I've updated it."}, {"content": "", "tool_calls": [{"function": {"name": "propose_project_update",
+        # the retry runs with thinking on; the first try doesn't
+        model = fake_model([{"content": "I've updated it."}])
+        thinker = fake_model([{"content": "", "tool_calls": [{"function": {"name": "propose_project_update",
             "arguments": {"add_materials": "Mat"}}}]}, {"content": "Here's the card."}])
-        out = exploreai.chat({"conversation_id": out["conversation_id"], "message": "again"}, model=model, check=says_yes)
+        out = exploreai.chat({"conversation_id": out["conversation_id"], "message": "again"}, model=model, check=says_yes, thinker=thinker)
+        self.assertEqual(len(model.seen), 1)
+        self.assertEqual(len(thinker.seen), 2)
+        self.assertIn("Explore check", thinker.seen[0][-1]["content"])
         self.assertEqual([x["kind"] for x in out["proposals"]], ["project_update"])
         self.assertEqual(out["reply"], "Here's the card.")
         # a plain answer the checker passes is left alone, and the checker sees the actual reply

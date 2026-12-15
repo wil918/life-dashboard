@@ -832,7 +832,7 @@ def _add_message(cid, role, content):
     return mid
 
 
-def chat(data, model=None, emit=None, check=None):
+def chat(data, model=None, emit=None, check=None, thinker=None):
     """One turn. `model(messages, tools)` is injectable for tests."""
     emit = emit or (lambda ev: None)
     text = _str(data.get("message"), 6000)
@@ -849,6 +849,10 @@ def chat(data, model=None, emit=None, check=None):
         a = _assist()
         cfg = a.settings()
         model = lambda msgs, tools: a.call_model(msgs, tools, cfg, on_delta=lambda t: emit({"type": "delta", "text": t}))
+        if thinker is None:
+            # used only after the check catches a reply that claims a change it didn't make
+            thinker = lambda msgs, tools: a.call_model(msgs, tools, cfg, timeout=600, think=True,
+                                                       on_delta=lambda t: emit({"type": "delta", "text": t}))
         if check is None:
             check = lambda msgs: a.call_model(msgs, [], cfg, timeout=60)
     convo = [{"role": "system", "content": system_prompt(conv["role"], ctx.get("mode"))},
@@ -860,7 +864,7 @@ def chat(data, model=None, emit=None, check=None):
     reply = ""
     nudged = False
     for _ in range(MAX_ROUNDS + 1):
-        msg = model(convo, tools)
+        msg = (thinker if nudged and thinker else model)(convo, tools)
         calls = msg.get("tool_calls") or []
         convo.append({"role": "assistant", "content": msg.get("content") or "", **({"tool_calls": calls} if calls else {})})
         if not calls:
@@ -869,6 +873,7 @@ def chat(data, model=None, emit=None, check=None):
                 # the reply says something changed or awaits approval, but no card was made: one chance to make it
                 nudged = True
                 emit({"type": "reset"})
+                emit({"type": "status", "text": "Thinking it through to make the change…"})
                 convo.append({"role": "user", "content": NUDGE})
                 continue
             break
