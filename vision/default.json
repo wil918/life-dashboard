@@ -11,7 +11,12 @@
         "Salt and sun lighten my hair.",
         "I wash the sand off my feet, pull on warm socks, and cycle home with the wind in my wet hair."
       ],
-      "shots": ["surfer paddling out at sunrise", "backlit spray off a wave", "cycling a coast road at golden hour", "sandy feet, warm socks"]
+      "shots": [
+        "surfer paddling out at sunrise",
+        "backlit spray off a wave",
+        "cycling a coast road at golden hour",
+        "sandy feet, warm socks"
+      ]
     },
     {
       "id": "body",
@@ -23,7 +28,11 @@
         "I weigh my food and know what it does for me.",
         "When I finish cooking, the counter is wiped and everything is put away."
       ],
-      "shots": ["home gym, morning light", "steel kitchen, food on a scale", "wiping down a clean counter"]
+      "shots": [
+        "home gym, morning light",
+        "steel kitchen, food on a scale",
+        "wiping down a clean counter"
+      ]
     },
     {
       "id": "ritual",
@@ -35,7 +44,12 @@
         "White shirt. No tie. A jacket that fits like it was made for me — because it was.",
         "Three sprays of bright wood and rain."
       ],
-      "shots": ["safety razor and shaving brush", "crisp white shirt being buttoned", "tailored black suit, no tie", "cologne bottle on stone"]
+      "shots": [
+        "safety razor and shaving brush",
+        "crisp white shirt being buttoned",
+        "tailored black suit, no tie",
+        "cologne bottle on stone"
+      ]
     },
     {
       "id": "studio",
@@ -48,7 +62,13 @@
         "My patterns hang from the rails. CLO3D on the screen, the plotter running.",
         "I make the clothes I imagine."
       ],
-      "shots": ["pattern cutting table, natural light", "industrial sewing machine close up", "rolls of fabric on shelves", "garment patterns hanging from rails", "scissors cutting fabric"]
+      "shots": [
+        "pattern cutting table, natural light",
+        "industrial sewing machine close up",
+        "rolls of fabric on shelves",
+        "garment patterns hanging from rails",
+        "scissors cutting fabric"
+      ]
     },
     {
       "id": "work",
@@ -60,7 +80,11 @@
         "I work at the edge of science and technology, and I finish early.",
         "I stay in deep work until the sky turns pink."
       ],
-      "shots": ["minimal desk, wide monitor, window", "soldering on a cutting mat", "clouds below a high window at sunset"]
+      "shots": [
+        "minimal desk, wide monitor, window",
+        "soldering on a cutting mat",
+        "clouds below a high window at sunset"
+      ]
     },
     {
       "id": "write",
@@ -72,7 +96,11 @@
         "Novels, poems, science fiction, love.",
         "I finish what I start, and the shelf fills with my books."
       ],
-      "shots": ["hands writing in a notebook", "typewriter or keyboard by a lamp", "stack of finished manuscripts"]
+      "shots": [
+        "hands writing in a notebook",
+        "typewriter or keyboard by a lamp",
+        "stack of finished manuscripts"
+      ]
     },
     {
       "id": "mind",
@@ -84,7 +112,11 @@
         "I draw from life.",
         "I walk through museums with nowhere else to be."
       ],
-      "shots": ["life drawing class, charcoal", "reading in an armchair", "museum gallery, quiet"]
+      "shots": [
+        "life drawing class, charcoal",
+        "reading in an armchair",
+        "museum gallery, quiet"
+      ]
     },
     {
       "id": "evening",
@@ -96,7 +128,11 @@
         "I make cocktails in steel shakers, cold beads on my fingers.",
         "Our friends fill the house."
       ],
-      "shots": ["cocktail shaker with condensation", "friends around a table at night", "leather boots on a city street"]
+      "shots": [
+        "cocktail shaker with condensation",
+        "friends around a table at night",
+        "leather boots on a city street"
+      ]
     },
     {
       "id": "home",
@@ -108,19 +144,12 @@
         "Green plants, soft lamps, a conversation pit with orange cushions, steel and wood.",
         "White sheets and white curtains moving in the breeze from the big windows."
       ],
-      "shots": ["conversation pit with orange cushions", "plants and soft lamps at night", "white curtains billowing by a large window", "white bed sheets, morning light"]
-    },
-    {
-      "id": "love",
-      "time": "23:00",
-      "title": "Love",
-      "tint": "#6b3440",
-      "lines": [
-        "I make her clothes; she photographs me.",
-        "We make art and technology together.",
-        "Our love does not fade. It grows."
-      ],
-      "shots": ["couple laughing, film photo", "hand-made dress being fitted", "camera pointed back at the photographer"]
+      "shots": [
+        "conversation pit with orange cushions",
+        "plants and soft lamps at night",
+        "white curtains billowing by a large window",
+        "white bed sheets, morning light"
+      ]
     },
     {
       "id": "close",

@@ -210,7 +210,7 @@ Alarms ring at full volume by default: the Mac's volume, Spotify's, and an exter
 ## Vision (the ideal life, as a reel and daily goals)
 
 `Vision →` on the glass opens `vision/`: one distilled lifestyle written in the present tense,
-split into chapters (Sea, Body, Ritual, Studio, Work, Write, Mind, Evening, Home, Love), and a
+split into chapters (Sea, Body, Ritual, Studio, Work, Write, Mind, Evening, Home), and a
 goals list. The reel (`vision/reel.js`) plays the chapters' lines one at a time over each
 chapter's pictures and clips:
 
@@ -222,7 +222,8 @@ chapter's pictures and clips:
 
 Add pictures or clips by dropping them on a chapter in the Reel tab, or put files straight
 into `vision/media/<chapter id>/` (jpg, png, webp, gif, mp4, mov, webm). Each chapter lists
-shots to look for, linked to a Pexels search. Edits, entries and media stay on this Mac
+shots to look for, linked to a Pexels search. `python3 vision/fetch_clips.py` downloads the 40 chosen Pexels clips
+(`vision/clips.json`) into the chapters. Edits, entries and media stay on this Mac
 (`vision/data/`, `vision/media/`, git-ignored). Tests: `python3 vision/test_vision.py`.
 
 ## Weather and layers
