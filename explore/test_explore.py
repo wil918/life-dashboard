@@ -453,6 +453,21 @@ class CompanionTest(Base):
         r = ok("GET", "state")["resources"][-1]
         self.assertEqual((r["title"], r["author"], r["url"]), ("Hand sewing guide", "Ana Ruiz", "https://example.org/sewing"))
 
+    def test_suggested_resource_shows_in_its_project(self):
+        p = self.project()
+        t = ok("POST", "tasks", {"project_id": p["id"], "title": "Stitch the edge"})
+        b = ok("POST", "tasks/" + t["id"] + "/block", {"summary": "ladder stitch"})
+        bid = b.get("id") or b.get("blocker", {}).get("id")
+        model = fake_model([{"content": "", "tool_calls": [{"function": {"name": "propose_resource", "arguments": {
+            "title": "Ladder stitch", "kind": "video", "search": "ladder stitch leather", "project_id": "made-up"}}}]}, {"content": "ok"}])
+        out = exploreai.chat({"role": "unblock", "entity_type": "blocker", "entity_id": bid, "message": "a video?"}, model=model)
+        self.assertIn("shown in “Cardholder”", out["proposals"][0]["summary"])
+        exploreai.decide(out["proposals"][0]["id"], True)
+        s = ok("GET", "state")
+        rid = s["resources"][-1]["id"]
+        self.assertIn([rid, p["id"]], s["links"]["resource_projects"])
+        self.assertIn([t["id"], rid], s["links"]["task_resources"])
+
     def test_tidy_duplicates_and_stage_changes(self):
         p = self.project()
         a = ok("POST", "milestones", {"project_id": p["id"], "title": "Prep"})

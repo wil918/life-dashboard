@@ -100,8 +100,18 @@ function plan(p) {
           h("button.icon", { type: "button", title: "Delete stage (its tasks stay)", onclick: async () => { if (await confirmDialog(`Delete the stage “${m.title}”? Its tasks are kept.`, "Delete")) act("DELETE", "milestones/" + m.id); } }, "×")) : null),
       h("ol.tasks", { ondragover: (e) => e.preventDefault(), ondrop: (e) => dropOn(e, p, m, null) }, tasks.map((t) => taskRow(t, p, ms))),
       addTask(p, m))),
+    references(p),
     h("div.stage-add", {}, addStage,
       h("button.link", { type: "button", onclick: () => openCompanion({ role: "project", entity_type: "project", entity_id: p.id, prompt: "Propose stages and tasks for this project that fit it (not a fixed template)." }) }, "Propose a breakdown with the companion")));
+}
+
+function references(p) {
+  const res = linked("resource_projects", p.id, 1).map((x) => by.resources[x]).filter((r) => r && r.status !== "archived");
+  if (!res.length) return null;
+  return h("section.stage.refs", {},
+    h("div.stage-head", {}, h("span.stage-title", {}, "References")),
+    h("ul.plain", {}, res.map((r) => h("li", {}, link("resource", r), h("span.muted", {}, " · " + (LABEL.resource[r.kind] || r.kind)),
+      r.url ? [" · ", h("a", { href: r.url, target: "_blank", rel: "noopener" }, "Open")] : null))));
 }
 
 async function moveStage(ms, i, d) {

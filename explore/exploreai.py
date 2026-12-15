@@ -133,7 +133,7 @@ PROPOSAL_TOOLS = [
         {"title": {"type": "string", "description": "what to look for, e.g. 'Saddle stitch tutorial, close-up of both needles'"},
          "kind": {"type": "string", "enum": list(svc.RESOURCE_KIND)},
          "search": {"type": "string", "description": "search terms, e.g. 'leather saddle stitch tutorial'"},
-         "url": S, "author": S, "description": S, "interests": NAMES}, ["title", "kind"]),
+         "url": S, "author": S, "description": S, "interests": NAMES, "project_id": S, "task_id": S}, ["title", "kind"]),
 ]
 KIND_OF = {t["function"]["name"]: t["function"]["name"][len("propose_"):] for t in PROPOSAL_TOOLS}
 
@@ -551,7 +551,12 @@ def apply(kind, p, conv=None):
         ids = _interest_ids(p.get("interests"))
         if ids:
             svc.set_links("resources", r["id"], "interests", ids)
-        return {"resource_id": r["id"]}
+        if p.get("project_id") and svc.get("projects", p["project_id"]):
+            svc.set_links("resources", r["id"], "projects", [p["project_id"]])
+        if p.get("task_id") and svc.get("tasks", p["task_id"]):
+            have = [x["resource_id"] for x in svc.rows("SELECT resource_id FROM task_resources WHERE task_id = ?", (p["task_id"],))]
+            svc.set_links("tasks", p["task_id"], "resources", have + [r["id"]])
+        return {"resource_id": r["id"], "project_id": p.get("project_id")}
     raise svc.Bad("unknown proposal")
 
 
@@ -618,7 +623,9 @@ def summarise(kind, p):
         if p.get("user_url"):
             return f"Save to the library: {t('title')}" + (f" by {_str(p.get('user_author'), 120)}" if p.get("user_author") else "")
         where = "YouTube" if p["kind"] in VIDEO_KINDS else "the web"
-        return f"Save a search to the library: “{_str(p.get('search')) or t('title')}” on {where}"
+        proj = svc.get("projects", p["project_id"]) if p.get("project_id") else None
+        return f"Save a search to the library: “{_str(p.get('search')) or t('title')}” on {where}" + (
+            f", shown in “{proj['title']}”" if proj else "")
     return kind
 
 
@@ -991,6 +998,17 @@ def fill_defaults(kind, args, conv):
     if not isinstance(args, dict):
         return
     if kind == "resource":
+        # it belongs to the project (and task) the chat is about, so it shows up there
+        if args.get("task_id") and not svc.get("tasks", args["task_id"]):
+            args.pop("task_id")
+        if conv.get("entity_type") in ("task", "blocker") and not args.get("task_id"):
+            b = svc.get("blockers", conv["entity_id"]) if conv["entity_type"] == "blocker" else None
+            args["task_id"] = b["task_id"] if b else conv["entity_id"]
+        if args.get("project_id") and not svc.get("projects", args["project_id"]):
+            args.pop("project_id")
+        pid = conversation_project(conv)
+        if pid and not args.get("project_id"):
+            args["project_id"] = pid
         said = _user_said(conv) if conv.get("id") else ""
         url, author = _str(args.pop("url", ""), 2000), _str(args.pop("author", ""), 200)
         args.pop("user_url", None), args.pop("user_author", None)
