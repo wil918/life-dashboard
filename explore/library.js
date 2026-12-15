@@ -60,7 +60,8 @@ export function resourcePage(id) {
         tagEditor("resource", "resources", id))),
       h("div.actions", {},
         r.url ? h("a.key", { href: r.url, target: "_blank", rel: "noopener" }, "Open") : null,
-        h("button.key.dark", { type: "button", onclick: () => openCompanion({ role: "learning", entity_type: "resource", entity_id: id }) }, isBook ? "Discuss with the companion" : "Companion"))),
+        h("button.key.dark", { type: "button", onclick: () => openCompanion({ role: "learning", entity_type: "resource", entity_id: id }) }, isBook ? "Discuss with the companion" : "Companion"),
+        h("button.key", { type: "button", title: "Delete from the library", onclick: () => deleteResource(r) }, "Delete"))),
     h("div.two-col", {},
       h("div", {},
         h("div.meta-grid", {},
@@ -85,6 +86,15 @@ export function resourcePage(id) {
         s.notes.some((n) => n.entity_type === "resource" && n.entity_id === id && n.kind === "ai") ? h("p.small.muted", {}, "Notes marked “Companion” are the model's explanations, kept apart from the source and your own notes.") : null,
         h("p", {}, h("button.link.small", { type: "button", onclick: () => act("DELETE", "resources/" + id, undefined, "Archived") }, "Archive")))),
   ];
+}
+
+async function deleteResource(r) {
+  const chapters = store.s.resources.filter((c) => c.parent_id === r.id).length;
+  const what = `Delete “${r.title}”${chapters ? ` and its ${chapters} chapter${chapters === 1 ? "" : "s"}` : ""} and its notes from the library? This can't be undone. (Archive hides it and keeps everything.)`;
+  if (await confirmDialog(what, "Delete")) {
+    await act("DELETE", `resources/${r.id}/forever`, undefined, "Deleted");
+    location.hash = "#library";
+  }
 }
 
 function linksBox(title, other, ids, all, id) {

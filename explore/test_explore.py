@@ -198,6 +198,18 @@ class WorkflowTest(Base):
         c = ok("PUT", "prefs", {"custom": {"max_minutes": 9999, "ambitious": 1, "suggestions": 0}})["custom"]
         self.assertEqual(c, {"max_minutes": 480, "ambitious": True, "suggestions": 1})
 
+    def test_resource_archive_or_delete_forever(self):
+        book = ok("POST", "resources", {"title": "Leather book", "kind": "book"})
+        ch = ok("POST", "resources", {"title": "Ch 1", "kind": "chapter", "parent_id": book["id"]})
+        ok("POST", "notes", {"entity_type": "resource", "entity_id": book["id"], "body": "p. 3"})
+        ok("DELETE", "resources/" + book["id"])
+        self.assertEqual(ok("GET", "resources/" + book["id"])["status"], "archived")
+        ok("DELETE", "resources/" + book["id"] + "/forever")
+        self.assertEqual(call("GET", "resources/" + book["id"])[0], 404)
+        self.assertEqual(call("GET", "resources/" + ch["id"])[0], 404, "chapters go with the book")
+        self.assertEqual(svc.rows("SELECT * FROM notes WHERE entity_id = ?", (book["id"],)), [])
+        self.assertEqual(call("DELETE", "projects/x/forever")[0], 404)
+
     def test_media(self):
         p = self.project()
         png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
@@ -421,6 +433,40 @@ class CompanionTest(Base):
         thinker = fake_model([])
         exploreai.chat({"conversation_id": out["conversation_id"], "message": "add burnishing"}, model=quick, thinker=thinker)
         self.assertEqual(thinker.seen, [])
+
+    def test_resources_never_keep_made_up_links(self):
+        model = fake_model([{"content": "", "tool_calls": [{"function": {"name": "propose_resource", "arguments": {
+            "title": "Ladder Stitch Masterclass", "kind": "video", "author": "Leather Joe", "url": "https://youtu.be/fake123",
+            "search": "ladder stitch leather tutorial", "user_url": "https://evil.example"}}}]}, {"content": "Card below."}])
+        out = exploreai.chat({"role": "learning", "message": "find me a tutorial video on a ladder stitch"}, model=model)
+        prop = out["proposals"][0]
+        self.assertEqual(prop["summary"], "Save a search to the library: “ladder stitch leather tutorial” on YouTube")
+        exploreai.decide(prop["id"], True)
+        r = ok("GET", "state")["resources"][-1]
+        self.assertEqual(r["url"], "https://www.youtube.com/results?search_query=ladder+stitch+leather+tutorial")
+        self.assertEqual((r["title"], r["author"]), ("Search: Ladder Stitch Masterclass", ""))
+        # a link and author the user typed are kept
+        model = fake_model([{"content": "", "tool_calls": [{"function": {"name": "propose_resource", "arguments": {
+            "title": "Hand sewing guide", "kind": "article", "author": "Ana Ruiz", "url": "https://example.org/sewing"}}}]}, {"content": "ok"}])
+        out = exploreai.chat({"conversation_id": out["conversation_id"], "message": "save https://example.org/sewing by Ana Ruiz"}, model=model)
+        exploreai.decide(out["proposals"][0]["id"], True)
+        r = ok("GET", "state")["resources"][-1]
+        self.assertEqual((r["title"], r["author"], r["url"]), ("Hand sewing guide", "Ana Ruiz", "https://example.org/sewing"))
+
+    def test_suggested_resource_shows_in_its_project(self):
+        p = self.project()
+        t = ok("POST", "tasks", {"project_id": p["id"], "title": "Stitch the edge"})
+        b = ok("POST", "tasks/" + t["id"] + "/block", {"summary": "ladder stitch"})
+        bid = b.get("id") or b.get("blocker", {}).get("id")
+        model = fake_model([{"content": "", "tool_calls": [{"function": {"name": "propose_resource", "arguments": {
+            "title": "Ladder stitch", "kind": "video", "search": "ladder stitch leather", "project_id": "made-up"}}}]}, {"content": "ok"}])
+        out = exploreai.chat({"role": "unblock", "entity_type": "blocker", "entity_id": bid, "message": "a video?"}, model=model)
+        self.assertIn("shown in “Cardholder”", out["proposals"][0]["summary"])
+        exploreai.decide(out["proposals"][0]["id"], True)
+        s = ok("GET", "state")
+        rid = s["resources"][-1]["id"]
+        self.assertIn([rid, p["id"]], s["links"]["resource_projects"])
+        self.assertIn([t["id"], rid], s["links"]["task_resources"])
 
     def test_tidy_duplicates_and_stage_changes(self):
         p = self.project()
