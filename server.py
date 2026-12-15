@@ -39,6 +39,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "hif
 import hifisvc  # noqa: E402  (hi-fi wall: Spotify now playing and its buttons: /api/hifi/*)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "weather"))
 import weathersvc  # noqa: E402  (temperature, feels like and layers: /api/weather)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "explore"))
+import exploresvc  # noqa: E402  (Explore: interests, ideas, projects, learning: /api/explore/*)
+import exploreai  # noqa: E402  (Explore's companion on the local model: /api/explore/ai/*)
 
 PORT = int(os.environ.get("DASH_PORT", "8787"))
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -184,12 +187,55 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(data)
         return True
 
+    def _explore(self, method):
+        parsed = urllib.parse.urlparse(self.path)
+        if not parsed.path.startswith(exploresvc.PREFIX):
+            return False
+        body = b""
+        if method != "GET":
+            if self.headers.get("Origin") not in (None, f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}"):
+                self._send_json(403, {"error": "cross-origin request refused"})
+                return True
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > 17_000_000:  # an image for a project journal, base64
+                self._send_json(413, {"error": "request too large"})
+                return True
+            body = self.rfile.read(length) if length else b""
+        if method == "POST" and parsed.path == exploresvc.PREFIX + "ai/chat":
+            # Streamed like the assistant: one JSON event per line.
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            self.close_connection = True
+
+            def write(chunk):
+                self.wfile.write(chunk)
+                self.wfile.flush()
+            try:
+                exploreai.chat_stream(body, write)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return True
+        status, payload = exploresvc.handle_api(method, parsed.path, body)
+        if isinstance(payload, tuple) and payload[0] == "raw":
+            self.send_response(status)
+            self.send_header("Content-Type", payload[1])
+            self.send_header("Content-Length", str(len(payload[2])))
+            self.send_header("Cache-Control", "private, max-age=86400")
+            self.end_headers()
+            self.wfile.write(payload[2])
+            return True
+        self._send_json(status, payload)
+        return True
+
     def do_PUT(self):
-        if not self._fashion("PUT"):
+        if not (self._fashion("PUT") or self._explore("PUT")):
             self.send_error(404)
 
     def do_DELETE(self):
-        if not self._fashion("DELETE"):
+        if not (self._fashion("DELETE") or self._explore("DELETE")):
             self.send_error(404)
 
     def _ibkr(self, method):
@@ -243,6 +289,8 @@ class Handler(SimpleHTTPRequestHandler):
         return True
 
     def do_POST(self):
+        if self._explore("POST"):
+            return
         if self._hifi("POST"):
             return
         if self._sleep("POST"):
@@ -255,6 +303,8 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_error(404)
 
     def do_GET(self):
+        if self._explore("GET"):
+            return
         if self._fashion("GET") or self._mail("GET") or self._assistant("GET") or self._forge("GET"):
             return
         parsed = urllib.parse.urlparse(self.path)
@@ -300,6 +350,12 @@ class Handler(SimpleHTTPRequestHandler):
             if real not in allowed:
                 self.send_error(404)
                 return
+        # Explore: the database and uploaded images stay private (images go through /api/explore/media).
+        explore_data = os.path.realpath(os.path.join(ROOT, "explore", "data")).lower()
+        explore_dir = os.path.realpath(os.path.join(ROOT, "explore")).lower()
+        if real.startswith(explore_data) or (real.startswith(explore_dir + os.sep) and real.endswith((".py", ".pyc", ".db"))):
+            self.send_error(404)
+            return
         if parsed.path == "/api/frame-check":
             url = urllib.parse.parse_qs(parsed.query).get("url", [""])[0]
             body = json.dumps(frame_check(url)).encode()

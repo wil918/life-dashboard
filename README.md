@@ -215,3 +215,24 @@ AppleScript (`hifi/hifisvc.py`, routes `/api/hifi/now|art|playpause|next|previou
 opens Spotify itself; with Spotify closed the deck looks as modelled. The first time, macOS
 asks whether Terminal (or Python) may control Spotify: allow it in System Settings →
 Privacy & Security → Automation.
+
+## Explore (interests, ideas, projects, learning, practice)
+
+"Explore →" on the glass opens `explore/` over the homepage (like Forge; the 3D room pauses while it's open, Esc or "Window" closes it). It also works on its own at http://localhost:8787/explore/.
+It is for pursuing interests without turning them into obligations: easier to start, easier to continue, easier to learn from doing.
+
+- **Overview**: today's free time from the timetable, *Pick up where you left off* (last done, next task, blockers, last session's note), gentle recaps for projects that have gone quiet (never "overdue"), activities you can start now grouped by time (5–15 min to longer), active projects, interests.
+- **Interests & Ideas**: the seven starting interests (editable, archivable, tags, topics that become skills with one click). The idea library keeps your original thought; ideas only become projects when you press *Convert into project*. Quick capture anywhere: `+ Idea` or `N`.
+- **Projects**: skill exercises, small and ambitious projects with editable stages and tasks (drag or Alt+↑/↓ to reorder), dependencies, resources, notes, a visual journal (images by stage of the work: idea, sketches, failed attempts, final…), pause/resume without losing the place, an optional private portfolio.
+- **Getting unstuck**: mark a task *Blocked* or *Learning required* and say what's unclear. A panel walks Identify → Learn → Methods → Practice exercise → Confirm → Return to task; the practice exercise is linked to the task, and *back to the task* puts it to Ready.
+- **Learning & Skills**: pathways (foundations → first attempt → application → refinement, optionally a practice programme) with concepts and exercises; skills shared across interests, with levels you change yourself and their history.
+- **Practice**: start a session from anything (a bar at the top times it) or log one afterwards; every field but the activity is optional. Totals for time, sessions, skills, techniques and projects moved on; no streaks. Reserve time for a deliberate session (warns if it overlaps the timetable).
+- **Library**: books (author, reading status, where you are, chapters, saved passages with location), articles, videos, tutorials, material references, research, linked to interests, skills, projects and ideas.
+- **History**: a timeline of what you explored, learned, made and practised; portfolio view.
+- **Modes**: Break (development), Term (maintenance: at most a few light suggestions up to an hour, ambitious projects rest with their place kept) and Custom (your own limits). If the timetable looks like term time, the overview offers to switch; it never switches by itself.
+- **Timetable**: read-only, through `/api/fashion/commitments` (the fashion tool must be running). Explore never writes to it, so lectures, gym and meals are untouched. Availability hours and the shortest useful gap are under Practice › Modes and availability.
+
+**Companion** (the same local Ollama model and settings as the assistant, `assistant/assistant.json`): from the header, an idea, a project, a blocked task, a pathway or a book. Roles: idea development, learning planner, project companion, unblocking, progress review. It reads Explore's data for context and can only *propose* changes (idea updates, projects, breakdowns, pathways, exercises, tasks, blocker notes, simpler alternatives, sessions, summaries, next actions, skill levels, library items); each is a card with Accept / Not now, re-validated on accept and written through the same validated service as the page. Its notes are marked as the model's explanation, apart from your notes and sources. If Ollama is off, the companion says so and everything else works.
+
+Data: SQLite in `explore/data/explore.db` with images in `explore/data/media/` (git-ignored, never served as files). The schema is versioned (`PRAGMA user_version`, `MIGRATIONS` in `explore/exploresvc.py`) and upgraded in place. API: `/api/explore/*` (see the top of `exploresvc.py` and `exploreai.py`).
+Tests: `python3 -m unittest explore/test_explore.py` and `node explore/test_suggest.mjs`.
