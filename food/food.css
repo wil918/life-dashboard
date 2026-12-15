@@ -225,3 +225,10 @@ i.pack { font-style: normal; font-size: 9px; letter-spacing: .06em; color: var(-
 .shop li.water .it small { display: block; margin-left: 0; }
 .ev.tick { min-height: 15px; font-size: 10px; line-height: 13px; z-index: 3; overflow: hidden; }
 .ev.tick b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- starting the week part way ---------- */
+.meals-head .start { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
+.meals-head .start select { font: inherit; font-size: 12px; border: 1px solid #cfccc4; background: #fbfaf8; border-radius: 2px; padding: 3px 6px; }
+.meals-head .start .sub { font-size: 11px; }
+.day.off { opacity: .45; background: transparent; }
+.day.off .sub { margin: 6px 0 0; font-size: 11px; }

@@ -67,28 +67,32 @@ const packsIn = (p, kg) => Math.max(0, Math.floor(kg / (p.litres * p.count) + 1e
  * trips: [{ day, store, kg (food already carried), event }] for the shops already planned.
  * Returns { needs, buys: [{day, store, product, packs, litres, price, run}], litres, cost }.
  */
-export function planWater(settings, gymDays, trips) {
+export function planWater(settings, gymDays, trips, from = 0) {
   const s = { ...CHORE_DEFAULTS, ...settings };
-  const needs = Array.from({ length: 7 }, (_, d) => s.waterPerDay + (gymDays.includes(d) ? s.waterGym : 0));
+  // days before a late start are off the plan (away, or already sorted)
+  const needs = Array.from({ length: 7 }, (_, d) => (d < from ? 0 : s.waterPerDay + (gymDays.includes(d) ? s.waterGym : 0)));
   const buys = [];
   let stock = 0;
   const left = (from, to) => needs.slice(Math.max(0, from), to + 1).reduce((a, b) => a + b, 0);
   const runProduct = productFor(s.waterStore, s.waterProduct);
+  // on a late start the shop that day comes before most of the day's drinking: count it a day early
+  const at = (t) => (from && t.day === from ? from - 1 : t.day);
+  const bday = (d) => (from ? Math.max(from, d) : d);
   for (let d = -1; d < 6; d++) {
-    const trip = trips.find((t) => t.day === d);
+    const trip = trips.find((t) => at(t) === d);
     if (trip) {
-      const next = trips.filter((t) => t.day > d).map((t) => t.day)[0] ?? 6;
+      const next = trips.filter((t) => at(t) > d).map((t) => at(t))[0] ?? 6;
       const want = left(d + 1, next) - stock;
       const p = productFor(trip.store);
       if (want > 0 && p) {
         const n = Math.min(packsIn(p, s.carryKg - trip.kg), Math.ceil(want / (p.litres * p.count)));
-        if (n > 0) { buys.push(buy(d, p, n, false)); stock += n * p.litres * p.count; }
+        if (n > 0) { buys.push(buy(bday(d), p, n, false)); stock += n * p.litres * p.count; }
       }
     }
     if (stock < needs[d + 1] - 1e-9 && runProduct) {
       const want = left(d + 1, 6) - stock;
       const n = Math.max(1, Math.min(packsIn(runProduct, s.carryKg), Math.ceil(want / (runProduct.litres * runProduct.count))));
-      buys.push(buy(d, runProduct, n, true)); stock += n * runProduct.litres * runProduct.count;
+      buys.push(buy(bday(d), runProduct, n, true)); stock += n * runProduct.litres * runProduct.count;
     }
     stock -= needs[d + 1];
   }

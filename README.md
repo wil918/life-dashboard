@@ -186,6 +186,10 @@ When the selected chart is a holding below your average cost, an "Average down" 
 
 Food at the top picks the week's food plan: the Food project's normal and busy weeks, plus two term weeks (`food/presets.js`). Term weeks keep weekday breakfasts to overnight oats or a 6 minute porridge, and pack weekday lunches that are either fine cold or made for a microwave; the meal cards mark them, and the Tonight panel says what to pack. Portions are scaled to the Food project's kcal target. Auto picks busy on a busy week, term in term time, else normal. Changing the preset clears that week's swaps.
 
+### Starting the cooking part way through a week
+
+Under the meals, "Start cooking today" (or the From day picker) starts the week's food on that day: the days before are off the plan, the cooks before move to that day (after a shop that same day), and each batch is made only for the portions the days left eat, so nothing runs into next week. After 8 pm it starts tomorrow. No Co-op top-up when the shop is midweek anyway.
+
 ### Water, laundry and bins
 
 `food/chores.js`. Water: litres a day (more on gym days) against what you can carry (12 kg by default); the big shop and the Co-op top-up take what fits next to the food, and short water runs (Co-op by default, the closest) cover the rest, placed on the way back from something where they can. Pack sizes and prices are in `WATER_PRODUCTS`. Laundry: every other week (Laundry switch at the top moves the cycle); three trips (in, to the dryer, out) with wash 50 and dry 60 minutes, a limit on how long it sits (shorter at busy laundry times), lined up with heading out or coming back. A busy week does it on Sunday. Bins go down once a week, with a laundry trip or on the way out.

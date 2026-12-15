@@ -222,6 +222,51 @@ export function weekCooks(plan, meals, recipes) {
   return cooks.filter((c) => c.recipes.length);
 }
 
+/**
+ * Cooks for a week that starts on day `from`: the plan's cooks before it move to that day,
+ * and each cooked recipe is made only for the portions the days left eat (mult = share of
+ * the recipe), so nothing runs over into the next week. A recipe nothing eats is dropped.
+ */
+export function startCooks(plan, meals, recipes, from) {
+  const byId = Object.fromEntries(recipes.map((r) => [r.id, r]));
+  const byName = Object.fromEntries(recipes.map((r) => [norm(r.name), r]));
+  const moved = (plan.cooks || []).map((c) => ({ ...c, day: Math.max(from, c.day) }));
+  const merged = [];
+  for (const c of moved) {
+    const m = merged.find((x) => x.day === c.day);
+    if (m) m.recipes.push(...c.recipes.filter((id) => !m.recipes.includes(id))); else merged.push({ day: c.day, recipes: c.recipes.slice() });
+  }
+  const cooks = weekCooks({ cooks: merged }, meals, recipes).map((c) => ({ ...c, day: Math.max(from, c.day) }));
+  // portions the days left eat, per cooked recipe
+  const used = {};
+  // n servings of a recipe, and through it the portions of the batches it's made from
+  // (a frittata slice uses frittata, and the frittata uses roast veg)
+  const eat = (id, n, depth = 0) => {
+    const r = byId[id];
+    if (!r || depth > 4) return;
+    used[id] = (used[id] || 0) + n;
+    const per = n / Math.max(1, Number(r.servings) || 1);
+    for (const g of r.ingredients || []) {
+      if (!(g.unit === "portion" || PORTION.test(g.item || ""))) continue;
+      const b = byName[norm(String(g.item).replace(PORTION, ""))];
+      if (b) eat(b.id, (Number(g.qty) || 1) * per, depth + 1);
+    }
+  };
+  for (const m of meals) {
+    if (m.day < from) continue;
+    for (const id of [m.breakfast, m.lunch, m.dinner, ...(m.snacks || [])]) if (byId[id]) eat(id, 1);
+  }
+  for (const c of cooks) {
+    c.mult = {};
+    c.recipes = c.recipes.filter((id) => used[id] > 0);
+    for (const id of c.recipes) {
+      const n = Math.max(1, Number(byId[id].servings) || 1);
+      c.mult[id] = Math.min(1, Math.ceil(used[id] - 1e-9) / n);
+    }
+  }
+  return cooks.filter((c) => c.recipes.length).sort((a, b) => a.day - b.day);
+}
+
 /** One cook session's length: dishes share the oven and hob, so not simply the sum. */
 export function cookMinutes(recipes) {
   const m = recipes.map((r) => Number(r.minutes) || 20);
@@ -236,7 +281,7 @@ export function cookMinutes(recipes) {
  * by the plan's factor. Portions of batch recipes aren't bought, the batch is.
  * Cupboard staples aren't dropped: they come last, flagged "staple", to check at home.
  */
-export function shoppingList(cooks, meals, recipes, scale = 1, staples = [], products = null) {
+export function shoppingList(cooks, meals, recipes, scale = 1, staples = [], products = null, topupFrom = 4) {
   const byId = Object.fromEntries(recipes.map((r) => [r.id, r]));
   const cooked = new Set(cooks.flatMap((c) => c.recipes));
   const map = new Map();
@@ -254,7 +299,7 @@ export function shoppingList(cooks, meals, recipes, scale = 1, staples = [], pro
       map.set(key, cur);
     }
   };
-  for (const c of cooks) for (const id of c.recipes) if (byId[id]) add(byId[id], 1, c.day);
+  for (const c of cooks) for (const id of c.recipes) if (byId[id]) add(byId[id], c.mult && c.mult[id] != null ? c.mult[id] : 1, c.day);
   for (const m of meals) {
     for (const id of [m.breakfast, m.lunch, m.dinner, ...(m.snacks || [])]) {
       const r = byId[id];
@@ -269,7 +314,7 @@ export function shoppingList(cooks, meals, recipes, scale = 1, staples = [], pro
     const staple = product ? !!product.cupboard_staple : isStaple(x.item);
     return { ...x, qty: roundQty(x.qty, x.unit), for: [...x.for], staple, product };
   });
-  if (products) assignStores(list);
+  if (products) assignStores(list, topupFrom);
   const rank = (x) => (x.staple ? 100 : 0) + ((order.indexOf(x.aisle) + 100) % 100);
   list.sort((a, b) => rank(a) - rank(b) || a.item.localeCompare(b.item));
   return list;
@@ -295,11 +340,11 @@ const lidlStocks = (p) => /^stocked/i.test(String(p.lidl || ""));
  * nothing goes off; what Lidl doesn't stock from Sainsbury's. Packs and prices from the
  * product's pack size (Sainsbury's prices stand in for Lidl's, which aren't online).
  */
-export function assignStores(list) {
+export function assignStores(list, topupFrom = 4) {
   for (const x of list) {
     const p = x.product;
     if (!p) { x.store = "Lidl"; continue; }
-    if (p.perishable && x.firstUsed >= 4 && p.coop) x.store = "Co-op";
+    if (p.perishable && x.firstUsed >= topupFrom && p.coop) x.store = "Co-op";
     else if (lidlStocks(p)) x.store = "Lidl";
     else x.store = "Sainsbury's";
     const src = x.store === "Co-op" ? p.coop : p.sainsburys;
@@ -439,14 +484,22 @@ export function planWeek({ start, week, library, commitments, settings }) {
   const taken = () => blocks.concat(events);
   const dayEnd = (d) => (span[d] ? span[d][1] + (commute || 0) : null);
 
+  // starting the week's cooking part way through: the days before are off the plan, the
+  // cooks before move to the start day, and every batch shrinks to the days that are left
+  const from = Math.max(0, Math.min(6, week.startDay | 0));
+  const fromAt = from && week.startAt != null ? week.startAt : 0;
   const meals = weekMeals(fplan, week.meals);
-  const cooks = weekCooks(fplan, meals, recipes);
+  if (from) for (const m of meals) if (m.day < from) Object.assign(m, { breakfast: null, lunch: null, dinner: null, snacks: [], off: true });
+  const cooks = from ? startCooks(fplan, meals, recipes, from) : weekCooks(fplan, meals, recipes);
 
-  // the big shop: the Saturday before, first thing (quiet, and fresh for the Sunday cook)
-  const shop = freeSlot(taken(), -1, settings.shopMinutes, settings.shopAt, 1200) || freeSlot(taken(), -1, settings.shopMinutes, settings.shopAt, settings.earliest);
+  // the big shop: the Saturday before, first thing (quiet, and fresh for the Sunday cook);
+  // when the week starts late, on the start day, before that day's cook
+  const shopDay = from ? from : -1;
+  const shopFrom = Math.max(settings.shopAt, fromAt);
+  const shop = freeSlot(taken(), shopDay, settings.shopMinutes, shopFrom, 1260) || (from ? null : freeSlot(taken(), -1, settings.shopMinutes, settings.shopAt, settings.earliest));
   if (shop) events.push({ kind: "shop", ...shop, title: "Food shop" });
 
-  const shopping = shoppingList(cooks, meals, recipes, fplan.scale || 1, library.staples || [], library.products || null);
+  const shopping = shoppingList(cooks, meals, recipes, fplan.scale || 1, library.staples || [], library.products || null, from ? from + 3 : 4);
   for (const x of shopping) x.have = !!(week.have && week.have[x.key]);
 
   for (const c of cooks) {
@@ -465,11 +518,15 @@ export function planWeek({ start, week, library, commitments, settings }) {
       slot = freeSlot(taken(), d, mins, want, 1380) || freeSlot(taken(), d, mins, want, settings.earliest);
     }
     if (!slot) slot = freeSlot(taken(), d, mins, 1080, 1410) || freeSlot(taken(), d, mins, 1080, 600); // anywhere that day
-    if (slot) events.push({ kind: "cook", ...slot, title, recipes: c.recipes });
+    const after = d === shopDay && shop ? shop.end + 15 : d === from ? fromAt : 0; // cook once the food is in
+    if (slot && slot.start < after) slot = freeSlot(taken(), d, mins, Math.ceil(after / 15) * 15, 1425);
+    // no room after the shop that day: the next evening that has it
+    for (let n = d + 1; !slot && from && n <= 6; n++) slot = freeSlot(taken(), n, mins, n === 6 ? settings.weekendCookFrom : 1080, 1410) || freeSlot(taken(), n, mins, 1080, 600);
+    if (slot) events.push({ kind: "cook", ...slot, title, recipes: c.recipes, mult: c.mult });
   }
 
   // a midweek top-up for fresh things eaten Thursday on (only with the store data)
-  if (shopping.some((x) => x.store === "Co-op" && !(week.have && week.have[x.key]))) {
+  if (from <= 1 && shopping.some((x) => x.store === "Co-op" && !(week.have && week.have[x.key]))) {
     const d = 3, late = dayEnd(d);
     const top = freeSlot(taken(), d, 30, late != null ? Math.ceil((late + 15) / 15) * 15 : 1050, 1290) || freeSlot(taken(), d, 30, 1050, 600);
     if (top) events.push({ kind: "shop", ...top, title: "Co-op top-up", store: "Co-op" });
@@ -484,11 +541,11 @@ export function planWeek({ start, week, library, commitments, settings }) {
   const tripsFor = [];
   if (shop) {
     const lidl = shopping.filter((x) => !x.store || x.store === "Lidl" || x.store === "Sainsbury's");
-    tripsFor.push({ day: -1, store: "Lidl", kg: groceryKg(lidl) });
+    tripsFor.push({ day: shop.day, store: "Lidl", kg: groceryKg(lidl) });
   }
   const topEv = events.find((e) => e.kind === "shop" && e.store === "Co-op");
   if (topEv) tripsFor.push({ day: topEv.day, store: "Co-op", kg: groceryKg(shopping.filter((x) => x.store === "Co-op")) });
-  const water = planWater(settings, gym.map((g) => g.day), tripsFor);
+  const water = planWater(settings, gym.map((g) => g.day), tripsFor, from);
   for (const b of water.buys) {
     if (!b.run) continue;
     const mins = RUN_MINUTES[b.store] || 25;
@@ -533,7 +590,7 @@ export function planWeek({ start, week, library, commitments, settings }) {
   events.sort((a, b) => a.day - b.day || a.start - b.start);
   return {
     events, blocks: blocks.filter((b) => !b.hidden), meals, cooks, shopping, sleep, terms,
-    term, water, laundry, bins, laundryWeek: isLaundryWeek(start, week, settings), presets, preset: fplan, presetAuto: auto, pack: fplan.pack || {},
+    term, from, fromAt, water, laundry, bins, laundryWeek: isLaundryWeek(start, week, settings), presets, preset: fplan, presetAuto: auto, pack: fplan.pack || {},
     scale: fplan.scale || 1, missedGym: sessions.length - gym.length, mode,
   };
 }
