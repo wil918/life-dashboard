@@ -85,9 +85,15 @@ PROPOSAL_TOOLS = [
         "project task (e.g. a test piece on scrap before the real thing).",
         {"title": S, "description": S, "kind": {"type": "string", "enum": ["concept", "exercise"]},
          "estimate_min": N, "skill": S, "project_id": S, "task_id": S, "stage_id": S}, ["title"]),
-    _fn("propose_task", "Suggest adding one task to a project.",
+    _fn("propose_task", "Suggest adding one task to an existing project.",
         {"project_id": S, "title": S, "description": S, "estimate_min": N, "skill": S, "milestone_id": S},
         ["project_id", "title"]),
+    _fn("propose_tasks", "Suggest adding several tasks to an existing project (optionally into one of its stages).",
+        {"project_id": S, "milestone_id": S, "tasks": {"type": "array", "items": TASK_ITEM}}, ["project_id", "tasks"]),
+    _fn("propose_project_update", "Suggest changes to an existing project: add to its materials and equipment "
+        "list, or replace its description, outcome or time estimate. Use this, not propose_project, for a project "
+        "that already exists.",
+        {"project_id": S, "add_materials": S, "description": S, "outcome": S, "estimate": S}, ["project_id"]),
     _fn("propose_blocker_update", "Record what the user is stuck on: what they already know, what is missing, "
         "the approach chosen, and which step of the unblocking workflow they are at.",
         {"blocker_id": S, "known": S, "missing": S, "approach": S,
@@ -163,6 +169,13 @@ def validate(kind, p):
     elif kind == "project":
         if not _str(p.get("title")):
             raise svc.Bad("title is required")
+        same = svc.row("SELECT id FROM projects WHERE title = ? COLLATE NOCASE AND status NOT IN ('completed', 'abandoned')",
+                       (_str(p["title"], 200),))
+        if same:
+            raise svc.Bad(f"a project called {p['title']!r} already exists (project_id {same['id']}). To change it, "
+                          "use propose_project_update, propose_tasks or propose_breakdown with that project_id")
+        if not p.get("kind"):
+            p["kind"] = "small"
         if p.get("kind") not in svc.PROJECT_KIND:
             raise svc.Bad("kind must be exercise, small or ambitious")
     elif kind == "breakdown":
@@ -177,6 +190,8 @@ def validate(kind, p):
     elif kind in ("exercise", "alternative"):
         if not _str(p.get("title")):
             raise svc.Bad("title is required")
+        if kind == "alternative" and not (p.get("project_id") or p.get("task_id")):
+            raise svc.Bad("an alternative needs the project_id (or task_id) it is for")
         for k, t in (("project_id", "projects"), ("task_id", "tasks"), ("stage_id", "stages")):
             if p.get(k):
                 _need(t, p[k], k[:-3])
@@ -184,6 +199,21 @@ def validate(kind, p):
         _need("projects", p.get("project_id"), "project")
         if not _str(p.get("title")):
             raise svc.Bad("title is required")
+    elif kind == "tasks":
+        _need("projects", p.get("project_id"), "project")
+        ts = p.get("tasks")
+        if not isinstance(ts, list) or not any(isinstance(t, dict) and _str(t.get("title")) for t in ts):
+            raise svc.Bad("tasks must be a list of {title, ...}")
+        if len(ts) > 20:
+            raise svc.Bad("too many tasks at once; keep it to 20 or fewer")
+        if p.get("milestone_id"):
+            m = svc.get("milestones", p["milestone_id"])
+            if not m or m["project_id"] != p["project_id"]:
+                raise svc.Bad("milestone_id is not a stage of that project")
+    elif kind == "project_update":
+        _need("projects", p.get("project_id"), "project")
+        if not any(_str(p.get(k)) for k in ("add_materials", "description", "outcome", "estimate")):
+            raise svc.Bad("nothing to change")
     elif kind == "blocker_update":
         _need("blockers", p.get("blocker_id"), "blocker")
         if p.get("stage") and p["stage"] not in svc.BLOCKER_STAGE:
@@ -304,6 +334,22 @@ def apply(kind, p, conv=None):
                                  "description": _str(p.get("description")), "estimate_min": _mins(p.get("estimate_min")),
                                  "skill_id": _skill_id(p.get("skill"), True) if p.get("skill") else None})
         return {"task_id": t["id"]}
+    if kind == "tasks":
+        mid = p.get("milestone_id") or None
+        made = []
+        for t in p["tasks"][:20]:
+            if isinstance(t, dict) and _str(t.get("title")):
+                made.append(svc.create("tasks", {"project_id": p["project_id"], "milestone_id": mid, "title": _str(t["title"], 200),
+                                                 "description": _str(t.get("description")), "estimate_min": _mins(t.get("estimate_min")),
+                                                 "skill_id": _skill_id(t.get("skill"), True) if t.get("skill") else None})["id"])
+        return {"project_id": p["project_id"], "tasks": made}
+    if kind == "project_update":
+        cur = svc.get("projects", p["project_id"])
+        ch = {k: _str(p[k], 120 if k == "estimate" else 4000) for k in ("description", "outcome", "estimate") if _str(p.get(k))}
+        if _str(p.get("add_materials")):
+            ch["materials"] = (cur["materials"] + "\n" if cur["materials"] else "") + _str(p["add_materials"])
+        svc.update("projects", p["project_id"], ch)
+        return {"project_id": p["project_id"]}
     if kind == "blocker_update":
         ch = {k: _str(p[k]) for k in ("known", "missing", "approach") if p.get(k)}
         if p.get("stage"):
@@ -381,6 +427,13 @@ def summarise(kind, p):
             " (linked to the task)" if p.get("task_id") else "")
     if kind == "task":
         return f"Add a task: {t('title')}"
+    if kind == "tasks":
+        names = [_str(x.get("title"), 60) for x in p["tasks"] if isinstance(x, dict) and _str(x.get("title"))]
+        return f"Add {len(names)} tasks: " + ", ".join(names[:4]) + ("…" if len(names) > 4 else "")
+    if kind == "project_update":
+        what = [w for k, w in (("add_materials", "add to materials and equipment"), ("description", "new description"),
+                               ("outcome", "new outcome"), ("estimate", "new time estimate")) if _str(p.get(k))]
+        return "Update the project: " + ", ".join(what)
     if kind == "blocker_update":
         return "Record what you're stuck on" + (f" and move to “{p['stage']}”" if p.get("stage") else "")
     if kind == "alternative":
@@ -537,6 +590,10 @@ Current mode: {mode} ({'university term: keep things light, at most one or two s
 
 You cannot change anything yourself. Use the propose_ tools to suggest changes; each becomes a card the user accepts
 or rejects. Never say a change is done; say you have suggested it. Do not propose more than a few things at once.
+When the user asks to add something to a project that already exists (tasks, tools, materials), use propose_tasks,
+propose_task or propose_project_update with that project's id. Never propose a new project for that.
+If a propose_ tool returns an error, the card was NOT shown: fix the arguments and try again, or tell the user plainly
+what you couldn't suggest. Never ask the user to accept a suggestion that failed.
 Safety: for electroplating, chemicals, mains electricity, batteries, heat or sharp tools, treat safety as part of the
 learning, recommend verified guidance from reputable sources and suitable protective equipment, and never give an
 unverified chemical recipe or procedure as if it were safe.
@@ -655,6 +712,7 @@ def chat(data, model=None, emit=None):
                     try:
                         if len(proposals) >= 4:
                             raise svc.Bad("too many suggestions at once; let the user look at these first")
+                        fill_defaults(kind, args, conv)
                         validate(kind, args)
                         p = {"id": svc.new_id(), "conversation_id": conv["id"], "kind": kind,
                              "summary": summarise(kind, args), "payload": args}
@@ -687,6 +745,37 @@ def chat(data, model=None, emit=None):
                              [mid] + [p["id"] for p in proposals])
         svc.db().commit()
     return {"type": "done", "conversation_id": conv["id"], "message_id": mid, "reply": reply, "proposals": proposals}
+
+
+NEEDS_PROJECT = ("breakdown", "task", "tasks", "summary", "next_action", "alternative", "project_update")
+
+
+def conversation_project(conv):
+    """The project a conversation is about, if any (directly, or through its task or blocker)."""
+    et, eid = conv.get("entity_type"), conv.get("entity_id")
+    if et == "project":
+        return eid
+    if et == "task":
+        t = svc.get("tasks", eid)
+        return t and t["project_id"]
+    if et == "blocker":
+        b = svc.get("blockers", eid)
+        t = b and svc.get("tasks", b["task_id"])
+        return t and t["project_id"]
+    return None
+
+
+def fill_defaults(kind, args, conv):
+    """Models often leave out the id of the project the conversation is plainly about; fill it in."""
+    if not isinstance(args, dict):
+        return
+    pid = conversation_project(conv)
+    if kind in NEEDS_PROJECT and pid and not args.get("project_id"):
+        args["project_id"] = pid
+    if kind in ("exercise", "alternative") and conv.get("entity_type") == "blocker" and not args.get("task_id"):
+        b = svc.get("blockers", conv["entity_id"])
+        if b:
+            args["task_id"] = b["task_id"]
 
 
 def _strip(text):
@@ -731,6 +820,10 @@ def decide(pid, accept, edits=None):
                 raise
             svc.db().execute("UPDATE ai_proposals SET status = 'accepted', payload = ?, result = ?, decided_at = ? WHERE id = ?",
                              (json.dumps(payload), json.dumps(result), svc.now(), pid))
+            if p["kind"] == "project" and p["conversation_id"]:
+                # the conversation now carries on about the project it made, so follow-ups know which one
+                svc.db().execute("UPDATE ai_conversations SET role = 'project', entity_type = 'project', entity_id = ?"
+                                 " WHERE id = ? AND entity_type IS NULL", (result["project_id"], p["conversation_id"]))
         else:
             result = None
             svc.db().execute("UPDATE ai_proposals SET status = 'rejected', decided_at = ? WHERE id = ?", (svc.now(), pid))
