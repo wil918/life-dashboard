@@ -185,3 +185,43 @@ html[data-wall="planner"] .panel, html[data-wall="planner"] .timetable, html[dat
 .lib { grid-template-columns: 1.3fr 1fr 1fr; }
 .lib > .col { display: flex; flex-direction: column; gap: 14px; }
 .ev.frame { pointer-events: none; }
+
+/* ---------- The Gym Group and Cronometer ---------- */
+.gym-live { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.gym-live[hidden] { display: none; }
+.gym-live b { color: var(--fg); font-weight: 600; }
+.gym-live i { width: 34px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--orange) var(--p), #dcd9d2 var(--p)); }
+.gym-live:not([hidden]) + .tabs { margin-left: 18px; }
+.crow i.own { background: var(--orange); opacity: .85; }
+.gymform { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; margin: 6px 0; }
+.gymform input, #healthFolder { border: 1px solid #cfccc4; background: #fbfaf8; border-radius: 2px; padding: 5px 7px; font-size: 12px; min-width: 0; }
+#healthLink .row { display: flex; gap: 6px; }
+#healthLink .row input { flex: 1; }
+#healthLink input[type=file] { width: auto; margin-top: 4px; }
+.ate { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line2); font-size: 10.5px; color: #4d4b46; font-variant-numeric: tabular-nums; }
+.ate span { font-size: 9px; letter-spacing: .12em; text-transform: uppercase; color: #9c998f; }
+.ate em { font-style: normal; font-weight: 600; }
+.ate em.low { color: var(--orange); }
+.ate em.high { color: #a83d12; }
+
+/* ---------- week presets ---------- */
+.preset { display: flex; align-items: center; gap: 6px; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-left: 18px; }
+.preset select { font: inherit; font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--fg); border: 1px solid #cfccc4; background: #fbfaf8; border-radius: 2px; padding: 3px 6px; max-width: 210px; }
+.preset select[hidden] { display: none; }
+i.pack { font-style: normal; font-size: 9px; letter-spacing: .06em; color: var(--orange); text-transform: none; margin-left: 4px; white-space: nowrap; }
+.presets { list-style: none; margin: 6px 0 0; padding: 0; }
+.presets li { padding: 7px 0; border-top: 1px solid var(--line2); }
+.presets li b { display: block; font-size: 13px; }
+.presets li span { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.presets li p { margin: 3px 0 0; font-size: 11.5px; color: #4d4b46; line-height: 1.4; }
+.slot span:has(i.pack) { display: flex; justify-content: space-between; align-items: baseline; white-space: nowrap; }
+.slot span i.pack { margin-left: 0; letter-spacing: .02em; }
+
+/* ---------- water runs and laundry ---------- */
+.ev.water { background: #3f6f8f; color: #fff; }
+.ev.laundry { background: #f1efe9; color: #3d3c39; box-shadow: inset 3px 0 0 #3f6f8f; }
+.shop li.water { display: grid; grid-template-columns: 16px 64px 1fr; gap: 6px; align-items: baseline; padding: 3px 0; border-bottom: 1px solid var(--line2); }
+.shop li.water .q { grid-column: 2; }
+.shop li.water .it small { display: block; margin-left: 0; }
+.ev.tick { min-height: 15px; font-size: 10px; line-height: 13px; z-index: 3; overflow: hidden; }
+.ev.tick b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

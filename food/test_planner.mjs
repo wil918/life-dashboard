@@ -212,4 +212,83 @@ assert.equal(flexClash(p), null);
 // busy first thing pulls the alarm in, with no commute
 p = planWeek({ start: jan, week: { busy: false, custom: [{ id: "b2", kind: "busy", day: 0, start: 540, end: 600 }] }, library, commitments: lessons, settings });
 assert.equal(p.sleep.find((x) => x.day === 0).alarm, 480);
+
+// your gym's own pattern replaces the typical one where it has readings
+const own = { ...DEFAULT_SETTINGS.busyness, byDow: Array.from({ length: 7 }, () => Array(24).fill(null)) };
+own.byDow[1][13] = 90; // Mondays at 1pm are packed at your gym
+assert.equal(crowd({ ...DEFAULT_SETTINGS, busyness: own }, 1, 780, 840), 90);
+assert.equal(crowd({ ...DEFAULT_SETTINGS, busyness: own }, 1, 840, 900), crowd(DEFAULT_SETTINGS, 1, 840, 900), "no reading: the typical value");
+// ---------- week presets ----------
+{
+  const { TERM_PRESETS, presetsFor, presetForWeek, EXTRA_RECIPES } = await import("./presets.js");
+  // a library with every dish the term presets name, 500 kcal / 30 g protein each
+  const names = new Set();
+  for (const t of TERM_PRESETS) {
+    for (const c of t.cooks) c.recipes.forEach((n) => names.add(n));
+    for (const d of t.days) [d.b, d.l, d.d, ...d.s].forEach((n) => names.add(n));
+  }
+  const extra = new Set(EXTRA_RECIPES.map((r) => r.name));
+  const recipes = [...names].filter((n) => !extra.has(n)).map((n, i) => ({ id: "r" + i, name: n, minutes: 20, servings: 4, meal: "dinner", tags: [], ingredients: [{ item: n + " stuff", qty: 100, unit: "g", aisle: "other" }], macros: { kcal: 500, protein: 30 } }));
+  const lib = { recipes, plans: library.plans, gym: library.gym, targets: { kcal: 2700, protein: 170 } };
+  const ps = presetsFor(lib);
+  const term = ps.find((x) => x.id === "term");
+  assert.ok(term && ps.some((x) => x.id === "term-onecook"), "term presets offered when the dishes are there");
+  assert.ok(term.days.every((d) => d.breakfast && d.lunch && d.dinner), "every meal resolved, the pasta pot included");
+  assert.ok(Math.abs(term.avg.kcal - 2700) < 120, "scaled to the target: " + term.avg.kcal);
+  for (const d of [1, 2, 3, 4, 5]) assert.ok(term.pack[d], "weekday lunches are packed");
+  assert.ok(!term.pack[0] && !term.pack[6], "weekend lunches aren't");
+  assert.equal(presetForWeek(ps, { busy: false }, true).preset.id, "term", "term time picks the term week");
+  assert.equal(presetForWeek(ps, { busy: true }, true).preset.id, "busy", "a busy week wins");
+  assert.equal(presetForWeek(ps, { busy: false, preset: "term-onecook" }, false).preset.id, "term-onecook", "a picked preset wins");
+  assert.ok(!presetsFor(library).some((x) => x.id === "term"), "not offered when most of its dishes are missing");
+  const pw = planWeek({ start: new Date(2026, 9, 11), week: { busy: false, preset: "term" }, library: lib, commitments: [], settings });
+  assert.equal(pw.preset.id, "term");
+  assert.ok(pw.shopping.some((x) => x.item === "wholewheat penne (dry)"), "the pasta pot's penne is on the list");
+  assert.equal(pw.cooks.map((c) => c.day).join(","), "0,3,5");
+}
+// ---------- water and laundry ----------
+{
+  const { planWater, planLaundry, awayTimes, isLaundryWeek, groceryKg, weekNo } = await import("./chores.js");
+  // 2 L a day, +0.5 on gym days; the big shop is heavy, so most comes on runs of at most 12 kg
+  const w = planWater({ waterPerDay: 2, waterGym: 0.5, carryKg: 12, waterStore: "Co-op" }, [1, 3], [{ day: -1, store: "Lidl", kg: 9 }]);
+  assert.equal(w.perWeek, 15);
+  assert.ok(w.litres >= 15, "enough for the week: " + w.litres);
+  for (const b of w.buys) assert.ok(b.litres <= 12 || !b.run, "a run never carries more than 12 kg");
+  assert.equal(w.buys[0].store, "Lidl"); assert.equal(w.buys[0].bottles, 1, "3 kg spare next to 9 kg of food: one 2 L bottle");
+  let stock = 0;
+  for (let d = -1; d < 6; d++) { stock += w.buys.filter((b) => b.day === d).reduce((a, b) => a + b.litres, 0); stock -= w.needs[d + 1]; assert.ok(stock >= -1e-9, "never runs out, day " + d); }
+  assert.ok(groceryKg([{ qty: 1500, unit: "g" }, { qty: 6, unit: "egg" }, { qty: 2, unit: "", have: true }]) === 1.9);
+
+  // laundry: three trips, the wash and dry times respected, lined up with a gym trip
+  const ev = [{ kind: "gym", day: 2, start: 780, end: 845 }];
+  const away = awayTimes(ev, [], { gymTravel: 15 });
+  const taken = ev.concat([0, 1, 2, 3, 4, 5, 6].map((d) => ({ day: d, start: 0, end: 480 })));
+  const L = planLaundry({}, false, taken, away);
+  const [a, b, c] = L.events.map((e) => e.start);
+  assert.ok(b - (a + 5) >= 50 && b - (a + 5) <= 40 + 50, "washer: 50 min, then at most the wait");
+  assert.ok(c - (b + 5) >= 60, "dryer: 60 min");
+  assert.ok(L.onWay >= 1, "at least one trip on the way out or back");
+  for (const t of L.events) assert.ok(!(t.day === 2 && t.start < 860 && t.end > 765), "no trip while at the gym");
+  // a busy week does it on Sunday
+  assert.equal(planLaundry({}, true, taken, away).day, 0);
+  // every other week
+  const s0 = new Date(2026, 11, 13), s1 = new Date(2026, 11, 20);
+  assert.notEqual(isLaundryWeek(s0, {}, {}), isLaundryWeek(s1, {}, {}));
+  assert.equal(isLaundryWeek(s0, {}, { laundryParity: weekNo(s0) % 2 }), true);
+  const pw = planWeek({ start: s0, week: { busy: false, laundry: true }, library, commitments, settings });
+  assert.equal(pw.events.filter((e) => e.kind === "laundry" && !e.chore).length, 3);
+  assert.equal(flexClash({ ...pw, events: pw.events.filter((e) => e.kind !== "laundry") }), null, "water runs don't clash");
+}
+{
+  const { planBins } = await import("./chores.js");
+  const taken = [0, 1, 2, 3, 4, 5, 6].map((d) => ({ day: d, start: 0, end: 480 }));
+  const away = [{ day: 2, start: 765, end: 860 }];
+  const laundry = [{ kind: "laundry", day: 4, start: 600, end: 605, title: "Laundry in" }];
+  const b = planBins({ binsPerWeek: 2 }, taken, away, laundry);
+  assert.equal(b.length, 2);
+  assert.ok(b.some((x) => x.with === laundry[0]), "rides with the laundry trip");
+  assert.ok(b.some((x) => x.day === 2 && x.onWay && x.end === 765), "or on the way out");
+  const pw = planWeek({ start: new Date(2026, 11, 13), week: { busy: false, laundry: true }, library, commitments, settings });
+  assert.equal(pw.bins.length, 1, "once a week");
+}
 console.log("ok");

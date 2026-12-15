@@ -1,3 +1,7 @@
+import { withExtras, presetsFor, presetForWeek } from "./presets.js";
+import { planWater, planLaundry, planBins, awayTimes, placeRun, isLaundryWeek, groceryKg, RUN_MINUTES, CHORE_DEFAULTS } from "./chores.js";
+export { PACK_TEXT } from "./presets.js";
+
 // Weekly food and gym planner: the pure part (no DOM, no fetch), so node can test it.
 //
 // A week runs Sunday to Saturday, like the Food project's plans. Days are 0 (Sun) .. 6
@@ -41,6 +45,7 @@ export const DEFAULT_SETTINGS = {
   sleepHours: 8,
   freeWake: 510, // 8:30 on a morning with nothing on
   autoAlarm: false, autoAlarmAt: 1260, // set tomorrow's alarm by itself at 21:00
+  ...CHORE_DEFAULTS, // water and laundry (chores.js)
 };
 
 
@@ -91,6 +96,9 @@ function hoursFor(settings, day) {
 /** Crowd level 0..100 at minute t of a day. */
 function crowdAt(settings, day, t) {
   const b = settings.busyness || DEFAULT_BUSYNESS, d = dow(day), h = Math.floor(t / 60);
+  // your gym's own readings (The Gym Group, sampled every 15 min) win where there are enough
+  const own = b.byDow && b.byDow[d] && b.byDow[d][h];
+  if (typeof own === "number") return own;
   const c = d === 6 ? b.sat : d === 0 ? b.sun : b.weekday;
   let v = c[h] ?? 50;
   if ((d === 1 || d === 2) && h >= 17 && h < 20) v += b.monTueExtra || 0;
@@ -365,12 +373,15 @@ export function planWeek({ start, week, library, commitments, settings }) {
   settings = { ...DEFAULT_SETTINGS, ...(settings || {}) };
   const busy = !!week.busy;
   const mode = busy ? "busy" : "normal";
-  const recipes = library.recipes || [];
+  const recipes = withExtras(library.recipes || []);
   const byId = Object.fromEntries(recipes.map((r) => [r.id, r]));
-  const fplan = (library.plans && library.plans[mode]) || { cooks: [], days: [], scale: 1 };
   const events = [];
   const blocks = commitmentsToBlocks(commitments, start);
   const terms = settings.terms && settings.terms.length ? settings.terms : detectTerms(commitments);
+  const term = [1, 2, 3, 4, 5].some((d) => inTerm(addDays(start, d), terms));
+  const presets = presetsFor(library);
+  const { preset, auto } = presetForWeek(presets, week, term);
+  const fplan = preset || { cooks: [], days: [], scale: 1, pack: {} };
   const commute = settings.commute;
 
   // the fixed frame of each day: work on a busy week, otherwise 10 to 5 at uni in term time
@@ -469,6 +480,38 @@ export function planWeek({ start, week, library, commitments, settings }) {
   const gym = scheduleGym(settings, taken(), sessions);
   events.push(...gym);
 
+  // water: what the shops can carry next to the food, then short runs for the rest
+  const tripsFor = [];
+  if (shop) {
+    const lidl = shopping.filter((x) => !x.store || x.store === "Lidl" || x.store === "Sainsbury's");
+    tripsFor.push({ day: -1, store: "Lidl", kg: groceryKg(lidl) });
+  }
+  const topEv = events.find((e) => e.kind === "shop" && e.store === "Co-op");
+  if (topEv) tripsFor.push({ day: topEv.day, store: "Co-op", kg: groceryKg(shopping.filter((x) => x.store === "Co-op")) });
+  const water = planWater(settings, gym.map((g) => g.day), tripsFor);
+  for (const b of water.buys) {
+    if (!b.run) continue;
+    const mins = RUN_MINUTES[b.store] || 25;
+    const away = awayTimes(events, blocks, settings);
+    let slot = null;
+    for (let d = b.day; d >= -1 && !slot; d--) slot = placeRun(d, mins, b.store, taken(), away);
+    if (slot) { b.day = slot.day; events.push({ kind: "water", ...slot, title: `Water: ${b.store}`, store: b.store, bottles: b.bottles, product: b.product }); }
+  }
+
+  // laundry, every other week: three trips down, lined up with heading out or coming back
+  let laundry = null;
+  if (isLaundryWeek(start, week, settings)) {
+    const notCook = blocks.concat(events.filter((e) => e.kind !== "cook"));
+    laundry = planLaundry(settings, busy, notCook, awayTimes(events, blocks, settings));
+    if (laundry) events.push(...laundry.events);
+  }
+  // bins: with a laundry trip, on the way out, or a few minutes in the evening
+  const bins = planBins(settings, blocks.concat(events.filter((e) => e.kind !== "cook")), awayTimes(events, blocks, settings), laundry ? laundry.events : []);
+  for (const b of bins) {
+    if (b.with) { b.with.title += ", bins"; b.with.bins = true; }
+    else events.push({ kind: "laundry", chore: "bins", day: b.day, start: b.start, end: b.end, title: "Bins down", onWay: b.onWay });
+  }
+
   // alarms: in time for the first thing that needs you up (a morning gym session included);
   // a free morning gets the usual lie-in, longer after a night out. Bedtime is the alarm
   // minus the hours of sleep you want, the night before.
@@ -490,7 +533,7 @@ export function planWeek({ start, week, library, commitments, settings }) {
   events.sort((a, b) => a.day - b.day || a.start - b.start);
   return {
     events, blocks: blocks.filter((b) => !b.hidden), meals, cooks, shopping, sleep, terms,
-    term: [1, 2, 3, 4, 5].some((d) => inTerm(addDays(start, d), terms)),
+    term, water, laundry, bins, laundryWeek: isLaundryWeek(start, week, settings), presets, preset: fplan, presetAuto: auto, pack: fplan.pack || {},
     scale: fplan.scale || 1, missedGym: sessions.length - gym.length, mode,
   };
 }
@@ -580,6 +623,7 @@ export function importExport(data) {
       plans: { normal: plan(data.food_plans?.normal), busy: plan(data.food_plans?.busy) },
       gym: { normal: sess(g.normal), busy: sess(g.busy), home: sess(g.home) },
       staples: (data.shopping && data.shopping.pantry_staples_always_have) || [],
+      targets: data.targets ? { kcal: Number(data.targets.kcal) || null, protein: Number(data.targets.protein) || null } : null,
       shop: (data.shopping && data.shopping.preferred_shop) || "",
       gymName: g.gym_name || "",
       importedAt: Date.now(),

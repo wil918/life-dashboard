@@ -37,6 +37,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "sle
 import sleepsvc  # noqa: E402  (sleep mode: Spotify, sleep timer, caffeinate, alarm: /api/sleep/*)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "hifi"))
 import hifisvc  # noqa: E402  (hi-fi wall: Spotify now playing and its buttons: /api/hifi/*)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "fitness"))
+import fitnesssvc  # noqa: E402  (food planner: The Gym Group and Cronometer: /api/gymgroup/*, /api/health/*)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "weather"))
 import weathersvc  # noqa: E402  (temperature, feels like and layers: /api/weather)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "explore"))
@@ -350,6 +352,23 @@ class Handler(SimpleHTTPRequestHandler):
         self._send_json(*sleepsvc.handle_api(method, parsed.path, body))
         return True
 
+    def _fitness(self, method):
+        parsed = urllib.parse.urlparse(self.path)
+        if not parsed.path.startswith(fitnesssvc.PREFIXES):
+            return False
+        if method == "POST" and self.headers.get("Origin") not in (None, f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}"):
+            self._send_json(403, {"error": "cross-origin request refused"})
+            return True
+        body = b""
+        if method == "POST":
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > 20_000_000:
+                self._send_json(413, {"error": "too big"})
+                return True
+            body = self.rfile.read(length) if length else b""
+        self._send_json(*fitnesssvc.handle(method, parsed.path, parsed.query, body))
+        return True
+
     def _hifi(self, method):
         parsed = urllib.parse.urlparse(self.path)
         if not parsed.path.startswith(hifisvc.PREFIX):
@@ -369,7 +388,7 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         if self._explore("POST"):
             return
-        if self._hifi("POST"):
+        if self._hifi("POST") or self._fitness("POST"):
             return
         if self._sleep("POST") or self._vision("POST"):
             return
@@ -386,7 +405,7 @@ class Handler(SimpleHTTPRequestHandler):
         if self._fashion("GET") or self._mail("GET") or self._assistant("GET") or self._forge("GET"):
             return
         parsed = urllib.parse.urlparse(self.path)
-        if self._ibkr("GET") or self._sleep("GET") or self._hifi("GET") or self._vision("GET"):
+        if self._ibkr("GET") or self._sleep("GET") or self._hifi("GET") or self._vision("GET") or self._fitness("GET"):
             return
         if parsed.path.rstrip("/") == weathersvc.PREFIX:
             self._send_json(*weathersvc.handle(parsed.path, urllib.parse.parse_qs(parsed.query)))
@@ -407,6 +426,11 @@ class Handler(SimpleHTTPRequestHandler):
             if real not in allowed and real != mail_dir:
                 self.send_error(404)
                 return
+        # Food planner's outside data (gym login, samples, what you ate): never served as files.
+        fit_dir = os.path.realpath(os.path.join(ROOT, "fitness")).lower()
+        if real.startswith(fit_dir + os.sep) or real == fit_dir:
+            self.send_error(404)
+            return
         # Assistant: settings stay private; serve only the page files.
         asst_dir = os.path.realpath(os.path.join(ROOT, "assistant")).lower()
         if real.startswith(asst_dir + os.sep):
@@ -467,6 +491,8 @@ if __name__ == "__main__":
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     mailsvc.start_background_sync()
     print(fashion_launcher.start())
+    if fitnesssvc.client.connected():
+        fitnesssvc.start()  # the gym sampler
     # Closing the Terminal window (SIGHUP) or a kill (SIGTERM) should stop the fashion
     # tool too, so turn both into a normal exit that runs the finally below.
     for sig in (signal.SIGTERM, getattr(signal, "SIGHUP", None)):
