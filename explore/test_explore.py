@@ -198,6 +198,18 @@ class WorkflowTest(Base):
         c = ok("PUT", "prefs", {"custom": {"max_minutes": 9999, "ambitious": 1, "suggestions": 0}})["custom"]
         self.assertEqual(c, {"max_minutes": 480, "ambitious": True, "suggestions": 1})
 
+    def test_resource_archive_or_delete_forever(self):
+        book = ok("POST", "resources", {"title": "Leather book", "kind": "book"})
+        ch = ok("POST", "resources", {"title": "Ch 1", "kind": "chapter", "parent_id": book["id"]})
+        ok("POST", "notes", {"entity_type": "resource", "entity_id": book["id"], "body": "p. 3"})
+        ok("DELETE", "resources/" + book["id"])
+        self.assertEqual(ok("GET", "resources/" + book["id"])["status"], "archived")
+        ok("DELETE", "resources/" + book["id"] + "/forever")
+        self.assertEqual(call("GET", "resources/" + book["id"])[0], 404)
+        self.assertEqual(call("GET", "resources/" + ch["id"])[0], 404, "chapters go with the book")
+        self.assertEqual(svc.rows("SELECT * FROM notes WHERE entity_id = ?", (book["id"],)), [])
+        self.assertEqual(call("DELETE", "projects/x/forever")[0], 404)
+
     def test_media(self):
         p = self.project()
         png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
