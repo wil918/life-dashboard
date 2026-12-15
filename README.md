@@ -188,7 +188,7 @@ Food at the top picks the week's food plan: the Food project's normal and busy w
 
 ### Water, laundry and bins
 
-`food/chores.js`. Water: litres a day (more on gym days) against what you can carry (12 kg by default); the big shop and the Co-op top-up take what fits next to the food, and short water runs (Co-op by default, the closest) cover the rest, placed on the way back from something where they can. Pack sizes and prices are in `WATER_PRODUCTS`. Laundry: every other week (Laundry switch at the top moves the cycle); three trips (in, to the dryer, out) with wash 50 and dry 60 minutes, a limit on how long it sits (shorter at busy laundry times), lined up with heading out or coming back. A busy week does it on Sunday. Bins go down a few times a week, with a laundry trip or on the way out.
+`food/chores.js`. Water: litres a day (more on gym days) against what you can carry (12 kg by default); the big shop and the Co-op top-up take what fits next to the food, and short water runs (Co-op by default, the closest) cover the rest, placed on the way back from something where they can. Pack sizes and prices are in `WATER_PRODUCTS`. Laundry: every other week (Laundry switch at the top moves the cycle); three trips (in, to the dryer, out) with wash 50 and dry 60 minutes, a limit on how long it sits (shorter at busy laundry times), lined up with heading out or coming back. A busy week does it on Sunday. Bins go down once a week, with a laundry trip or on the way out.
 
 ### The Gym Group and Cronometer
 

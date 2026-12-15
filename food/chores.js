@@ -37,7 +37,7 @@ export const CHORE_DEFAULTS = {
   laundryWaitBusy: 15, // ... when the laundry room is busy
   laundryBusy: { weekday: [1020, 1260], weekend: [600, 1080] }, // 17-21 weekdays, 10-18 weekends
   laundryFrom: 480, laundryTo: 1350, // first trip from 8:00, last back by 22:30
-  binsPerWeek: 2, // taking the bins down (yours and the kitchen's)
+  binsPerWeek: 1, // taking the bins down (yours and the kitchen's)
 };
 
 const hmm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;

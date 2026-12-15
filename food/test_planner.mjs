@@ -289,6 +289,6 @@ assert.equal(crowd({ ...DEFAULT_SETTINGS, busyness: own }, 1, 840, 900), crowd(D
   assert.ok(b.some((x) => x.with === laundry[0]), "rides with the laundry trip");
   assert.ok(b.some((x) => x.day === 2 && x.onWay && x.end === 765), "or on the way out");
   const pw = planWeek({ start: new Date(2026, 11, 13), week: { busy: false, laundry: true }, library, commitments, settings });
-  assert.equal(pw.bins.length, 2);
+  assert.equal(pw.bins.length, 1, "once a week");
 }
 console.log("ok");
