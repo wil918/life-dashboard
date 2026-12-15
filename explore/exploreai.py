@@ -862,16 +862,22 @@ def chat(data, model=None, emit=None, check=None, thinker=None):
     proposals = []
     tools = READ_TOOLS + PROPOSAL_TOOLS
     reply = ""
-    nudged = False
-    for _ in range(MAX_ROUNDS + 1):
-        msg = (thinker if nudged and thinker else model)(convo, tools)
+    nudged = thinking = False
+    for _ in range(MAX_ROUNDS + 2):
+        msg = (thinker if thinking and thinker else model)(convo, tools)
         calls = msg.get("tool_calls") or []
+        if thinker and not thinking and any((c.get("function") or {}).get("name") in PLANNING for c in calls):
+            # planning a new project or a breakdown: drop this quick draft and plan it again with thinking on
+            thinking = True
+            emit({"type": "reset"})
+            emit({"type": "status", "text": "Thinking through the plan…"})
+            continue
         convo.append({"role": "assistant", "content": msg.get("content") or "", **({"tool_calls": calls} if calls else {})})
         if not calls:
             reply = _strip(msg.get("content") or "")
             if not proposals and not nudged and reply and unbacked(check, text, reply):
                 # the reply says something changed or awaits approval, but no card was made: one chance to make it
-                nudged = True
+                nudged = thinking = True
                 emit({"type": "reset"})
                 emit({"type": "status", "text": "Thinking it through to make the change…"})
                 convo.append({"role": "user", "content": NUDGE})
@@ -960,6 +966,7 @@ def fill_defaults(kind, args, conv):
             args["task_id"] = b["task_id"]
 
 
+PLANNING = ("propose_project", "propose_breakdown")  # these are planned with thinking mode on
 NUDGE = ("[Explore check, not from the user] You made no propose_ tool calls in this reply, so no card was shown and "
          "nothing changed. If you meant to suggest changes, call the propose_ tools now. If not, answer again without "
          "saying anything was added, removed, updated or ready to accept.")

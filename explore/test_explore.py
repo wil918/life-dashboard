@@ -402,6 +402,26 @@ class CompanionTest(Base):
         self.assertEqual(out["reply"], "Waxed thread is stronger.")
         self.assertIn("Waxed thread is stronger.", seen[0][0]["content"])
 
+    def test_plans_are_made_with_thinking_on(self):
+        p = self.project()
+        quick = fake_model([{"content": "", "tool_calls": [{"function": {"name": "list_skills", "arguments": {}}}]},
+                            {"content": "", "tool_calls": [{"function": {"name": "propose_breakdown", "arguments": {"stages": [{"title": "Draft"}]}}}]}])
+        thinker = fake_model([{"content": "", "tool_calls": [{"function": {"name": "propose_breakdown", "arguments": {"stages": [
+            {"title": "Prep", "tasks": [{"title": "Cut"}]}]}}}]}, {"content": "Here's a plan."}])
+        events = []
+        out = exploreai.chat({"role": "project", "entity_type": "project", "entity_id": p["id"], "message": "plan it"},
+                             model=quick, thinker=thinker, emit=events.append)
+        self.assertEqual(len(quick.seen), 2)
+        self.assertEqual(len(thinker.seen), 2)
+        self.assertNotIn("Draft", json.dumps(thinker.seen[0]), "the quick draft is dropped")
+        self.assertEqual([x["summary"] for x in out["proposals"]], ["Add 1 stage and 1 task to the project"])
+        self.assertIn("reset", [e["type"] for e in events])
+        # other suggestions stay on the quick model
+        quick = fake_model([{"content": "", "tool_calls": [{"function": {"name": "propose_task", "arguments": {"title": "Burnish"}}}]}, {"content": "ok"}])
+        thinker = fake_model([])
+        exploreai.chat({"conversation_id": out["conversation_id"], "message": "add burnishing"}, model=quick, thinker=thinker)
+        self.assertEqual(thinker.seen, [])
+
     def test_tidy_duplicates_and_stage_changes(self):
         p = self.project()
         a = ok("POST", "milestones", {"project_id": p["id"], "title": "Prep"})

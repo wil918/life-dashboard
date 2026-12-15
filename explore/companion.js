@@ -183,7 +183,7 @@ async function send(text) {
         if (!line.trim()) continue;
         const ev = JSON.parse(line);
         if (ev.type === "delta") { pending.content += ev.text; if (cur === c && textEl()) textEl().textContent = pending.content; }
-        else if (ev.type === "reset") { pending.content = ""; if (cur === c && textEl()) textEl().textContent = "Thinking it through to make the change…"; }
+        else if (ev.type === "reset") { pending.content = ""; if (cur === c && textEl()) textEl().textContent = "Thinking…"; }
         else if (ev.type === "status") { if (cur === c && textEl() && !pending.content) textEl().textContent = ev.text; }
         else if (ev.type === "error") throw new Error(ev.error);
         else if (ev.type === "done") final = ev;
