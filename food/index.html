@@ -20,6 +20,8 @@
     <span class="mode-name" id="modeNormal">Normal</span>
     <button type="button" class="slide" id="busyToggle" role="switch" aria-checked="false" aria-label="Busy week"><span></span></button>
     <span class="mode-name" id="modeBusy">Busy</span>
+    <span class="mode-name">Laundry</span>
+    <button type="button" class="slide" id="laundryToggle" role="switch" aria-checked="false" aria-label="Laundry this week"><span></span></button>
     <label class="work" id="workHours" hidden>Work
       <input type="time" id="workStart" step="900" max="10:00" value="10:00"> to
       <input type="time" id="workEnd" step="900" min="20:00" value="20:00">
@@ -101,6 +103,19 @@
           <label>Alarm to out the door <span><input type="number" id="rPrep" min="10" max="180" step="5"> min</span></label>
           <label>Sleep <span><input type="number" id="rSleep" min="5" max="12" step="0.5"> hours</span></label>
           <label>Free mornings, wake at <span><input type="time" id="rFree" step="900"></span></label>
+        </div>
+        <h3>Water</h3>
+        <div class="grid2">
+          <label>Drink from bottles <span><input type="number" id="rWater" min="0" max="6" step="0.25"> L a day</span></label>
+          <label>On gym days, extra <span><input type="number" id="rWaterGym" min="0" max="3" step="0.25"> L</span></label>
+          <label>Carry at most <span><input type="number" id="rCarry" min="2" max="30" step="1"> kg</span></label>
+          <label>Water runs go to <span><select id="rStore"><option>Co-op</option><option>Sainsbury's</option><option>Lidl</option></select></span></label>
+        </div>
+        <p class="sub" id="waterNote"></p>
+        <h3>Laundry</h3>
+        <div class="grid2">
+          <label>Every other week <span><input type="checkbox" id="rLaundry"></span></label>
+          <label>Bins down <span><input type="number" id="rBins" min="0" max="7" step="1"> times a week</span></label>
         </div>
         <p class="sub">Click any empty time on the week to add busy time or a night out.</p>
       </div>

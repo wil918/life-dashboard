@@ -216,3 +216,12 @@ i.pack { font-style: normal; font-size: 9px; letter-spacing: .06em; color: var(-
 .presets li p { margin: 3px 0 0; font-size: 11.5px; color: #4d4b46; line-height: 1.4; }
 .slot span:has(i.pack) { display: flex; justify-content: space-between; align-items: baseline; white-space: nowrap; }
 .slot span i.pack { margin-left: 0; letter-spacing: .02em; }
+
+/* ---------- water runs and laundry ---------- */
+.ev.water { background: #3f6f8f; color: #fff; }
+.ev.laundry { background: #f1efe9; color: #3d3c39; box-shadow: inset 3px 0 0 #3f6f8f; }
+.shop li.water { display: grid; grid-template-columns: 16px 64px 1fr; gap: 6px; align-items: baseline; padding: 3px 0; border-bottom: 1px solid var(--line2); }
+.shop li.water .q { grid-column: 2; }
+.shop li.water .it small { display: block; margin-left: 0; }
+.ev.tick { min-height: 15px; font-size: 10px; line-height: 13px; z-index: 3; overflow: hidden; }
+.ev.tick b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

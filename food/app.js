@@ -6,6 +6,7 @@ import {
   DAY_NAMES, MEAL_SLOTS, DEFAULT_SETTINGS, WORK, STORE_ORDER, listText, qtyText,
 } from "./planner.js";
 import { withExtras, PACK_TEXT } from "./presets.js";
+import { WATER_PRODUCTS, weekNo } from "./chores.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -110,6 +111,7 @@ function render() {
   $("#workStart").value = hm(Math.min(WORK.start, w.workStart ?? WORK.start));
   $("#workEnd").value = hm(Math.max(WORK.end, w.workEnd ?? WORK.end));
   $("#presetPick").hidden = !lib;
+  $("#laundryToggle").setAttribute("aria-checked", String(!!(plan && plan.laundryWeek)));
   document.body.classList.toggle("empty", !lib);
   if (!lib) {
     $("#timetable").innerHTML = `<div class="empty-note"><b>No food plan yet.</b> Open <a href="#library">Library</a> and import <i>food-export.json</i> from the Food project.</div>`;
@@ -118,6 +120,8 @@ function render() {
   }
   plan = planWeek({ start, week: w, library: lib, commitments, settings: settings() });
   drawTimetable();
+  $("#laundryToggle").setAttribute("aria-checked", String(!!plan.laundryWeek));
+  $("#laundryToggle").title = plan.laundryWeek ? (plan.laundry ? `Laundry ${DAY_NAMES[plan.laundry.day]}: ${plan.laundry.text}` : "Laundry week, but no time fits") : "Not a laundry week";
   drawPresetPick();
   drawMeals();
   drawShopping();
@@ -145,7 +149,7 @@ function drawTimetable() {
       const cu = e.custom ? (wk().custom || []).find((c) => c.id === e.custom) : null;
       const went = e.kind === "gym" && visitOn(addDays(start, e.day));
       const meta = went ? `✓ went ${hm(toMin(went.start.slice(11, 16)))}${went.minutes ? `, ${went.minutes} min` : ""}` : cu ? `${hm(cu.start)}–${hm(cu.end % 1440)}${cu.end > 1440 ? " (next day)" : ""}` : e.kind === "gym" ? `${hm(e.start)} · ${crowdWord(e.crowd)}` : e.end - e.start < 60 ? hm(e.start) : `${hm(e.start)}–${hm(e.end % 1440)}`;
-      const short = e.end - e.start < 60 ? " short" : "";
+      const short = e.end - e.start < 15 ? " short tick" : e.end - e.start < 60 ? " short" : "";
       const frame = i < 0 || e.kind === "travel" || e.kind === "uni" || e.kind === "work"; // clicks fall through to add busy time
       return `<button type="button" class="ev ${e.kind}${short}${frame ? " frame" : ""}${picked === i ? " picked" : ""}" ${frame ? 'tabindex="-1"' : `data-ev="${i}"`} style="top:${top}%;height:${h}%" title="${esc(e.title)} ${hm(e.start)}–${hm(e.end)}"><b>${esc(e.title)}</b><span>${meta}</span></button>`;
     }).join("");
@@ -213,6 +217,13 @@ function drawPresetPick() {
   $("#presetPick").value = w.preset && plan.presets.some((p) => p.id === w.preset) ? w.preset : "";
   $("#presetPick").title = "The food plan for this week. Auto: busy on a busy week, term in term time, else normal.";
 }
+// every other week; switching it moves the whole fortnightly cycle to line up with this week
+$("#laundryToggle").onclick = () => {
+  const on = !plan.laundryWeek, n = weekNo(start) % 2;
+  db.settings.laundry = true;
+  db.settings.laundryParity = on ? n : 1 - n;
+  save(); render();
+};
 $("#presetPick").onchange = (e) => {
   const w = wk();
   if (e.target.value) w.preset = e.target.value; else delete w.preset;
@@ -232,6 +243,12 @@ function drawShopping() {
     const total = items.filter((x) => !x.have).reduce((t, x) => t + (x.price || 0), 0);
     if (st) html += `<li class="store"><b>${esc(st)}</b><span>${st === "Co-op" ? "Wed top-up" : "Sat"}${total ? ` · ≈${gbp(total)}` : ""}</span></li>`;
     html += items.map(row).join("");
+  }
+  const wt = plan.water;
+  if (wt && wt.buys.length) {
+    const cost = wt.cost != null ? ` · ≈${gbp(wt.cost)}` : "";
+    html += `<li class="store"><b>Water</b><span>${Math.round(wt.perWeek * 10) / 10} L this week${cost}</span></li>` +
+      wt.buys.map((b) => `<li class="water"><span class="q">${b.packs} ×</span><span class="it">${esc(b.product)}<small>${DAY_NAMES[(b.day + 7) % 7]}${b.run ? ", water run" : b.store === "Co-op" ? ", with the top-up" : ", with the big shop"}${b.price != null ? ` · ${gbp(b.price)}` : ""}</small></span></li>`).join("");
   }
   const staples = list.filter((x) => x.staple);
   if (staples.length) html += `<li class="store"><b>Check the cupboard</b></li>` + staples.map(row).join("");
@@ -323,6 +340,15 @@ function drawDetail() {
     const st = e.store === "Co-op" ? ["Co-op"] : ["Lidl", "Sainsbury's", undefined];
     const items = plan.shopping.filter((x) => st.includes(x.store) && !x.staple && !x.have);
     body = `<p class="sub">${hm(e.start)}–${hm(e.end)} · ${items.length} items${e.store ? "" : lib.shop ? `<br>${esc(lib.shop.split(";")[0])}` : ""}</p>`;
+  } else if (e.kind === "water") {
+    const b = plan.water.buys.find((x) => x.run && x.day === e.day && x.store === e.store);
+    const n = plan.water.needs;
+    body = `<p class="sub">${hm(e.start)}–${hm(e.end)}${e.onWay ? ", on the way back" : ""}. ${b ? `${b.packs} × ${esc(b.product)} (${b.litres} L${b.price != null ? `, ${gbp(b.price)}` : ""})` : ""}.</p><p class="sub">You drink about ${settings().waterPerDay} L a day, ${settings().waterPerDay + settings().waterGym} L on gym days: ${Math.round(plan.water.perWeek * 10) / 10} L this week. You carry at most ${settings().carryKg} kg, so the big shop takes what fits next to the food and the rest comes on short runs to the ${esc(settings().waterStore)}.</p>`;
+  } else if (e.kind === "laundry" && e.chore === "bins") {
+    body = `<p class="sub">${hm(e.start)}${e.onWay ? ", on your way out" : ""}. Yours and the kitchen's. ${settings().binsPerWeek} times a week, on laundry trips or on the way out where it can.</p>`;
+  } else if (e.kind === "laundry") {
+    const L = plan.laundry, s = settings();
+    body = `<p class="sub">${esc(L.text)}. Wash ${s.washMin} min and dry ${s.dryMin} min, both with 10 minutes spare. ${L.onWay} of the 3 trips line up with heading out or coming back.</p><p class="sub">Leave it at most ${s.laundryWait} minutes once done, ${s.laundryWaitBusy} when the laundry room is busy (weekday evenings, weekend days).</p>`;
   } else if (e.kind === "work") {
     body = `<p class="sub">Busy week: at least 10:00 to 20:00. Change the hours at the top.</p>`;
   }
@@ -341,7 +367,9 @@ function drawRoutine() {
   $("#termNote").textContent = s.terms && s.terms.length ? "Your own dates." : found.length ? "Found from the weeks with lessons in your timetable. Change a date to fix it." : "";
   $("#resetTerms").hidden = !(s.terms && s.terms.length);
   for (const [id, v] of Object.entries({ rUniFrom: hm(s.termHours[0]), rUniTo: hm(s.termHours[1]), rFree: hm(s.freeWake) })) $("#" + id).value = v;
-  for (const [id, v] of Object.entries({ rCommute: s.commute, rPrep: s.morningPrep, rSleep: s.sleepHours })) $("#" + id).value = v;
+  for (const [id, v] of Object.entries({ rCommute: s.commute, rPrep: s.morningPrep, rSleep: s.sleepHours, rWater: s.waterPerDay, rWaterGym: s.waterGym, rCarry: s.carryKg, rStore: s.waterStore, rBins: s.binsPerWeek })) $("#" + id).value = v;
+  $("#rLaundry").checked = !!s.laundry;
+  $("#waterNote").innerHTML = WATER_PRODUCTS.map((p) => `${esc(p.name)}: ${p.price != null ? gbp(p.price) : "price not found"}`).join("<br>");
 }
 $("#routine").addEventListener("change", (e) => {
   const t = e.target, s = db.settings;
@@ -354,6 +382,12 @@ $("#routine").addEventListener("change", (e) => {
   else if (t.id === "rCommute") s.commute = Math.max(0, +t.value || 0);
   else if (t.id === "rPrep") s.morningPrep = Math.max(0, +t.value || 0);
   else if (t.id === "rSleep") s.sleepHours = Math.min(12, Math.max(5, +t.value || 8));
+  else if (t.id === "rWater") s.waterPerDay = Math.min(6, Math.max(0, +t.value || 0));
+  else if (t.id === "rWaterGym") s.waterGym = Math.min(3, Math.max(0, +t.value || 0));
+  else if (t.id === "rCarry") s.carryKg = Math.min(30, Math.max(2, +t.value || 12));
+  else if (t.id === "rStore") s.waterStore = t.value;
+  else if (t.id === "rLaundry") s.laundry = t.checked;
+  else if (t.id === "rBins") s.binsPerWeek = Math.min(7, Math.max(0, +t.value | 0));
   save(); drawRoutine(); render();
 });
 $("#resetTerms").onclick = () => { db.settings.terms = null; save(); drawRoutine(); render(); };
@@ -556,17 +590,34 @@ $("#detail").addEventListener("click", (e) => { if (e.target.id === "closeDetail
 // Shopping becomes one task per trip: the Saturday big shop, and the Wednesday Co-op top-up.
 $("#shopTask").onclick = async () => {
   const w = wk();
-  const trips = plan.events.filter((e) => e.kind === "shop");
+  const trips = plan.events.filter((e) => e.kind === "shop" || e.kind === "water");
   $("#shopStatus").textContent = "Saving…";
   try {
     w.tasks ||= {};
     for (const t of trips) {
+      if (t.kind === "water") {
+        const b = plan.water.buys.find((x) => x.run && x.day === t.day && x.store === t.store);
+        const key = `water${t.day}`;
+        const body = {
+          title: `Water from ${t.store} (${DAY_NAMES[(t.day + 7) % 7]})`,
+          description: `${b ? `${b.packs} × ${b.product}` : "Water"}\n${t.onWay ? "On the way back, planned at " : "Planned at "}${hm(t.start)}.\n\nFrom the dashboard's food planner.`,
+          deadline: isoDate(addDays(start, t.day)), est_minutes: t.end - t.start,
+          is_domestic: true, importance: 3, importance_source: "user", est_minutes_source: "user",
+        };
+        let saved = null;
+        if (w.tasks[key]) saved = await api("PUT", `/tasks/${w.tasks[key]}`, body).catch(() => null);
+        if (!saved) saved = await api("POST", "/tasks", body);
+        w.tasks[key] = saved.id;
+        continue;
+      }
       const coop = t.store === "Co-op";
       const items = plan.shopping.filter((x) => !x.have && !x.staple && (coop ? x.store === "Co-op" : x.store !== "Co-op"));
       const byStore = STORE_ORDER.filter((s) => items.some((x) => x.store === s));
-      const text = byStore.length
+      let text = byStore.length
         ? byStore.map((s) => `${s}\n${listText(items.filter((x) => x.store === s))}`).join("\n\n")
         : listText(items);
+      const wb = plan.water.buys.find((x) => !x.run && x.day === t.day);
+      if (wb) text += `\n\nWater: ${wb.packs} × ${wb.product}`;
       const key = coop ? "topup" : "shop";
       const body = {
         title: coop ? `Co-op top-up (week of ${fmtDay(start)})` : `Food shop for the week of ${fmtDay(start)}`,
@@ -582,14 +633,14 @@ $("#shopTask").onclick = async () => {
     }
     save();
     drawStatus();
-    $("#shopStatus").textContent = trips.length > 1 ? "Both trips are in your to-dos" : "In your to-dos";
+    $("#shopStatus").textContent = trips.length > 1 ? `All ${trips.length} trips are in your to-dos` : "In your to-dos";
   } catch {
     save();
     $("#shopStatus").textContent = "Couldn't reach your task list (is the fashion tool running?)";
   }
 };
 
-const KIND = { work: "work", gym: "gym", cook: "cooking", busy: "busy", out: "social" };
+const KIND = { work: "work", gym: "gym", cook: "cooking", busy: "busy", out: "social", water: "chore", laundry: "chore" };
 $("#sendPlan").onclick = async () => {
   const w = wk(), tr = settings().gymTravel;
   $("#sendStatus").textContent = "Sending…";

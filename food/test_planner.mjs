@@ -246,4 +246,49 @@ assert.equal(crowd({ ...DEFAULT_SETTINGS, busyness: own }, 1, 840, 900), crowd(D
   assert.ok(pw.shopping.some((x) => x.item === "wholewheat penne (dry)"), "the pasta pot's penne is on the list");
   assert.equal(pw.cooks.map((c) => c.day).join(","), "0,3,5");
 }
+// ---------- water and laundry ----------
+{
+  const { planWater, planLaundry, awayTimes, isLaundryWeek, groceryKg, weekNo } = await import("./chores.js");
+  // 2 L a day, +0.5 on gym days; the big shop is heavy, so most comes on runs of at most 12 kg
+  const w = planWater({ waterPerDay: 2, waterGym: 0.5, carryKg: 12, waterStore: "Co-op" }, [1, 3], [{ day: -1, store: "Lidl", kg: 9 }]);
+  assert.equal(w.perWeek, 15);
+  assert.ok(w.litres >= 15, "enough for the week: " + w.litres);
+  for (const b of w.buys) assert.ok(b.litres <= 12 || !b.run, "a run never carries more than 12 kg");
+  assert.equal(w.buys[0].store, "Lidl"); assert.equal(w.buys[0].bottles, 1, "3 kg spare next to 9 kg of food: one 2 L bottle");
+  let stock = 0;
+  for (let d = -1; d < 6; d++) { stock += w.buys.filter((b) => b.day === d).reduce((a, b) => a + b.litres, 0); stock -= w.needs[d + 1]; assert.ok(stock >= -1e-9, "never runs out, day " + d); }
+  assert.ok(groceryKg([{ qty: 1500, unit: "g" }, { qty: 6, unit: "egg" }, { qty: 2, unit: "", have: true }]) === 1.9);
+
+  // laundry: three trips, the wash and dry times respected, lined up with a gym trip
+  const ev = [{ kind: "gym", day: 2, start: 780, end: 845 }];
+  const away = awayTimes(ev, [], { gymTravel: 15 });
+  const taken = ev.concat([0, 1, 2, 3, 4, 5, 6].map((d) => ({ day: d, start: 0, end: 480 })));
+  const L = planLaundry({}, false, taken, away);
+  const [a, b, c] = L.events.map((e) => e.start);
+  assert.ok(b - (a + 5) >= 50 && b - (a + 5) <= 40 + 50, "washer: 50 min, then at most the wait");
+  assert.ok(c - (b + 5) >= 60, "dryer: 60 min");
+  assert.ok(L.onWay >= 1, "at least one trip on the way out or back");
+  for (const t of L.events) assert.ok(!(t.day === 2 && t.start < 860 && t.end > 765), "no trip while at the gym");
+  // a busy week does it on Sunday
+  assert.equal(planLaundry({}, true, taken, away).day, 0);
+  // every other week
+  const s0 = new Date(2026, 11, 13), s1 = new Date(2026, 11, 20);
+  assert.notEqual(isLaundryWeek(s0, {}, {}), isLaundryWeek(s1, {}, {}));
+  assert.equal(isLaundryWeek(s0, {}, { laundryParity: weekNo(s0) % 2 }), true);
+  const pw = planWeek({ start: s0, week: { busy: false, laundry: true }, library, commitments, settings });
+  assert.equal(pw.events.filter((e) => e.kind === "laundry" && !e.chore).length, 3);
+  assert.equal(flexClash({ ...pw, events: pw.events.filter((e) => e.kind !== "laundry") }), null, "water runs don't clash");
+}
+{
+  const { planBins } = await import("./chores.js");
+  const taken = [0, 1, 2, 3, 4, 5, 6].map((d) => ({ day: d, start: 0, end: 480 }));
+  const away = [{ day: 2, start: 765, end: 860 }];
+  const laundry = [{ kind: "laundry", day: 4, start: 600, end: 605, title: "Laundry in" }];
+  const b = planBins({ binsPerWeek: 2 }, taken, away, laundry);
+  assert.equal(b.length, 2);
+  assert.ok(b.some((x) => x.with === laundry[0]), "rides with the laundry trip");
+  assert.ok(b.some((x) => x.day === 2 && x.onWay && x.end === 765), "or on the way out");
+  const pw = planWeek({ start: new Date(2026, 11, 13), week: { busy: false, laundry: true }, library, commitments, settings });
+  assert.equal(pw.bins.length, 2);
+}
 console.log("ok");
