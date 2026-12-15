@@ -1,0 +1,153 @@
+{
+  "statement": "I start the day in the sea and end it in a calm, lit home. My body is strong because I train every morning and I know what I eat. I dress with care: a white shirt, a jacket that fits, clean boots. My days are deep, quiet work: I design and cut patterns in my own studio, I build technology, and I write every day. I keep learning — literature, philosophy, drawing from life. My spaces are ordered, warm and full of plants and light. I love one person completely; we make things together, we host our friends, and our love keeps growing. I am already this person. I show up.",
+  "chapters": [
+    {
+      "id": "sea",
+      "time": "06:10",
+      "title": "Sea",
+      "tint": "#2f5f78",
+      "lines": [
+        "I am in the water before the city wakes.",
+        "Salt and sun lighten my hair.",
+        "I wash the sand off my feet, pull on warm socks, and cycle home with the wind in my wet hair."
+      ],
+      "shots": ["surfer paddling out at sunrise", "backlit spray off a wave", "cycling a coast road at golden hour", "sandy feet, warm socks"]
+    },
+    {
+      "id": "body",
+      "time": "07:15",
+      "title": "Body",
+      "tint": "#3b3b3d",
+      "lines": [
+        "I train every morning.",
+        "I weigh my food and know what it does for me.",
+        "When I finish cooking, the counter is wiped and everything is put away."
+      ],
+      "shots": ["home gym, morning light", "steel kitchen, food on a scale", "wiping down a clean counter"]
+    },
+    {
+      "id": "ritual",
+      "time": "08:00",
+      "title": "Ritual",
+      "tint": "#8a8478",
+      "lines": [
+        "I shave clean: single razor, brush, peppermint balm.",
+        "White shirt. No tie. A jacket that fits like it was made for me — because it was.",
+        "Three sprays of bright wood and rain."
+      ],
+      "shots": ["safety razor and shaving brush", "crisp white shirt being buttoned", "tailored black suit, no tie", "cologne bottle on stone"]
+    },
+    {
+      "id": "studio",
+      "time": "09:30",
+      "title": "Studio",
+      "tint": "#c9c2b2",
+      "lines": [
+        "Light floods my studio.",
+        "Pattern paper, sharp scissors, an industrial machine and an overlocker.",
+        "My patterns hang from the rails. CLO3D on the screen, the plotter running.",
+        "I make the clothes I imagine."
+      ],
+      "shots": ["pattern cutting table, natural light", "industrial sewing machine close up", "rolls of fabric on shelves", "garment patterns hanging from rails", "scissors cutting fabric"]
+    },
+    {
+      "id": "work",
+      "time": "13:00",
+      "title": "Work",
+      "tint": "#20262e",
+      "lines": [
+        "My desk is clean. Not a wire in sight.",
+        "I work at the edge of science and technology, and I finish early.",
+        "I stay in deep work until the sky turns pink."
+      ],
+      "shots": ["minimal desk, wide monitor, window", "soldering on a cutting mat", "clouds below a high window at sunset"]
+    },
+    {
+      "id": "write",
+      "time": "17:30",
+      "title": "Write",
+      "tint": "#4a3b2c",
+      "lines": [
+        "I write every day.",
+        "Novels, poems, science fiction, love.",
+        "I finish what I start, and the shelf fills with my books."
+      ],
+      "shots": ["hands writing in a notebook", "typewriter or keyboard by a lamp", "stack of finished manuscripts"]
+    },
+    {
+      "id": "mind",
+      "time": "19:00",
+      "title": "Mind",
+      "tint": "#5a4a3a",
+      "lines": [
+        "I read the classics and philosophy.",
+        "I draw from life.",
+        "I walk through museums with nowhere else to be."
+      ],
+      "shots": ["life drawing class, charcoal", "reading in an armchair", "museum gallery, quiet"]
+    },
+    {
+      "id": "evening",
+      "time": "20:30",
+      "title": "Evening",
+      "tint": "#7a3a22",
+      "lines": [
+        "Clean boots, a slight heel. Hair slicked back, still loose.",
+        "I make cocktails in steel shakers, cold beads on my fingers.",
+        "Our friends fill the house."
+      ],
+      "shots": ["cocktail shaker with condensation", "friends around a table at night", "leather boots on a city street"]
+    },
+    {
+      "id": "home",
+      "time": "22:00",
+      "title": "Home",
+      "tint": "#2c3a2a",
+      "lines": [
+        "My home is open and calm.",
+        "Green plants, soft lamps, a conversation pit with orange cushions, steel and wood.",
+        "White sheets and white curtains moving in the breeze from the big windows."
+      ],
+      "shots": ["conversation pit with orange cushions", "plants and soft lamps at night", "white curtains billowing by a large window", "white bed sheets, morning light"]
+    },
+    {
+      "id": "love",
+      "time": "23:00",
+      "title": "Love",
+      "tint": "#6b3440",
+      "lines": [
+        "I make her clothes; she photographs me.",
+        "We make art and technology together.",
+        "Our love does not fade. It grows."
+      ],
+      "shots": ["couple laughing, film photo", "hand-made dress being fitted", "camera pointed back at the photographer"]
+    },
+    {
+      "id": "close",
+      "time": "",
+      "title": "",
+      "tint": "#000000",
+      "lines": [
+        "I am already this person.",
+        "I show up."
+      ],
+      "shots": []
+    }
+  ],
+  "goals": [
+    "I am in the sea or moving outdoors most mornings.",
+    "I train every morning.",
+    "I eat to my numbers and weigh what I cook.",
+    "I keep my desk, kitchen and home clean and ordered.",
+    "I dress with care every day.",
+    "I write every day.",
+    "I finish a garment from my own pattern every month.",
+    "I draw from life every week.",
+    "I read literature or philosophy every day.",
+    "I do my work early and well.",
+    "I build something with my hands every week.",
+    "I host my friends.",
+    "I love deeply and make things with the person I love.",
+    "I show up."
+  ]
+}
