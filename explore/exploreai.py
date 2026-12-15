@@ -18,6 +18,7 @@ Routes (under /api/explore/ai/):
   POST proposals/<id>/accept|reject
 """
 import json
+import re
 import os
 import sys
 import urllib.error
@@ -48,7 +49,7 @@ def _fn(name, desc, props, required=()):
 S = {"type": "string"}
 N = {"type": "integer"}
 NAMES = {"type": "array", "items": {"type": "string"}}
-TASK_ITEM = {"type": "object", "properties": {"title": S, "description": S, "estimate_min": N, "skill": S},
+TASK_ITEM = {"type": "object", "properties": {"title": S, "description": S, "estimate_min": N, "skill": S, "stage": S},
              "required": ["title"]}
 
 READ_TOOLS = [
@@ -88,8 +89,13 @@ PROPOSAL_TOOLS = [
     _fn("propose_task", "Suggest adding one task to an existing project.",
         {"project_id": S, "title": S, "description": S, "estimate_min": N, "skill": S, "milestone_id": S},
         ["project_id", "title"]),
-    _fn("propose_tasks", "Suggest adding several tasks to an existing project (optionally into one of its stages).",
+    _fn("propose_tasks", "Suggest adding several tasks to an existing project. Give each task the stage it belongs in "
+        "(the stage's id or title from the project's stages) so it sits with the rest of the plan.",
         {"project_id": S, "milestone_id": S, "tasks": {"type": "array", "items": TASK_ITEM}}, ["project_id", "tasks"]),
+    _fn("propose_task_update", "Suggest changing a task that already exists: make its title more specific, fill in its "
+        "description (e.g. the exact tools to get), change its estimate or move it to another stage. Prefer this to adding "
+        "a near-duplicate task.",
+        {"task_id": S, "title": S, "description": S, "estimate_min": N, "stage": S}, ["task_id"]),
     _fn("propose_project_update", "Suggest changes to an existing project: add to its materials and equipment "
         "list, or replace its description, outcome or time estimate. Use this, not propose_project, for a project "
         "that already exists.",
@@ -139,6 +145,21 @@ def _skill_id(name, create=False):
     if r:
         return r["id"]
     return svc.create("skills", {"name": name})["id"] if create else None
+
+
+def _stage_id(project_id, stage):
+    """A stage named by id or by title (models use either). None if not given; Bad if it doesn't match."""
+    stage = _str(stage, 200)
+    if not stage:
+        return None
+    m = svc.get("milestones", stage)
+    if m and m["project_id"] == project_id:
+        return m["id"]
+    m = svc.row("SELECT id FROM project_milestones WHERE project_id = ? AND title = ? COLLATE NOCASE", (project_id, stage))
+    if m:
+        return m["id"]
+    names = [r["title"] for r in svc.rows("SELECT title FROM project_milestones WHERE project_id = ? ORDER BY position", (project_id,))]
+    raise svc.Bad(f"no stage {stage!r} in that project; its stages are: " + (", ".join(names) or "none"))
 
 
 def _need(table, rid, what):
@@ -206,10 +227,16 @@ def validate(kind, p):
             raise svc.Bad("tasks must be a list of {title, ...}")
         if len(ts) > 20:
             raise svc.Bad("too many tasks at once; keep it to 20 or fewer")
-        if p.get("milestone_id"):
-            m = svc.get("milestones", p["milestone_id"])
-            if not m or m["project_id"] != p["project_id"]:
-                raise svc.Bad("milestone_id is not a stage of that project")
+        _stage_id(p["project_id"], p.get("milestone_id"))
+        for t in ts:
+            if isinstance(t, dict):
+                _stage_id(p["project_id"], t.get("stage"))
+    elif kind == "task_update":
+        _need("tasks", p.get("task_id"), "task")
+        t = svc.get("tasks", p["task_id"])
+        if not any(_str(p.get(k)) for k in ("title", "description", "stage")) and p.get("estimate_min") in (None, ""):
+            raise svc.Bad("nothing to change")
+        _stage_id(t["project_id"], p.get("stage"))
     elif kind == "project_update":
         _need("projects", p.get("project_id"), "project")
         if not any(_str(p.get(k)) for k in ("add_materials", "description", "outcome", "estimate")):
@@ -335,14 +362,25 @@ def apply(kind, p, conv=None):
                                  "skill_id": _skill_id(p.get("skill"), True) if p.get("skill") else None})
         return {"task_id": t["id"]}
     if kind == "tasks":
-        mid = p.get("milestone_id") or None
+        mid = _stage_id(p["project_id"], p.get("milestone_id"))
         made = []
         for t in p["tasks"][:20]:
             if isinstance(t, dict) and _str(t.get("title")):
-                made.append(svc.create("tasks", {"project_id": p["project_id"], "milestone_id": mid, "title": _str(t["title"], 200),
+                made.append(svc.create("tasks", {"project_id": p["project_id"],
+                                                 "milestone_id": _stage_id(p["project_id"], t.get("stage")) or mid, "title": _str(t["title"], 200),
                                                  "description": _str(t.get("description")), "estimate_min": _mins(t.get("estimate_min")),
                                                  "skill_id": _skill_id(t.get("skill"), True) if t.get("skill") else None})["id"])
         return {"project_id": p["project_id"], "tasks": made}
+    if kind == "task_update":
+        t = svc.get("tasks", p["task_id"])
+        ch = {k: _str(p[k], 200 if k == "title" else 4000) for k in ("title", "description") if _str(p.get(k))}
+        if p.get("estimate_min") not in (None, ""):
+            ch["estimate_min"] = _mins(p["estimate_min"])
+        sid = _stage_id(t["project_id"], p.get("stage"))
+        if sid:
+            ch["milestone_id"] = sid
+        svc.update("tasks", p["task_id"], ch)
+        return {"task_id": p["task_id"], "project_id": t["project_id"]}
     if kind == "project_update":
         cur = svc.get("projects", p["project_id"])
         ch = {k: _str(p[k], 120 if k == "estimate" else 4000) for k in ("description", "outcome", "estimate") if _str(p.get(k))}
@@ -430,6 +468,10 @@ def summarise(kind, p):
     if kind == "tasks":
         names = [_str(x.get("title"), 60) for x in p["tasks"] if isinstance(x, dict) and _str(x.get("title"))]
         return f"Add {len(names)} tasks: " + ", ".join(names[:4]) + ("…" if len(names) > 4 else "")
+    if kind == "task_update":
+        old = svc.get("tasks", p["task_id"])
+        name = old["title"] if old else "a task"
+        return f"Change the task “{name}”" + (f" to “{t('title')}”" if _str(p.get("title")) else "")
     if kind == "project_update":
         what = [w for k, w in (("add_materials", "add to materials and equipment"), ("description", "new description"),
                                ("outcome", "new outcome"), ("estimate", "new time estimate")) if _str(p.get(k))]
@@ -592,6 +634,11 @@ You cannot change anything yourself. Use the propose_ tools to suggest changes; 
 or rejects. Never say a change is done; say you have suggested it. Do not propose more than a few things at once.
 When the user asks to add something to a project that already exists (tasks, tools, materials), use propose_tasks,
 propose_task or propose_project_update with that project's id. Never propose a new project for that.
+To change an existing task (more specific title, a list of exact tools in its description, another stage), use
+propose_task_update with its task id. New tasks go in the stage they belong to.
+You cannot change anything yourself: the only way anything changes is a propose_ tool call this turn, which shows a card.
+Never write that you have added, updated or changed something, and never ask the user to accept something unless you
+called a propose_ tool for it in this reply.
 If a propose_ tool returns an error, the card was NOT shown: fix the arguments and try again, or tell the user plainly
 what you couldn't suggest. Never ask the user to accept a suggestion that failed.
 Safety: for electroplating, chemicals, mains electricity, batteries, heat or sharp tools, treat safety as part of the
@@ -691,12 +738,18 @@ def chat(data, model=None, emit=None):
     proposals = []
     tools = READ_TOOLS + PROPOSAL_TOOLS
     reply = ""
-    for _ in range(MAX_ROUNDS):
+    nudged = False
+    for _ in range(MAX_ROUNDS + 1):
         msg = model(convo, tools)
         calls = msg.get("tool_calls") or []
         convo.append({"role": "assistant", "content": msg.get("content") or "", **({"tool_calls": calls} if calls else {})})
         if not calls:
             reply = _strip(msg.get("content") or "")
+            if not proposals and not nudged and CLAIM.search(reply):
+                # the model says it changed or suggested something but made no card; give it one chance to do it
+                nudged = True
+                convo.append({"role": "user", "content": NUDGE})
+                continue
             break
         for c in calls:
             fn = c.get("function") or {}
@@ -738,6 +791,8 @@ def chat(data, model=None, emit=None):
         reply = reply or "I went round in circles there. Could you narrow the question down?"
     if not reply and proposals:
         reply = "I've put my suggestions on the cards below."
+    if not proposals and CLAIM.search(reply):
+        reply += "\n\n(No suggestion card was made this time, so nothing has changed. Ask again and name what to change.)"
     with svc._lock:
         mid = _add_message(conv["id"], "assistant", reply)
         if proposals:
@@ -776,6 +831,13 @@ def fill_defaults(kind, args, conv):
         b = svc.get("blockers", conv["entity_id"])
         if b:
             args["task_id"] = b["task_id"]
+
+
+CLAIM = re.compile(r"\b(accept (it|them|this|these|the|my)|I'?ve (added|updated|changed|moved|created|put|proposed|suggested|made)|I have (added|updated|changed|moved|"
+                   r"created|put|proposed|suggested|made)|(has|have) been (added|updated|changed|moved))\b", re.I)
+NUDGE = ("[Explore check, not from the user] You made no propose_ tool calls in this reply, so no card was shown and "
+         "nothing changed. If you meant to suggest changes, call the propose_ tools now. If not, answer again without "
+         "saying anything was added, updated or ready to accept.")
 
 
 def _strip(text):

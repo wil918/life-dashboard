@@ -46,7 +46,8 @@ export function projectPage(id) {
         p.status === "paused"
           ? h("button.key.dark", { type: "button", onclick: () => act("POST", `projects/${id}/resume`, {}, "Back on. Everything is where you left it.") }, "Resume")
           : !["completed", "abandoned"].includes(p.status) ? h("button.key", { type: "button", onclick: () => act("POST", `projects/${id}/pause`, {}, "Paused. It keeps its place.") }, "Pause") : null,
-        h("button.key.dark", { type: "button", onclick: () => openCompanion({ role: "project", entity_type: "project", entity_id: id }) }, "Companion"))),
+        h("button.key.dark", { type: "button", onclick: () => openCompanion({ role: "project", entity_type: "project", entity_id: id }) }, "Companion"),
+        h("button.key", { type: "button", title: "Delete this project", onclick: () => deleteProject(p) }, "Delete"))),
     whereYouAre(p),
     h("div.seg", { role: "tablist" }, [["plan", "Plan"], ["journal", "Journal"], ["details", "Details"]].map(([k, l]) =>
       h("button", { type: "button", class: tab === k ? "on" : "", onclick: () => { tab = k; rerender(); } }, l))),
@@ -325,7 +326,12 @@ function details(p) {
         await refresh();
       }) }, "Edit")],
         res.length ? h("ul.plain", {}, res.map((x) => h("li", {}, link("resource", by.resources[x])))) : h("p.muted", {}, "None.")),
-      h("p", {}, h("button.link.small", { type: "button", onclick: async () => {
-        if (await confirmDialog(`Delete “${p.title}” and its stages, tasks and images? Its entries in your history stay. (Pausing or marking it abandoned keeps everything.)`, "Delete")) { await act("DELETE", "projects/" + id); location.hash = "#projects"; }
-      } }, "Delete project"))));
+      h("p", {}, h("button.link.small", { type: "button", onclick: () => deleteProject(p) }, "Delete project"))));
+}
+
+async function deleteProject(p) {
+  if (await confirmDialog(`Delete “${p.title}” and its stages, tasks and images? Its entries in your history stay. (Pausing or marking it abandoned keeps everything.)`, "Delete")) {
+    await act("DELETE", "projects/" + p.id);
+    location.hash = "#projects";
+  }
 }
