@@ -122,6 +122,11 @@ function details(p) {
   if (x.missing) lines.push(h("p", {}, h("b", {}, "Unsure about: "), x.missing));
   if (x.known) lines.push(h("p", {}, h("b", {}, "Already know: "), x.known));
   if (x.approach) lines.push(h("p", {}, h("b", {}, "Approach: "), x.approach));
+  if (x.add_materials) lines.push(h("p", {}, h("b", {}, "Add to materials: "), x.add_materials));
+  if (x.materials) lines.push(h("p", {}, h("b", {}, "Materials: "), x.materials));
+  if (Array.isArray(x.tasks) && !Array.isArray(x.stages)) {
+    lines.push(h("ul", {}, x.tasks.filter((t) => t && t.title).map((t) => h("li", {}, t.title + (t.estimate_min ? ` · ${t.estimate_min} min` : "")))));
+  }
   if (Array.isArray(x.stages)) {
     lines.push(h("ol.p-stages", {}, x.stages.map((s) => h("li", {}, h("b", {}, s.title || ""), s.kind ? ` (${LABEL.stage[s.kind] || s.kind})` : "",
       (s.tasks || s.items || []).length ? h("ul", {}, (s.tasks || s.items).map((t) => h("li", {}, t.title + (t.estimate_min ? ` · ${t.estimate_min} min` : "")))) : null))));
@@ -134,6 +139,10 @@ async function decide(p, accept) {
     await api("POST", `ai/proposals/${p.id}/${accept ? "accept" : "reject"}`, {});
     p.status = accept ? "accepted" : "rejected";
     await refresh();
+    if (cur?.conversation?.id) {
+      cur.conversation = await api("GET", "ai/conversations/" + cur.conversation.id);
+      Object.assign(cur, { role: cur.conversation.role, entity_type: cur.conversation.entity_type || null, entity_id: cur.conversation.entity_id || null });
+    }
     draw();
     if (accept) toast("Done");
   } catch (e) { toast(e.message, true); }

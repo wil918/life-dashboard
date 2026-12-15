@@ -308,6 +308,38 @@ class CompanionTest(Base):
         self.assertEqual(ok("GET", "skills/" + cutting["id"])["level"], "learning")
         self.assertEqual(ok("GET", "state")["skill_history"][-1]["source"], "assistant (approved)")
 
+    def test_adding_to_an_existing_project(self):
+        """A plan made in a general chat; the follow-ups change that project rather than making another."""
+        model = fake_model([{"content": "", "tool_calls": [{"function": {"name": "propose_project", "arguments": {
+            "title": "Leather wallet", "materials": "Leather"}}}]}, {"content": "Here's a plan."}])
+        out = exploreai.chat({"role": "general", "message": "a leatherworking project"}, model=model)
+        res = exploreai.decide(out["proposals"][0]["id"], True)
+        pid = ok("GET", "state")["projects"][0]["id"]
+        conv = exploreai.handle_api("GET", ["conversations", out["conversation_id"]])[1]
+        self.assertEqual((conv["entity_type"], conv["entity_id"]), ("project", pid), "the chat now follows the new project")
+        model = fake_model([{"content": "", "tool_calls": [
+            {"function": {"name": "propose_project", "arguments": {"title": "leather wallet"}}},
+            {"function": {"name": "propose_tasks", "arguments": {"tasks": [{"title": "Buy stitching chisels"}, {"title": "Buy needles"}]}}},
+            {"function": {"name": "propose_project_update", "arguments": {"add_materials": "Stitching chisels\nWaxed thread"}}},
+            {"function": {"name": "propose_alternative", "arguments": {"title": "Cheaper cutting", "description": "Fabric scissors and a craft knife"}}},
+        ]}, {"content": "Suggested."}])
+        out = exploreai.chat({"conversation_id": out["conversation_id"], "message": "add them to tasks and materials"}, model=model)
+        self.assertEqual([p_["kind"] for p_ in out["proposals"]], ["tasks", "project_update", "alternative"])
+        self.assertIn("already exists", model.seen[1][-4]["content"])
+        for prop in out["proposals"]:
+            self.assertEqual(exploreai.handle_api("POST", ["proposals", prop["id"], "accept"], b"{}")[0], 200)
+        s = ok("GET", "state")
+        self.assertEqual(len(s["projects"]), 1)
+        self.assertEqual(s["projects"][0]["materials"], "Leather\nStitching chisels\nWaxed thread")
+        self.assertEqual(sorted(t["title"] for t in s["tasks"]), ["Buy needles", "Buy stitching chisels"])
+        self.assertTrue(all(t["project_id"] == pid for t in s["tasks"]))
+        # an alternative with nothing to attach to is refused at suggestion time, not on Accept
+        model = fake_model([{"content": "", "tool_calls": [{"function": {"name": "propose_alternative", "arguments": {
+            "title": "x", "description": "y"}}}]}, {"content": "ok"}])
+        out = exploreai.chat({"role": "general", "message": "simpler?"}, model=model)
+        self.assertEqual(out["proposals"], [])
+        self.assertIn("needs the project_id", model.seen[1][-1]["content"])
+
     def test_model_down_is_reported_not_raised(self):
         events = []
 
