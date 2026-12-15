@@ -91,6 +91,9 @@ function hoursFor(settings, day) {
 /** Crowd level 0..100 at minute t of a day. */
 function crowdAt(settings, day, t) {
   const b = settings.busyness || DEFAULT_BUSYNESS, d = dow(day), h = Math.floor(t / 60);
+  // your gym's own readings (The Gym Group, sampled every 15 min) win where there are enough
+  const own = b.byDow && b.byDow[d] && b.byDow[d][h];
+  if (typeof own === "number") return own;
   const c = d === 6 ? b.sat : d === 0 ? b.sun : b.weekday;
   let v = c[h] ?? 50;
   if ((d === 1 || d === 2) && h >= 17 && h < 20) v += b.monTueExtra || 0;
@@ -580,6 +583,7 @@ export function importExport(data) {
       plans: { normal: plan(data.food_plans?.normal), busy: plan(data.food_plans?.busy) },
       gym: { normal: sess(g.normal), busy: sess(g.busy), home: sess(g.home) },
       staples: (data.shopping && data.shopping.pantry_staples_always_have) || [],
+      targets: data.targets ? { kcal: Number(data.targets.kcal) || null, protein: Number(data.targets.protein) || null } : null,
       shop: (data.shopping && data.shopping.preferred_shop) || "",
       gymName: g.gym_name || "",
       importedAt: Date.now(),

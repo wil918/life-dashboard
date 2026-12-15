@@ -22,7 +22,12 @@ function load() {
 let db = load();
 const save = () => localStorage.setItem(KEY, JSON.stringify(db));
 const library = () => db.library || null;
-const settings = () => ({ ...DEFAULT_SETTINGS, ...db.settings });
+const settings = () => {
+  const s = { ...DEFAULT_SETTINGS, ...db.settings };
+  const byDow = gym.curve && gym.curve.samples ? gym.curve.byDow : null;
+  if (byDow) s.busyness = { ...DEFAULT_SETTINGS.busyness, byDow };
+  return s;
+};
 
 // From Saturday on (shopping day) the page shows the coming week.
 let start = weekStartOf(new Date());
@@ -30,6 +35,7 @@ if (new Date().getDay() === 6) start = addDays(start, 7);
 const wk = () => (db.weeks[isoDate(start)] ||= { busy: false, meals: {}, have: {} });
 
 let commitments = [], ttState = "loading", plan = null, picked = null;
+let gym = { connected: false }, ate = {}; // The Gym Group, and what Cronometer says you ate
 
 async function api(method, path, body) {
   const r = await fetch(FA + path, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
@@ -47,6 +53,18 @@ async function loadTimetable() {
   }
   render();
 }
+
+// ---------- The Gym Group and Cronometer (fitness/ on the dashboard server) ----------
+async function loadGym() {
+  try { gym = await (await fetch("/api/gymgroup/status")).json(); } catch { gym = { connected: false, offline: true }; }
+  render(); drawGymLink();
+}
+async function loadAte() {
+  try { const r = await (await fetch("/api/health/days")).json(); ate = r.days || {}; healthCfg = r; } catch { ate = {}; }
+  render(); drawHealthLink();
+}
+let healthCfg = {};
+setInterval(loadGym, 5 * 60 * 1000);
 
 // The export files can sit next to this page (they're git-ignored: personal data).
 async function autoImport() {
@@ -121,7 +139,8 @@ function drawTimetable() {
       if (h <= 0) return "";
       const i = plan.events.indexOf(e);
       const cu = e.custom ? (wk().custom || []).find((c) => c.id === e.custom) : null;
-      const meta = cu ? `${hm(cu.start)}–${hm(cu.end % 1440)}${cu.end > 1440 ? " (next day)" : ""}` : e.kind === "gym" ? `${hm(e.start)} · ${crowdWord(e.crowd)}` : e.end - e.start < 60 ? hm(e.start) : `${hm(e.start)}–${hm(e.end % 1440)}`;
+      const went = e.kind === "gym" && visitOn(addDays(start, e.day));
+      const meta = went ? `✓ went ${hm(toMin(went.start.slice(11, 16)))}${went.minutes ? `, ${went.minutes} min` : ""}` : cu ? `${hm(cu.start)}–${hm(cu.end % 1440)}${cu.end > 1440 ? " (next day)" : ""}` : e.kind === "gym" ? `${hm(e.start)} · ${crowdWord(e.crowd)}` : e.end - e.start < 60 ? hm(e.start) : `${hm(e.start)}–${hm(e.end % 1440)}`;
       const short = e.end - e.start < 60 ? " short" : "";
       const frame = i < 0 || e.kind === "travel" || e.kind === "uni" || e.kind === "work"; // clicks fall through to add busy time
       return `<button type="button" class="ev ${e.kind}${short}${frame ? " frame" : ""}${picked === i ? " picked" : ""}" ${frame ? 'tabindex="-1"' : `data-ev="${i}"`} style="top:${top}%;height:${h}%" title="${esc(e.title)} ${hm(e.start)}–${hm(e.end)}"><b>${esc(e.title)}</b><span>${meta}</span></button>`;
@@ -137,6 +156,10 @@ function drawTimetable() {
     html += `<div class="tt-col${d < 0 ? " before" : ""}${isoDate(date) === today ? " today" : ""}" data-day="${d}"><div class="tt-head">${head}</div><div class="tt-body">${gridLines(rows)}${body}${bed}</div></div>`;
   }
   $("#timetable").innerHTML = html;
+}
+function visitOn(date) {
+  const k = isoDate(date);
+  return (gym.visits || []).find((v) => v.start.slice(0, 10) === k) || null;
 }
 function alarmWhy(sl) {
   const n = { day: "for the first thing of the day", gym: "for a morning gym session", free: "nothing on: the usual lie-in", "lie-in": "a lie-in after your night out" }[sl.why] || "";
@@ -163,7 +186,13 @@ function drawMeals() {
     const cook = cookDays.get(m.day);
     html += `<div class="day${cook ? " cookday" : ""}"><h3>${DAY_NAMES[m.day]}${cook ? `<em title="${esc(cook.recipes.map((id) => byId[id]?.name).join(", "))}">cook</em>` : ""}</h3>`;
     for (const s of MEAL_SLOTS) html += `<label class="slot"><span>${s}</span>${recipeSelect(m.day, s, m[s], s in o)}</label>`;
-    html += `<div class="snacks">${(m.snacks || []).map((id) => esc(byId[id]?.name || "")).join(" · ")}</div></div>`;
+    html += `<div class="snacks">${(m.snacks || []).map((id) => esc(byId[id]?.name || "")).join(" · ")}</div>`;
+    const a = ate[isoDate(addDays(start, m.day))], t = lib.targets || {};
+    if (a && a.kcal != null) {
+      const pct = t.kcal ? Math.round((a.kcal / t.kcal) * 100) : null;
+      html += `<div class="ate" title="From ${a.source === "cronometer" ? "Cronometer's export" : "Apple Health (Cronometer)"}"><span>Ate</span> <b>${Math.round(a.kcal)}</b> kcal${pct != null ? ` <em class="${pct < 90 ? "low" : pct > 110 ? "high" : ""}">${pct}%</em>` : ""}${a.protein != null ? ` · ${Math.round(a.protein)} g protein${t.protein ? `/${Math.round(t.protein)}` : ""}` : ""}</div>`;
+    }
+    html += `</div>`;
   }
   $("#meals").innerHTML = html + "</div>";
 }
@@ -225,7 +254,16 @@ $("#setAlarm").onclick = async () => {
 };
 $("#autoAlarm").onchange = (e) => { db.settings.autoAlarm = e.target.checked; save(); };
 
+function drawLive() {
+  const el = $("#gymLive");
+  if (!gym.connected || !gym.live || gym.live.pct == null) { el.hidden = true; return; }
+  el.hidden = false;
+  el.innerHTML = `<i style="--p:${gym.live.pct}%"></i>Gym now <b>${gym.live.pct}%</b> full${gym.live.count != null ? ` · ${gym.live.count} in` : ""}`;
+  el.title = `${gym.live.gym || "Your gym"}, live from The Gym Group`;
+}
+
 function drawStatus() {
+  drawLive();
   const w = wk();
   const n = plan.blocks.filter((b) => b.day >= 0).length;
   $("#ttNote").textContent = ttState === "off"
@@ -292,9 +330,70 @@ $("#routine").addEventListener("change", (e) => {
 });
 $("#resetTerms").onclick = () => { db.settings.terms = null; save(); drawRoutine(); render(); };
 
+// ---------- connections ----------
+function drawGymLink() {
+  const box = $("#gymLink");
+  if (!box) return;
+  if (gym.offline) { box.innerHTML = `<p class="sub">The dashboard server isn't answering.</p>`; return; }
+  if (!gym.connected) {
+    box.innerHTML = `<p class="sub">Your Gym Group login gives the live headcount, your visits, and, after a few weeks of readings, your own gym's busy hours for planning. It stays on this Mac and goes only to The Gym Group. Unofficial: it uses the app's own connection, so it can break if they change the app.</p>
+      <form id="gymForm" class="gymform"><input name="email" type="email" placeholder="Gym Group email" autocomplete="off"><input name="password" type="password" placeholder="PIN or password" autocomplete="off"><button type="submit" class="key dark">Connect</button></form><span class="status" id="gymStatus"></span>`;
+    return;
+  }
+  const v = gym.visits || [];
+  const month = isoDate(new Date()).slice(0, 7);
+  const thisMonth = v.filter((x) => x.start.startsWith(month));
+  const last = v[v.length - 1];
+  const n = (gym.curve && gym.curve.samples) || 0;
+  box.innerHTML = `<p class="sub">${gym.live ? `<b>${esc(gym.live.gym || "Your gym")}</b>: ${gym.live.pct ?? "?"}% full now. ` : ""}${gym.error ? esc(gym.error) + " " : ""}</p>
+    <p class="sub">${thisMonth.length} visit${thisMonth.length === 1 ? "" : "s"} this month${last ? `, last ${new Date(last.start).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}${last.minutes ? ` (${last.minutes} min)` : ""}` : ""}.</p>
+    <p class="sub">${n ? `${n} readings of your gym so far; hours with 3 or more use them.` : "Readings of your gym start now, every 15 minutes while the dashboard runs."}</p>
+    <button type="button" class="link" id="gymForget">Disconnect</button>`;
+}
+document.addEventListener("submit", async (e) => {
+  if (e.target.id !== "gymForm") return;
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  $("#gymStatus").textContent = "Checking with The Gym Group…";
+  const r = await fetch("/api/gymgroup/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: fd.get("email"), password: fd.get("password") }) }).catch(() => null);
+  const j = r ? await r.json().catch(() => ({})) : {};
+  if (!r || !r.ok) { $("#gymStatus").textContent = j.error || "Couldn't reach the dashboard server."; return; }
+  loadGym();
+});
+document.addEventListener("click", async (e) => {
+  if (e.target.id === "gymForget") { await fetch("/api/gymgroup/forget", { method: "POST" }); loadGym(); }
+  if (e.target.id === "healthSave") {
+    await fetch("/api/health/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ folder: $("#healthFolder").value }) });
+    loadAte();
+  }
+});
+function drawHealthLink() {
+  const box = $("#healthLink");
+  if (!box) return;
+  const days = Object.keys(ate).sort();
+  const last = days[days.length - 1];
+  $("#healthFolder").value = healthCfg.folder || "";
+  $("#healthNote").textContent = days.length
+    ? `${days.length} days in, latest ${new Date(last + "T12:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}.${healthCfg.folder && !healthCfg.folderFound ? " The folder isn't there." : ""}`
+    : healthCfg.folder && !healthCfg.folderFound ? "That folder isn't on this Mac." : "Nothing in yet.";
+}
+$("#healthFile").onchange = async (e) => {
+  const out = [];
+  for (const f of e.target.files) {
+    const r = await fetch("/api/health/import", { method: "POST", headers: { "Content-Type": "text/plain" }, body: await f.text() }).catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {};
+    out.push(r && r.ok ? `${f.name}: ${j.days} days (${j.kind}).` : `${f.name}: ${j.error || "failed"}`);
+  }
+  $("#healthStatus").textContent = out.join(" ");
+  e.target.value = "";
+  loadAte();
+};
+
 // ---------- library ----------
 function drawLibrary() {
   drawRoutine();
+  drawGymLink();
+  drawHealthLink();
   const lib = library();
   $("#recipeCount").textContent = lib ? `${lib.recipes.length}` : "";
   $("#libEmpty").hidden = !!lib;
@@ -306,9 +405,18 @@ function drawLibrary() {
     $("#libSource").textContent = `Imported ${new Date(lib.importedAt || Date.now()).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}${lib.products ? `, with ${lib.products.length} products and prices` : ", without the extras file (no stores or prices yet)"}.`;
   }
   const b = settings().busyness;
-  const bar = (c, i, extra = 0) => `<i style="height:${Math.max(2, c[i] + extra)}%" title="${i}:00 · ${c[i] + extra}%"></i>`;
-  const rowc = (name, c, x = 0) => `<div class="crow"><span>${name}</span>${Array.from({ length: 17 }, (_, k) => bar(c, k + 6, k + 6 >= 17 && k + 6 < 20 ? x : 0)).join("")}</div>`;
-  $("#crowd").innerHTML = rowc("Mon–Tue", b.weekday, b.monTueExtra) + rowc("Wed–Fri", b.weekday) + rowc("Sat", b.sat) + rowc("Sun", b.sun)
+  const learned = gym.curve && gym.curve.samples;
+  $("#crowdNote").textContent = learned
+    ? `Sessions go where these bars are lowest. Orange bars are your gym's own readings (${gym.curve.samples} so far); grey is a typical gym, where there aren't enough yet.`
+    : "Sessions go where these bars are lowest. This is a typical gym's pattern until readings from your gym come in.";
+  const own = (dow, h) => (b.byDow && typeof b.byDow[dow]?.[h] === "number" ? b.byDow[dow][h] : null);
+  const bar = (c, i, extra, dows) => {
+    const o = dows.map((d) => own(d, i)).filter((v) => v != null);
+    const v = o.length ? Math.round(o.reduce((a, x) => a + x, 0) / o.length) : c[i] + extra;
+    return `<i class="${o.length ? "own" : ""}" style="height:${Math.max(2, v)}%" title="${i}:00 · ${v}%${o.length ? " (your gym)" : ""}"></i>`;
+  };
+  const rowc = (name, c, x, dows) => `<div class="crow"><span>${name}</span>${Array.from({ length: 17 }, (_, k) => bar(c, k + 6, k + 6 >= 17 && k + 6 < 20 ? x : 0, dows)).join("")}</div>`;
+  $("#crowd").innerHTML = rowc("Mon–Tue", b.weekday, b.monTueExtra, [1, 2]) + rowc("Wed–Fri", b.weekday, 0, [3, 4, 5]) + rowc("Sat", b.sat, 0, [6]) + rowc("Sun", b.sun, 0, [0])
     + `<div class="crow axis"><span></span>${Array.from({ length: 17 }, (_, i) => `<em>${(i + 6) % 3 ? "" : i + 6}</em>`).join("")}</div>`;
 }
 
@@ -514,4 +622,4 @@ $("#homeLink").onclick = (e) => {
 
 showTab();
 render();
-autoImport().then(() => { showTab(); render(); loadTimetable(); });
+autoImport().then(() => { showTab(); render(); loadTimetable(); loadGym(); loadAte(); });

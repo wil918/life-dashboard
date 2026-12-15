@@ -182,6 +182,11 @@ When the selected chart is a holding below your average cost, an "Average down" 
 - Saved in localStorage (`dash.food`). Logic in `food/planner.js` (no DOM). Tests: `node food/test_planner.mjs`.
 - The board, rails, light bar, shelf with jars and the kettlebell are modelled in `tools/build_room.py` (preview: `--models --shots food,food-wide`). Until the room is baked again, the page shows on the bare wall.
 
+### The Gym Group and Cronometer
+
+- **The Gym Group**: in Library, connect with your Gym Group email and PIN. The login is checked with The Gym Group, then kept in `fitness/gymgroup.json` (only on this Mac, git-ignored). The page shows the live headcount, ticks off gym sessions you actually went to, and the server samples your gym every 15 minutes (06:00-23:00) while it runs. Once an hour of the week has 3 readings, gym slots are picked from your gym's own numbers instead of the typical curve. This uses the unofficial API behind the Gym Group app, so it can stop working if they change it.
+- **Cronometer**: Cronometer writes to Apple Health. Install Health Auto Export on the iPhone, add an automation that exports Dietary Energy, Protein, Carbohydrates, Total Fat and Fiber as JSON, daily, to an iCloud Drive folder, and paste that folder's path (as seen on the Mac) in Library > Cronometer. Or load Cronometer's Daily Nutrition CSV there. What you ate shows under each day against the Food project's targets.
+
 ## Sleep mode
 
 The moon button (or `Z`) on the homepage. The room lamps go down to a glow, the picture dims,

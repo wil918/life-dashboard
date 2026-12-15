@@ -25,6 +25,7 @@
       <input type="time" id="workEnd" step="900" min="20:00" value="20:00">
     </label>
   </div>
+  <span class="gym-live" id="gymLive" hidden></span>
   <nav class="tabs"><a href="#week" class="active">Week</a><a href="#library">Library</a></nav>
 </header>
 
@@ -76,9 +77,11 @@
       <div class="panel">
         <div class="panel-head"><h2>Gym</h2></div>
         <div class="gymplans" id="gymPlans"></div>
+        <h3>The Gym Group</h3>
+        <div id="gymLink"></div>
         <h3>How busy the gym gets</h3>
         <div class="crowd" id="crowd"></div>
-        <p class="sub">Sessions go where these bars are lowest. This is a typical gym's pattern, not yours: nobody has measured your gym yet.</p>
+        <p class="sub" id="crowdNote">Sessions go where these bars are lowest.</p>
       </div>
       <div class="col">
       <div class="panel" id="routine">
@@ -94,6 +97,13 @@
           <label>Free mornings, wake at <span><input type="time" id="rFree" step="900"></span></label>
         </div>
         <p class="sub">Click any empty time on the week to add busy time or a night out.</p>
+      </div>
+      <div class="panel" id="healthLink">
+        <div class="panel-head"><h2>Cronometer</h2></div>
+        <p class="sub">What you ate shows under each day against your targets. Cronometer writes to Apple Health; the iPhone app <b>Health Auto Export</b> can save it daily as JSON to an iCloud Drive folder. Paste that folder's path on this Mac here:</p>
+        <div class="row"><input id="healthFolder" placeholder="~/Library/Mobile Documents/…/Health Auto Export"><button type="button" class="key" id="healthSave">Save</button></div>
+        <p class="sub">Or load Cronometer's own export (Daily Nutrition CSV) or a Health Auto Export JSON: <input type="file" id="healthFile" accept=".csv,.json,text/csv,application/json" multiple></p>
+        <p class="sub"><span id="healthNote"></span> <span class="status" id="healthStatus"></span></p>
       </div>
       <div class="panel">
         <div class="panel-head"><h2>Import from the Food project</h2></div>

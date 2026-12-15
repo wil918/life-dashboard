@@ -19,3 +19,8 @@ sleep/ringing.pid
 weather/settings.json
 # Food planner: the Food project export (personal: health, weight, addresses) stays on this Mac
 food/food-export*.json
+# Food planner: The Gym Group login and samples, nutrition from Cronometer, stay on this Mac
+fitness/gymgroup.json
+fitness/gym-samples.json
+fitness/nutrition.json
+fitness/*.tmp

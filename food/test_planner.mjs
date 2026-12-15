@@ -212,4 +212,10 @@ assert.equal(flexClash(p), null);
 // busy first thing pulls the alarm in, with no commute
 p = planWeek({ start: jan, week: { busy: false, custom: [{ id: "b2", kind: "busy", day: 0, start: 540, end: 600 }] }, library, commitments: lessons, settings });
 assert.equal(p.sleep.find((x) => x.day === 0).alarm, 480);
+
+// your gym's own pattern replaces the typical one where it has readings
+const own = { ...DEFAULT_SETTINGS.busyness, byDow: Array.from({ length: 7 }, () => Array(24).fill(null)) };
+own.byDow[1][13] = 90; // Mondays at 1pm are packed at your gym
+assert.equal(crowd({ ...DEFAULT_SETTINGS, busyness: own }, 1, 780, 840), 90);
+assert.equal(crowd({ ...DEFAULT_SETTINGS, busyness: own }, 1, 840, 900), crowd(DEFAULT_SETTINGS, 1, 840, 900), "no reading: the typical value");
 console.log("ok");
