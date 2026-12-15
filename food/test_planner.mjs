@@ -291,4 +291,21 @@ assert.equal(crowd({ ...DEFAULT_SETTINGS, busyness: own }, 1, 840, 900), crowd(D
   const pw = planWeek({ start: new Date(2026, 11, 13), week: { busy: false, laundry: true }, library, commitments, settings });
   assert.equal(pw.bins.length, 1, "once a week");
 }
+// ---------- starting the cooking part way through the week ----------
+{
+  const full = planWeek({ start: new Date(2026, 11, 13), week: { busy: false }, library, commitments: [], settings });
+  const late = planWeek({ start: new Date(2026, 11, 13), week: { busy: false, startDay: 3, startAt: 900 }, library, commitments: [], settings });
+  assert.equal(late.from, 3);
+  assert.ok(late.meals.filter((m) => m.day < 3).every((m) => m.off && !m.lunch), "days before are off the plan");
+  const cooks = late.events.filter((e) => e.kind === "cook");
+  assert.ok(cooks.length && cooks.every((c) => c.day >= 3), "no cooking before the start");
+  const shop = late.events.find((e) => e.kind === "shop" && !e.store);
+  assert.equal(shop.day, 3); assert.ok(shop.start >= 900, "shop after the start time");
+  assert.ok(cooks.filter((c) => c.day === 3).every((c) => c.start >= shop.end), "cook once the food is in");
+  for (const c of cooks) for (const m of Object.values(c.mult || {})) assert.ok(m > 0 && m <= 1);
+  const kg = (p) => p.shopping.reduce((a, x) => a + (x.unit === "g" ? x.qty : 0), 0);
+  assert.ok(kg(late) < kg(full) * 0.8, "less to buy for 4 days than 7: " + kg(late) + " vs " + kg(full));
+  assert.ok(!late.events.some((e) => e.title === "Co-op top-up"), "no top-up the day you shop");
+  assert.ok(late.water.buys.every((b) => b.day >= 3), "water from the start day");
+}
 console.log("ok");

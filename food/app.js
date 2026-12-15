@@ -189,10 +189,11 @@ function drawMeals() {
   const byId = Object.fromEntries(allRecipes().map((r) => [r.id, r]));
   const cookDays = new Map(plan.cooks.map((c) => [c.day, c]));
   const pr = plan.preset || {};
-  let html = `<div class="meals-head"><h2>${esc(pr.name || "Week")}</h2><span class="sub">${esc(pr.blurb || "")} Portions ×${plan.scale}, about ${pr.avg ? `${pr.avg.kcal} kcal and ${pr.avg.protein} g protein a day` : "your targets"}.${pr.notes ? " " + esc(pr.notes) : ""} Swap any meal; the shopping list and cooks follow.</span>${Object.keys(w.meals || {}).length ? `<button type="button" class="link" id="resetMeals">Back to the plan</button>` : ""}</div><div class="days">`;
+  let html = `<div class="meals-head"><h2>${esc(pr.name || "Week")}</h2><span class="sub">${esc(pr.blurb || "")} Portions ×${plan.scale}, about ${pr.avg ? `${pr.avg.kcal} kcal and ${pr.avg.protein} g protein a day` : "your targets"}.${pr.notes ? " " + esc(pr.notes) : ""} Swap any meal; the shopping list and cooks follow.</span>${Object.keys(w.meals || {}).length ? `<button type="button" class="link" id="resetMeals">Back to the plan</button>` : ""}${startControl()}</div><div class="days">`;
   for (const m of plan.meals) {
     const o = (w.meals || {})[m.day] || {};
     const cook = cookDays.get(m.day);
+    if (m.off) { html += `<div class="day off"><h3>${DAY_NAMES[m.day]}</h3><p class="sub">Off the plan</p></div>`; continue; }
     html += `<div class="day${cook ? " cookday" : ""}"><h3>${DAY_NAMES[m.day]}${cook ? `<em title="${esc(cook.recipes.map((id) => byId[id]?.name).join(", "))}">cook</em>` : ""}</h3>`;
     const pk = plan.pack[m.day] && !("lunch" in o) ? plan.pack[m.day] : null;
     for (const s of MEAL_SLOTS) {
@@ -208,6 +209,19 @@ function drawMeals() {
     html += `</div>`;
   }
   $("#meals").innerHTML = html + "</div>";
+}
+
+// Start the week's cooking part way through (back from home, or a few days off the plan):
+// earlier cooks move to that day and each batch is made only for the days left.
+function startControl() {
+  const today = new Date(), here = isoDate(weekStartOf(today)) === isoDate(start);
+  const from = plan.from || 0;
+  const opts = DAY_NAMES.map((n, d) => `<option value="${d}"${d === from ? " selected" : ""}>${d ? `From ${n}` : "Whole week"}</option>`).join("");
+  const late = today.getHours() * 60 + today.getMinutes() + 15 > 1200;
+  const target = late ? (today.getDay() === 6 ? 0 : today.getDay() + 1) : today.getDay();
+  const btn = here && target > 0 && from !== target ? `<button type="button" class="key" id="startToday" title="Shop and cook today (tomorrow if it is after 8 pm), with batches sized to Saturday">Start cooking today</button>` : "";
+  const note = from ? `<span class="sub">Cooking from ${DAY_NAMES[from]}${plan.fromAt ? ` ${hm(plan.fromAt)}` : ""}: batches sized to the ${7 - from} days left. <button type="button" class="link" id="startReset">Whole week</button></span>` : "";
+  return `<div class="start">${btn}<select id="startPick" title="Which day the week's cooking starts">${opts}</select>${note}</div>`;
 }
 
 function drawPresetPick() {
@@ -241,7 +255,7 @@ function drawShopping() {
     const items = list.filter((x) => (st ? x.store === st : true) && !x.staple);
     if (!items.length) continue;
     const total = items.filter((x) => !x.have).reduce((t, x) => t + (x.price || 0), 0);
-    if (st) html += `<li class="store"><b>${esc(st)}</b><span>${st === "Co-op" ? "Wed top-up" : "Sat"}${total ? ` · ≈${gbp(total)}` : ""}</span></li>`;
+    if (st) html += `<li class="store"><b>${esc(st)}</b><span>${st === "Co-op" ? "Wed top-up" : DAY_NAMES[((plan.from ? plan.from : -1) + 7) % 7]}${total ? ` · ≈${gbp(total)}` : ""}</span></li>`;
     html += items.map(row).join("");
   }
   const wt = plan.water;
@@ -505,6 +519,11 @@ $("#workStart").onchange = (e) => { wk().workStart = Math.min(WORK.start, toMin(
 $("#workEnd").onchange = (e) => { wk().workEnd = Math.max(WORK.end, toMin(e.target.value || "20:00")); save(); render(); };
 
 $("#meals").addEventListener("change", (e) => {
+  if (e.target.id === "startPick") {
+    const w = wk(), d = +e.target.value;
+    if (d) { w.startDay = d; delete w.startAt; } else { delete w.startDay; delete w.startAt; }
+    save(); render(); return;
+  }
   const s = e.target.closest("select[data-day]");
   if (!s) return;
   const w = wk();
@@ -514,6 +533,14 @@ $("#meals").addEventListener("change", (e) => {
 });
 $("#meals").addEventListener("click", (e) => {
   if (e.target.id === "resetMeals") { wk().meals = {}; save(); render(); }
+  if (e.target.id === "startToday") {
+    const now = new Date(), w = wk(), at = Math.ceil((now.getHours() * 60 + now.getMinutes() + 15) / 15) * 15;
+    // too late to shop tonight: the shop and the cook go to tomorrow
+    if (at > 1200) { if (now.getDay() === 6) { delete w.startDay; delete w.startAt; } else { w.startDay = now.getDay() + 1; delete w.startAt; } }
+    else { w.startDay = now.getDay(); w.startAt = at; }
+    save(); render();
+  }
+  if (e.target.id === "startReset") { const w = wk(); delete w.startDay; delete w.startAt; save(); render(); }
 });
 $("#shopList").addEventListener("change", (e) => {
   const k = e.target.dataset.have;
