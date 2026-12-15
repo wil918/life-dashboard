@@ -376,18 +376,61 @@ class CompanionTest(Base):
         s = ok("GET", "state")
         self.assertEqual(sorted(m["title"] for m in s["milestones"]), ["Finish", "Gather tools", "Make"])
         self.assertEqual(next(x for x in s["tasks"] if x["title"] == "Stitch the edge")["milestone_id"], mid["Make"])
-        # claiming a change without a card: nudged once, then told plainly
-        model = fake_model([{"content": "I've updated the materials list. Please accept it."},
-                            {"content": "I've added the tasks, accept them."}])
-        out = exploreai.chat({"conversation_id": out["conversation_id"], "message": "did you?"}, model=model)
+        # a reply that claims changes with no card is checked by the model, nudged once, then told plainly
+        says_yes = lambda msgs: {"content": "YES"}
+        model = fake_model([{"content": "I've reviewed the project and removed the duplicate stages."},
+                            {"content": "Done, it's all tidy now."}])
+        out = exploreai.chat({"conversation_id": out["conversation_id"], "message": "remove duplicate stages"}, model=model, check=says_yes)
         self.assertEqual(out["proposals"], [])
         self.assertIn("Explore check", model.seen[1][-1]["content"])
         self.assertIn("nothing has changed", out["reply"])
         model = fake_model([{"content": "I've updated it."}, {"content": "", "tool_calls": [{"function": {"name": "propose_project_update",
             "arguments": {"add_materials": "Mat"}}}]}, {"content": "Here's the card."}])
-        out = exploreai.chat({"conversation_id": out["conversation_id"], "message": "again"}, model=model)
+        out = exploreai.chat({"conversation_id": out["conversation_id"], "message": "again"}, model=model, check=says_yes)
         self.assertEqual([x["kind"] for x in out["proposals"]], ["project_update"])
         self.assertEqual(out["reply"], "Here's the card.")
+        # a plain answer the checker passes is left alone, and the checker sees the actual reply
+        seen = []
+        model = fake_model([{"content": "Waxed thread is stronger."}])
+        out = exploreai.chat({"conversation_id": out["conversation_id"], "message": "which thread?"}, model=model,
+                             check=lambda msgs: seen.append(msgs) or {"content": "NO"})
+        self.assertEqual(out["reply"], "Waxed thread is stronger.")
+        self.assertIn("Waxed thread is stronger.", seen[0][0]["content"])
+
+    def test_tidy_duplicates_and_stage_changes(self):
+        p = self.project()
+        a = ok("POST", "milestones", {"project_id": p["id"], "title": "Prep"})
+        b = ok("POST", "milestones", {"project_id": p["id"], "title": "Make"})
+        a2 = ok("POST", "milestones", {"project_id": p["id"], "title": "prep"})
+        t1 = ok("POST", "tasks", {"project_id": p["id"], "milestone_id": a["id"], "title": "Cut leather", "description": "3 mm veg tan"})
+        ok("PUT", "tasks/" + t1["id"], {"status": "in_progress"})
+        ok("POST", "tasks", {"project_id": p["id"], "milestone_id": a2["id"], "title": "Cut leather"})
+        ok("POST", "tasks", {"project_id": p["id"], "milestone_id": a2["id"], "title": "Mark lines"})
+        model = fake_model([{"content": "", "tool_calls": [
+            {"function": {"name": "propose_tidy_plan", "arguments": {}}},
+            {"function": {"name": "propose_stage_update", "arguments": {"stage": "Make", "title": "Stitch and finish"}}},
+        ]}, {"content": "Two cards."}])
+        out = exploreai.chat({"role": "project", "entity_type": "project", "entity_id": p["id"], "message": "tidy"}, model=model)
+        self.assertEqual([x["summary"] for x in out["proposals"]],
+                         ["Tidy the plan: merge 1 duplicate stage and remove 1 duplicate task", "Change the stage “Make” to “Stitch and finish”"])
+        for prop in out["proposals"]:
+            exploreai.decide(prop["id"], True)
+        s = ok("GET", "state")
+        self.assertEqual(sorted(m["title"] for m in s["milestones"]), ["Prep", "Stitch and finish"])
+        self.assertEqual(sorted((t["title"], t["milestone_id"]) for t in s["tasks"]), [("Cut leather", a["id"]), ("Mark lines", a["id"])])
+        self.assertEqual(next(t for t in s["tasks"] if t["title"] == "Cut leather")["id"], t1["id"], "the one in progress stays")
+        # nothing left to tidy is refused; removing a stage moves its tasks
+        model = fake_model([{"content": "", "tool_calls": [
+            {"function": {"name": "propose_tidy_plan", "arguments": {}}},
+            {"function": {"name": "propose_stage_update", "arguments": {"stage": "Prep", "remove": True, "move_tasks_to": "Stitch and finish"}}},
+        ]}, {"content": "ok"}])
+        out = exploreai.chat({"conversation_id": out["conversation_id"], "message": "more"}, model=model)
+        self.assertEqual([x["kind"] for x in out["proposals"]], ["stage_update"])
+        self.assertIn("no duplicate stages", model.seen[1][-2]["content"])
+        exploreai.decide(out["proposals"][0]["id"], True)
+        s = ok("GET", "state")
+        self.assertEqual([m["id"] for m in s["milestones"]], [b["id"]])
+        self.assertTrue(all(t["milestone_id"] == b["id"] for t in s["tasks"]))
 
     def test_model_down_is_reported_not_raised(self):
         events = []
