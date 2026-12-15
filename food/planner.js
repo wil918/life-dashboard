@@ -1,0 +1,481 @@
+// Weekly food and gym planner: the pure part (no DOM, no fetch), so node can test it.
+//
+// A week runs Sunday to Saturday, like the Food project's plans. Days are 0 (Sun) .. 6
+// (Sat), times are minutes from midnight, and day -1 is the Saturday before the week:
+// that is when the big food shop happens, ready for the Sunday cook.
+//
+// planWeek() takes the week's choices (normal or busy, any swapped meals) and what is
+// already in the timetable, and returns the events to show (work, gym, cooking,
+// shopping), the meals of each day and the shopping list.
+
+export const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const LONG_DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+export const MEAL_SLOTS = ["breakfast", "lunch", "dinner"];
+
+// How full the gym is (0..100) by hour of day. Nobody has measured the user's gym, so
+// this is the typical pattern the Food project wrote down: packed on weekdays 17:00 to
+// 19:30 (Mondays and Tuesdays worst), busy late morning at weekends, quiet before 7:30,
+// after 20:30 and on weekday early afternoons.
+export const DEFAULT_BUSYNESS = {
+  weekday: [0, 0, 0, 0, 0, 0, 20, 30, 45, 35, 30, 35, 45, 30, 30, 35, 55, 85, 95, 75, 40, 25, 15, 0],
+  sat: [0, 0, 0, 0, 0, 0, 0, 0, 30, 55, 80, 85, 70, 55, 45, 40, 35, 30, 25, 20, 0, 0, 0, 0],
+  sun: [0, 0, 0, 0, 0, 0, 0, 0, 25, 45, 70, 75, 65, 55, 45, 40, 40, 35, 30, 25, 0, 0, 0, 0],
+  monTueExtra: 10, // added on Mon and Tue evenings, 17:00-20:00
+};
+
+export const DEFAULT_SETTINGS = {
+  people: 1,
+  gymTravel: 15, // minutes each way
+  gymChange: 15, // shower and change after, before the next thing
+  gymHours: { weekday: [360, 1320], sat: [480, 1200], sun: [480, 1200] },
+  earliest: 420, // nothing starts before 7:00
+  dinnerAt: 1170, // 19:30 on a normal day
+  weekendCookFrom: 900, // Sunday cook from 15:00
+  shopAt: 540, shopMinutes: 75, // Saturday 9:00, there and back
+  busyness: DEFAULT_BUSYNESS,
+};
+
+export const WORK = { start: 600, end: 1200 }; // busy week: 10am to 8pm, at least
+export const WORK_DAYS = [1, 2, 3, 4, 5]; // Mon..Fri
+
+// ---------- dates ----------
+/** The Sunday that starts the week holding `d`. */
+export function weekStartOf(d) {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  x.setDate(x.getDate() - x.getDay());
+  return x;
+}
+export function isoDate(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+export function addDays(d, n) { const x = new Date(d); x.setDate(x.getDate() + n); return x; }
+export function hm(min) { return `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`; }
+export function toMin(s) { const [h, m] = String(s).split(":").map(Number); return h * 60 + (m || 0); }
+/** Local ISO datetime for day d of the week starting `start`, at `min` minutes. */
+export function isoAt(start, d, min) { return `${isoDate(addDays(start, d))}T${hm(min)}:00`; }
+
+/** Timetable commitments (ISO local datetimes) -> blocks {day, start, end} inside the week (day -1..6). */
+export function commitmentsToBlocks(list, start) {
+  const out = [];
+  for (const c of list || []) {
+    const s = new Date(c.start), e = new Date(c.end);
+    if (isNaN(s) || isNaN(e) || e <= s) continue;
+    for (let d = -1; d < 7; d++) { // split anything that runs over midnight
+      const day0 = addDays(start, d), day1 = addDays(start, d + 1);
+      if (e <= day0 || s >= day1) continue;
+      const a = Math.max(0, Math.round((s - day0) / 60000)), b = Math.min(1440, Math.round((e - day0) / 60000));
+      if (b > a) out.push({ day: d, start: a, end: b, title: c.title || "Busy", kind: "class" });
+    }
+  }
+  return out;
+}
+
+// ---------- free time ----------
+function overlaps(blocks, day, a, b) {
+  return blocks.some((x) => x.day === day && x.start < b && x.end > a);
+}
+const dow = (day) => ((day % 7) + 7) % 7;
+function hoursFor(settings, day) {
+  const d = dow(day);
+  return d === 6 ? settings.gymHours.sat : d === 0 ? settings.gymHours.sun : settings.gymHours.weekday;
+}
+/** Crowd level 0..100 at minute t of a day. */
+function crowdAt(settings, day, t) {
+  const b = settings.busyness || DEFAULT_BUSYNESS, d = dow(day), h = Math.floor(t / 60);
+  const c = d === 6 ? b.sat : d === 0 ? b.sun : b.weekday;
+  let v = c[h] ?? 50;
+  if ((d === 1 || d === 2) && h >= 17 && h < 20) v += b.monTueExtra || 0;
+  return v;
+}
+/** Average crowd level over [a, b) minutes on that day. */
+export function crowd(settings, day, a, b) {
+  let sum = 0, n = 0;
+  for (let t = a; t < b; t += 15) { sum += crowdAt(settings, day, t); n++; }
+  return n ? sum / n : 0;
+}
+
+/** Quietest free gym slot of `minutes` on one day, or null. */
+export function bestGymSlot(settings, blocks, day, minutes) {
+  const [open, close] = hoursFor(settings, day);
+  const tr = settings.gymTravel, after = tr + (settings.gymChange || 0);
+  let best = null;
+  for (let s = Math.max(open, settings.earliest + tr); s + minutes <= close; s += 15) {
+    if (overlaps(blocks, day, s - tr, s + minutes + after)) continue;
+    let score = crowd(settings, day, s, s + minutes);
+    if (s < 480) score += 5; // an early alarm is a small cost
+    if (s + minutes > 1290) score += 8; // finishing after 21:30 costs sleep
+    if (!best || score < best.score) best = { day, start: s, end: s + minutes, score };
+  }
+  return best;
+}
+
+function combos(n, k, start = 0, acc = [], out = []) {
+  if (acc.length === k) { out.push(acc.slice()); return out; }
+  for (let i = start; i < n; i++) { acc.push(i); combos(n, k, i + 1, acc, out); acc.pop(); }
+  return out;
+}
+const isLower = (s) => /lower|leg/i.test(s.name || "");
+
+/**
+ * Days and times for the sessions, in their order: quiet times, spread through the week,
+ * never two lower-body days back to back.
+ */
+export function scheduleGym(settings, blocks, sessions) {
+  if (!sessions.length) return [];
+  const longest = Math.max(...sessions.map((s) => s.minutes));
+  const perDay = [];
+  for (let d = 0; d < 7; d++) perDay.push(bestGymSlot(settings, blocks, d, longest));
+  const days = perDay.map((s, d) => (s ? d : -1)).filter((d) => d >= 0);
+  const k = Math.min(sessions.length, days.length);
+  let best = null;
+  for (const c of combos(days.length, k)) {
+    const pick = c.map((i) => days[i]);
+    let score = pick.reduce((t, d) => t + perDay[d].score, 0);
+    for (let i = 1; i < pick.length; i++) {
+      const gap = pick[i] - pick[i - 1];
+      if (gap === 1) score += isLower(sessions[i]) && isLower(sessions[i - 1]) ? 1000 : 12;
+      else if (gap === 2 && k <= 2) score += 6; // two sessions a week: further apart is better
+    }
+    if (!best || score < best.score) best = { pick, score };
+  }
+  if (!best) return [];
+  return best.pick.map((d, i) => {
+    const s = sessions[i], slot = bestGymSlot(settings, blocks, d, s.minutes);
+    return { kind: "gym", day: d, start: slot.start, end: slot.end, title: s.short || s.name, crowd: Math.round(crowd(settings, d, slot.start, slot.end)), session: s };
+  });
+}
+
+/** First free slot of `minutes` on `day`, searching from `from` towards `to` (either direction). */
+export function freeSlot(blocks, day, minutes, from, to) {
+  const step = from <= to ? 15 : -15;
+  for (let s = from; step > 0 ? s + minutes <= to : s >= to; s += step) {
+    if (!overlaps(blocks, day, s, s + minutes)) return { day, start: s, end: s + minutes };
+  }
+  return null;
+}
+
+// ---------- meals ----------
+const PORTION = / \(portion of batch recipe\)$/i;
+const norm = (s) => String(s || "").toLowerCase().replace(/\([^)]*\)/g, "").replace(/\s+/g, " ").trim();
+
+/** The meals of each day: the plan's, with the week's swaps on top. */
+export function weekMeals(plan, overrides = {}) {
+  const out = [];
+  for (let d = 0; d < 7; d++) {
+    const base = (plan.days || []).find((x) => x.day === d) || {};
+    const o = (overrides || {})[d] || {};
+    out.push({
+      day: d,
+      breakfast: o.breakfast ?? base.breakfast ?? null,
+      lunch: o.lunch ?? base.lunch ?? null,
+      dinner: o.dinner ?? base.dinner ?? null,
+      snacks: o.snacks ?? base.snacks ?? [],
+    });
+  }
+  return out;
+}
+
+/** Batch recipes a dish is built from ("Chilli with rice" -> the chilli pot and the rice). */
+export function batchesOf(recipe, byName) {
+  return (recipe.ingredients || []).filter((g) => g.unit === "portion" || PORTION.test(g.item))
+    .map((g) => byName[norm(g.item.replace(PORTION, ""))]).filter(Boolean);
+}
+
+/**
+ * Cook sessions for the week: the plan's, plus any batch a swapped-in dish needs that the
+ * plan doesn't cook (added to the Sunday cook).
+ */
+export function weekCooks(plan, meals, recipes) {
+  const byId = Object.fromEntries(recipes.map((r) => [r.id, r]));
+  const byName = Object.fromEntries(recipes.map((r) => [norm(r.name), r]));
+  const cooks = (plan.cooks || []).map((c) => ({ ...c, recipes: c.recipes.filter((id) => byId[id]) }));
+  const cooked = new Set(cooks.flatMap((c) => c.recipes));
+  for (const m of meals) {
+    for (const id of [m.breakfast, m.lunch, m.dinner, ...(m.snacks || [])]) {
+      const r = byId[id];
+      if (!r) continue;
+      for (const b of batchesOf(r, byName)) {
+        if (cooked.has(b.id)) continue;
+        let c = cooks.find((x) => x.day === 0);
+        if (!c) { c = { day: 0, recipes: [] }; cooks.unshift(c); }
+        c.recipes.push(b.id); cooked.add(b.id);
+      }
+    }
+  }
+  return cooks.filter((c) => c.recipes.length);
+}
+
+/** One cook session's length: dishes share the oven and hob, so not simply the sum. */
+export function cookMinutes(recipes) {
+  const m = recipes.map((r) => Number(r.minutes) || 20);
+  if (!m.length) return 0;
+  const sum = m.reduce((a, b) => a + b, 0);
+  return Math.max(15, Math.ceil(Math.max(Math.max(...m), sum * 0.6) / 15) * 15);
+}
+
+/**
+ * Shopping: every cooked recipe in full, plus one serving of each dish eaten that isn't
+ * cooked in a session (porridge, snacks, the extras on a reheated portion), all scaled
+ * by the plan's factor. Portions of batch recipes aren't bought, the batch is.
+ * Cupboard staples aren't dropped: they come last, flagged "staple", to check at home.
+ */
+export function shoppingList(cooks, meals, recipes, scale = 1, staples = [], products = null) {
+  const byId = Object.fromEntries(recipes.map((r) => [r.id, r]));
+  const cooked = new Set(cooks.flatMap((c) => c.recipes));
+  const map = new Map();
+  const add = (r, mult, day) => {
+    for (const g of r.ingredients || []) {
+      if (g.unit === "portion" || PORTION.test(g.item || "")) continue;
+      const item = String(g.item || "").trim();
+      if (!item) continue;
+      const unit = g.unit || "";
+      const key = norm(item) + "|" + unit;
+      const cur = map.get(key) || { key, item, unit, qty: 0, aisle: (g.aisle || "other").toLowerCase(), for: new Set(), firstUsed: 7 };
+      cur.qty += (Number(g.qty) || 0) * mult * scale;
+      cur.firstUsed = Math.min(cur.firstUsed, day);
+      cur.for.add(r.name);
+      map.set(key, cur);
+    }
+  };
+  for (const c of cooks) for (const id of c.recipes) if (byId[id]) add(byId[id], 1, c.day);
+  for (const m of meals) {
+    for (const id of [m.breakfast, m.lunch, m.dinner, ...(m.snacks || [])]) {
+      const r = byId[id];
+      if (r && !cooked.has(id)) add(r, 1 / Math.max(1, Number(r.servings) || 1), m.day);
+    }
+  }
+  const st = staples.map(norm).filter(Boolean);
+  const isStaple = (it) => { const n = norm(it); return st.some((s) => n === s || n.startsWith(s + " ") || s.startsWith(n + " ")); };
+  const order = ["veg", "fruit", "meat", "fish", "dairy", "bakery", "dry", "tins", "frozen", "other"];
+  const list = [...map.values()].map((x) => {
+    const product = products ? findProduct(x.item, products) : null;
+    const staple = product ? !!product.cupboard_staple : isStaple(x.item);
+    return { ...x, qty: roundQty(x.qty, x.unit), for: [...x.for], staple, product };
+  });
+  if (products) assignStores(list);
+  const rank = (x) => (x.staple ? 100 : 0) + ((order.indexOf(x.aisle) + 100) % 100);
+  list.sort((a, b) => rank(a) - rank(b) || a.item.localeCompare(b.item));
+  return list;
+}
+// ---------- products and stores (the Food project's extras file) ----------
+const stem = (w) => w.replace(/(oes|es|s)$/, (m) => (m === "oes" ? "o" : ""));
+const words = (s) => norm(s).replace(/[^a-z0-9% ]/g, " ").split(/\s+/).filter(Boolean).map(stem);
+/** The product an ingredient is bought as: every word of the shorter name is in the longer one. */
+export function findProduct(item, products) {
+  const a = words(item);
+  let best = null;
+  for (const p of products) {
+    const b = words(p.name);
+    const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+    if (short.length && short.every((w) => long.includes(w)) && (!best || b.length < best.n)) best = { p, n: b.length };
+  }
+  return best ? best.p : null;
+}
+const lidlStocks = (p) => /^stocked/i.test(String(p.lidl || ""));
+/**
+ * Where each item is bought, as the Food project does it: Lidl for the big Saturday shop;
+ * perishables first eaten Thursday or later from the Co-op on a Wednesday top-up, so
+ * nothing goes off; what Lidl doesn't stock from Sainsbury's. Packs and prices from the
+ * product's pack size (Sainsbury's prices stand in for Lidl's, which aren't online).
+ */
+export function assignStores(list) {
+  for (const x of list) {
+    const p = x.product;
+    if (!p) { x.store = "Lidl"; continue; }
+    if (p.perishable && x.firstUsed >= 4 && p.coop) x.store = "Co-op";
+    else if (lidlStocks(p)) x.store = "Lidl";
+    else x.store = "Sainsbury's";
+    const src = x.store === "Co-op" ? p.coop : p.sainsburys;
+    const pack = src && Number(src.pack_g_or_ml);
+    if (pack && (x.unit === "g" || x.unit === "ml") && x.qty) {
+      x.packs = Math.max(1, Math.ceil(x.qty / pack - 0.08)); // a few % short of a pack is fine
+      const price = Number(src.price_gbp) || Number((String(src.price || "").match(/£([\d.]+)/) || [])[1]);
+      if (price) x.price = Math.round(price * x.packs * 100) / 100;
+      x.packSize = pack;
+    }
+  }
+}
+export const STORE_ORDER = ["Lidl", "Sainsbury's", "Co-op"];
+
+function roundQty(q, unit) {
+  if (!q) return 0;
+  if (unit === "g" || unit === "ml") return q >= 100 ? Math.ceil(q / 10) * 10 : Math.ceil(q);
+  return Math.ceil(q - 0.05); // eggs, tins, jars: whole ones
+}
+
+export function qtyText(x) {
+  if (!x.qty) return "";
+  if ((x.unit === "g" || x.unit === "ml") && x.qty >= 1000) return `${Math.round(x.qty / 100) / 10} ${x.unit === "g" ? "kg" : "l"}`;
+  // "9 egg large free range eggs" reads badly: leave the unit out when the item names it
+  const unit = !x.unit || words(x.item).includes(stem(x.unit.toLowerCase())) ? "" : (x.unit.length > 2 ? " " : "") + x.unit;
+  return `${x.qty}${unit}`;
+}
+export function listText(items) {
+  return items.map((x) => `- ${qtyText(x) ? qtyText(x) + " " : ""}${x.item}`).join("\n");
+}
+
+// ---------- the whole week ----------
+/**
+ * week: { busy, workStart, workEnd, meals: {day: {slot: id}}, have: {key: true} }
+ * library: { recipes, plans: { normal, busy }, gym: { normal, busy }, staples }
+ * commitments: timetable entries (already without this planner's own)
+ */
+export function planWeek({ start, week, library, commitments, settings }) {
+  settings = { ...DEFAULT_SETTINGS, ...(settings || {}) };
+  const busy = !!week.busy;
+  const mode = busy ? "busy" : "normal";
+  const recipes = library.recipes || [];
+  const byId = Object.fromEntries(recipes.map((r) => [r.id, r]));
+  const fplan = (library.plans && library.plans[mode]) || { cooks: [], days: [], scale: 1 };
+  const events = [];
+  const blocks = commitmentsToBlocks(commitments, start);
+  if (busy) {
+    const ws = Math.min(WORK.start, week.workStart ?? WORK.start), we = Math.max(WORK.end, week.workEnd ?? WORK.end);
+    for (const d of WORK_DAYS) events.push({ kind: "work", day: d, start: ws, end: we, title: "Work" });
+  }
+  const taken = () => blocks.concat(events);
+  const workEnd = (d) => events.find((e) => e.kind === "work" && e.day === d)?.end;
+
+  const meals = weekMeals(fplan, week.meals);
+  const cooks = weekCooks(fplan, meals, recipes);
+
+  // the big shop: the Saturday before, first thing (quiet, and fresh for the Sunday cook)
+  const shop = freeSlot(taken(), -1, settings.shopMinutes, settings.shopAt, 1200) || freeSlot(taken(), -1, settings.shopMinutes, settings.shopAt, settings.earliest);
+  if (shop) events.push({ kind: "shop", ...shop, title: "Food shop" });
+
+  const shopping = shoppingList(cooks, meals, recipes, fplan.scale || 1, library.staples || [], library.products || null);
+  for (const x of shopping) x.have = !!(week.have && week.have[x.key]);
+
+  for (const c of cooks) {
+    const rs = c.recipes.map((id) => byId[id]);
+    const mins = cookMinutes(rs);
+    const title = rs.length > 2 ? `Cook: ${rs.length} dishes` : `Cook ${rs.map((r) => r.name).join(" + ")}`;
+    let slot;
+    const d = c.day;
+    if (d === 0 || d === 6) {
+      slot = freeSlot(taken(), d, mins, settings.weekendCookFrom, 1320) || freeSlot(taken(), d, mins, settings.weekendCookFrom, 600);
+    } else if (workEnd(d) != null) {
+      slot = freeSlot(taken(), d, mins, workEnd(d) + 15, 1395);
+    } else {
+      const want = Math.floor((settings.dinnerAt - mins) / 15) * 15;
+      slot = freeSlot(taken(), d, mins, want, 1380) || freeSlot(taken(), d, mins, want, settings.earliest);
+    }
+    if (slot) events.push({ kind: "cook", ...slot, title, recipes: c.recipes });
+  }
+
+  // a midweek top-up for fresh things eaten Thursday on (only with the store data)
+  if (shopping.some((x) => x.store === "Co-op" && !(week.have && week.have[x.key]))) {
+    const d = 3, we = workEnd(d);
+    const top = freeSlot(taken(), d, 30, we != null ? we + 15 : 1050, 1290) || freeSlot(taken(), d, 30, 1050, 600);
+    if (top) events.push({ kind: "shop", ...top, title: "Co-op top-up", store: "Co-op" });
+  }
+
+  // gym last: the quiet time that's left
+  const sessions = (library.gym && library.gym[mode]) || [];
+  const gym = scheduleGym(settings, taken(), sessions);
+  events.push(...gym);
+
+  events.sort((a, b) => a.day - b.day || a.start - b.start);
+  return { events, blocks, meals, cooks, shopping, scale: fplan.scale || 1, missedGym: sessions.length - gym.length, mode };
+}
+
+// ---------- the Food project's export ----------
+const slug = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "x";
+
+/** Split "A, B, Salmon, potato and broccoli traybake" into recipe ids, longest names first. */
+export function matchNames(text, recipes) {
+  const sorted = recipes.slice().sort((a, b) => b.name.length - a.name.length);
+  const out = [];
+  let s = String(text || "").trim();
+  while (s) {
+    s = s.replace(/^[,\s]+/, "").replace(/^and\s+/i, "");
+    if (!s) break;
+    const r = sorted.find((x) => s.toLowerCase().startsWith(x.name.toLowerCase()));
+    if (r) { out.push(r.id); s = s.slice(r.name.length); continue; }
+    const i = s.indexOf(","); // not a recipe we know: skip that piece
+    s = i < 0 ? "" : s.slice(i + 1);
+  }
+  return out;
+}
+
+/** The plan text ("Cook sessions: Sunday: …; Day by day (…): Sun: a / b / c / d, e; …") -> structure. */
+export function parsePlanText(text, recipes) {
+  const t = String(text || "");
+  const scale = Number((t.match(/scaled x\s*([\d.]+)/i) || [])[1]) || 1;
+  const cooks = [];
+  const cs = t.match(/Cook sessions:\s*(.*?)\.\s*Day by day/is);
+  if (cs) {
+    for (const part of cs[1].split(";")) {
+      const m = part.trim().match(/^(\w+)(?:\s+(\w+))?:\s*(.*)$/s);
+      if (!m) continue;
+      const day = LONG_DAYS.indexOf(m[1].toLowerCase());
+      if (day < 0) continue;
+      cooks.push({ day, when: m[2] || null, recipes: matchNames(m[3], recipes) });
+    }
+  }
+  const days = [];
+  const dd = t.match(/Day by day[^:]*:\s*(.*)$/is);
+  if (dd) {
+    const re = /(Sun|Mon|Tue|Wed|Thu|Fri|Sat):\s*(.*?)(?=;\s*(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat):|\.\s+[A-Z]|$)/gs;
+    for (const m of dd[1].matchAll(re)) {
+      const [b, l, dn, sn] = m[2].split(" / ").map((x) => x.trim());
+      const one = (x) => matchNames(x, recipes)[0] || null;
+      days.push({ day: DAY_NAMES.indexOf(m[1]), breakfast: one(b), lunch: one(l), dinner: one(dn), snacks: matchNames(sn, recipes) });
+    }
+  }
+  return { scale, cooks, days };
+}
+
+/** "Upper A (Mon) - chest and back, heavier" -> "Upper A". */
+export const shortSession = (n) => String(n || "").split(" - ")[0].replace(/\s*\((mon|tue|wed|thu|fri|sat|sun)\w*\)\s*/i, " ").trim();
+
+/** The extras file: products (pack sizes, prices, which store stocks them) and stores. */
+export function importExtras(data) {
+  return {
+    products: (data.products && data.products.items) || [],
+    stores: data.stores || [],
+  };
+}
+export const isExtras = (data) => !!(data && (data.products || data.stores) && !data.recipes);
+
+/** Turn the Food project's food-export.json into the planner's library and settings. */
+export function importExport(data) {
+  const recipes = (data.recipes || []).map((r, i) => ({
+    id: r.id || slug(r.name) + "-" + i,
+    name: r.name || `Recipe ${i + 1}`,
+    minutes: Number(r.minutes) || 0,
+    servings: Number(r.servings) || 1,
+    meal: r.meal || "dinner",
+    tags: (r.tags || []).map((t) => String(t).toLowerCase()),
+    ingredients: (r.ingredients || []).map((g) => (typeof g === "string"
+      ? { item: g, qty: 0, unit: "", aisle: "other" }
+      : { item: g.item || g.name || "", qty: Number(g.qty) || 0, unit: g.unit || "", aisle: (g.aisle || "other").toLowerCase() })),
+    method: r.method || "",
+    macros: r.macros || null,
+  }));
+  const plan = (p) => (p && typeof p === "object" ? p : parsePlanText(p, recipes));
+  const sess = (l) => (l || []).map((s) => ({ name: s.name || "Session", short: shortSession(s.name), minutes: Number(s.minutes) || 60, exercises: s.exercises || [] }));
+  const g = data.gym || {};
+  const hours = (s, dflt) => (typeof s === "string" && /\d{1,2}:\d\d\s*-\s*\d{1,2}:\d\d/.test(s) ? s.split("-").map((x) => toMin(x.trim())) : dflt);
+  const oh = g.opening_hours || {};
+  return {
+    library: {
+      recipes,
+      plans: { normal: plan(data.food_plans?.normal), busy: plan(data.food_plans?.busy) },
+      gym: { normal: sess(g.normal), busy: sess(g.busy), home: sess(g.home) },
+      staples: (data.shopping && data.shopping.pantry_staples_always_have) || [],
+      shop: (data.shopping && data.shopping.preferred_shop) || "",
+      gymName: g.gym_name || "",
+      importedAt: Date.now(),
+    },
+    settings: {
+      people: Number(data.people) || 1,
+      gymTravel: g.travel_minutes != null ? Number(g.travel_minutes) : DEFAULT_SETTINGS.gymTravel,
+      gymHours: {
+        weekday: hours(oh.weekdays, DEFAULT_SETTINGS.gymHours.weekday),
+        sat: hours(oh.sat, DEFAULT_SETTINGS.gymHours.sat),
+        sun: hours(oh.sun, DEFAULT_SETTINGS.gymHours.sun),
+      },
+    },
+  };
+}

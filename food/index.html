@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Food and gym</title>
+<script src="../shared/theme.js"></script>
+<link rel="stylesheet" href="food.css">
+</head>
+<body class="food-page">
+<header class="top">
+  <h1><a id="homeLink" href="../index.html" title="Back to homepage" target="_top">Food &amp; gym</a></h1>
+  <div class="week-nav">
+    <button type="button" class="key" id="prevWeek" title="Previous week" aria-label="Previous week">‹</button>
+    <span id="weekLabel" class="week-label">—</span>
+    <button type="button" class="key" id="nextWeek" title="Next week" aria-label="Next week">›</button>
+    <button type="button" class="link" id="thisWeek">This week</button>
+  </div>
+  <div class="mode">
+    <span class="mode-name" id="modeNormal">Normal</span>
+    <button type="button" class="slide" id="busyToggle" role="switch" aria-checked="false" aria-label="Busy week"><span></span></button>
+    <span class="mode-name" id="modeBusy">Busy</span>
+    <label class="work" id="workHours" hidden>Work
+      <input type="time" id="workStart" step="900" max="10:00" value="10:00"> to
+      <input type="time" id="workEnd" step="900" min="20:00" value="20:00">
+    </label>
+  </div>
+  <nav class="tabs"><a href="#week" class="active">Week</a><a href="#library">Library</a></nav>
+</header>
+
+<main>
+  <section class="tab active" id="tab-week">
+    <div class="board">
+      <div class="timetable" id="timetable" aria-label="This week's timetable"></div>
+      <aside class="side">
+        <div class="panel detail" id="detail" hidden></div>
+        <div class="panel">
+          <div class="panel-head"><h2>Shopping list</h2><span class="count" id="shopCount"></span></div>
+          <ol class="shop" id="shopList"></ol>
+          <div class="actions">
+            <button type="button" class="key orange" id="shopTask">Make shopping a task</button>
+            <span class="status" id="shopStatus"></span>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Timetable</h2></div>
+          <p class="sub" id="ttNote">Gym, cooking and work go into your timetable, so the task scheduler plans around them.</p>
+          <div class="actions">
+            <button type="button" class="key dark" id="sendPlan">Send week to timetable</button>
+            <span class="status" id="sendStatus"></span>
+          </div>
+        </div>
+      </aside>
+    </div>
+    <div class="meals" id="meals"></div>
+  </section>
+
+  <section class="tab" id="tab-library">
+    <div class="lib">
+      <div class="panel wide">
+        <div class="panel-head"><h2>Recipes</h2><span class="count" id="recipeCount"></span></div>
+        <p class="sub" id="libEmpty">Nothing imported yet.</p>
+        <p class="sub" id="libSource"></p>
+        <ol class="recipes" id="recipes"></ol>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Gym</h2></div>
+        <div class="gymplans" id="gymPlans"></div>
+        <h3>How busy the gym gets</h3>
+        <div class="crowd" id="crowd"></div>
+        <p class="sub">Sessions go where these bars are lowest. This is a typical gym's pattern, not yours: nobody has measured your gym yet.</p>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Import from the Food project</h2></div>
+        <p class="sub">Pick <b>food-export.json</b> and <b>food-export-extras.json</b> together, or paste one below. It replaces the recipes, plans and gym sessions; your weeks and swaps stay.</p>
+        <input type="file" id="importFile" accept=".json,application/json" multiple>
+        <textarea id="importText" rows="6" placeholder='{ "recipes": [ … ], "gym": { … } }'></textarea>
+        <div class="actions">
+          <button type="button" class="key dark" id="importBtn">Import</button>
+          <span class="status" id="importStatus"></span>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

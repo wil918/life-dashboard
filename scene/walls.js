@@ -15,6 +15,12 @@ export const STATIONS = {
     screen: new THREE.Vector3(-6.853, 1.55, 4.0), rotY: Math.PI / 2, pxW: 1120, pxH: 739, metresW: 2.0,
     eye: new THREE.Vector3(-4.9, 1.6, 4.0), yaw: Math.PI / 2,
   },
+  // left wall towards the back: white enamel planner board (tools/build_room.py FOOD)
+  food: {
+    url: "food/index.html?wall=planner", label: "Food & gym",
+    screen: new THREE.Vector3(-6.842, 1.55, 7.07), rotY: Math.PI / 2, pxW: 1440, pxH: 840, metresW: 1.8,
+    eye: new THREE.Vector3(-5.3, 1.6, 7.07), yaw: Math.PI / 2,
+  },
   mail: {
     url: "mail/?wall=braun", label: "Mail",
     screen: new THREE.Vector3(6.823, 1.55, 4.6), rotY: -Math.PI / 2, pxW: 1120, pxH: 710, metresW: 1.64,

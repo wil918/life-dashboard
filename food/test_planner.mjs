@@ -1,0 +1,149 @@
+// node food/test_planner.mjs
+// A small made-up export in the same shape as the Food project's food-export.json.
+import assert from "node:assert/strict";
+import {
+  planWeek, weekStartOf, isoDate, hm, importExport, importExtras, isExtras, crowd, parsePlanText,
+  findProduct, qtyText, shortSession, DEFAULT_SETTINGS, WORK,
+} from "./planner.js";
+
+const g = (item, qty, unit, aisle) => ({ item, qty, unit, aisle });
+const portion = (name, qty = 1) => g(`${name} (portion of batch recipe)`, qty, "portion", "other");
+const EXPORT = {
+  people: 1,
+  recipes: [
+    { name: "Big pot chilli", minutes: 50, servings: 6, meal: "dinner", tags: ["batch"], ingredients: [g("5% fat beef mince", 1000, "g", "meat"), g("chopped tomatoes (tinned)", 800, "g", "dry"), g("olive oil", 10, "g", "dry")] },
+    { name: "Batch rice", minutes: 20, servings: 6, meal: "dinner", tags: ["batch"], ingredients: [g("basmati rice (dry)", 450, "g", "dry")] },
+    { name: "Chilli with rice", minutes: 5, servings: 1, meal: "dinner", ingredients: [portion("Big pot chilli"), portion("Batch rice"), g("fat free Greek style yogurt", 30, "g", "dairy")] },
+    { name: "Salmon, potato and broccoli traybake", minutes: 30, servings: 2, meal: "dinner", ingredients: [g("salmon fillets", 240, "g", "fish"), g("baby potatoes", 400, "g", "veg")] },
+    { name: "Dal", minutes: 35, servings: 6, meal: "dinner", tags: ["batch"], ingredients: [g("red lentils (dry)", 400, "g", "dry")] },
+    { name: "Dal with rice", minutes: 5, servings: 1, meal: "dinner", ingredients: [portion("Dal"), portion("Batch rice")] },
+    { name: "Eggs on toast", minutes: 8, servings: 1, meal: "breakfast", ingredients: [g("large free range eggs", 2, "egg", "dairy"), g("wholemeal bread", 72, "g", "other")] },
+    { name: "Porridge", minutes: 6, servings: 1, meal: "breakfast", ingredients: [g("porridge oats", 60, "g", "dry")] },
+    { name: "Yogurt and berries", minutes: 1, servings: 1, meal: "snack", ingredients: [g("fat free Greek style yogurt", 200, "g", "dairy")] },
+  ],
+  food_plans: {
+    normal: "Cook sessions: Sunday: Big pot chilli, Batch rice; Tuesday: Salmon, potato and broccoli traybake. Day by day (breakfast / lunch / dinner / snacks): Sun: Eggs on toast / Chilli with rice / Chilli with rice / Yogurt and berries; Mon: Porridge / Chilli with rice / Chilli with rice / Yogurt and berries; Tue: Porridge / Chilli with rice / Salmon, potato and broccoli traybake / Yogurt and berries; Wed: Porridge / Salmon, potato and broccoli traybake / Chilli with rice / Yogurt and berries; Thu: Porridge / Chilli with rice / Chilli with rice / Yogurt and berries; Fri: Porridge / Chilli with rice / Chilli with rice / Yogurt and berries; Sat: Eggs on toast / Chilli with rice / Chilli with rice / Yogurt and berries. Every portion in this plan is scaled x1.5 from the recipe amounts. Fixed days: Sunday.",
+    busy: "One cook on Sunday. Cook sessions: Sunday: Big pot chilli, Batch rice; Thursday evening: Salmon, potato and broccoli traybake. Day by day (breakfast / lunch / dinner / snacks): Sun: Porridge / Chilli with rice / Chilli with rice / Yogurt and berries; Mon: Porridge / Chilli with rice / Chilli with rice / ; Tue: Porridge / Chilli with rice / Chilli with rice / ; Wed: Porridge / Chilli with rice / Chilli with rice / ; Thu: Porridge / Chilli with rice / Salmon, potato and broccoli traybake / ; Fri: Porridge / Salmon, potato and broccoli traybake / Chilli with rice / ; Sat: Eggs on toast / Chilli with rice / Chilli with rice / Yogurt and berries. Every portion is scaled x1.45 from the recipe amounts.",
+  },
+  gym: {
+    opening_hours: { weekdays: "06:00-22:00", sat: "08:00-20:00", sun: "08:00-20:00" },
+    travel_minutes: 15,
+    normal: [{ name: "Upper A (Mon) - chest and back", minutes: 65, exercises: ["Lat pulldown 3 x 8"] }, { name: "Lower A (Tue) - quads", minutes: 65 }, { name: "Upper B (Thu)", minutes: 70 }, { name: "Lower B (Sat) - hamstrings", minutes: 60 }],
+    busy: [{ name: "Busy day 1 - full body", minutes: 40 }, { name: "Busy day 2 - full body", minutes: 40 }],
+  },
+  shopping: { pantry_staples_always_have: ["olive oil", "basmati rice"] },
+};
+const EXTRAS = {
+  products: { items: [
+    { name: "Salmon fillets", perishable: true, sainsburys: { pack_g_or_ml: 480, price_gbp: 9.75 }, coop: { pack_g_or_ml: 220, price: "£4.90" }, lidl: "stocked, price on shelf" },
+    { name: "5% fat beef mince", perishable: true, sainsburys: { pack_g_or_ml: 500, price_gbp: 5.19 }, coop: null, lidl: "stocked, about the same" },
+    { name: "Fat free Greek style yogurt", perishable: true, sainsburys: { pack_g_or_ml: 1000, price_gbp: 1.85 }, coop: null, lidl: "stocked" },
+    { name: "Red lentils", perishable: false, sainsburys: { pack_g_or_ml: 1000, price_gbp: 2.6 }, lidl: "not stocked / not checked" },
+    { name: "Olive oil", perishable: false, cupboard_staple: true, lidl: "stocked" },
+    { name: "Free range eggs (58g each)", perishable: true, sainsburys: { pack_g_or_ml: 696, price_gbp: 3.4 }, lidl: "stocked" },
+  ] },
+  stores: [{ key: "lidl", name: "Lidl" }],
+};
+
+const start = weekStartOf(new Date(2026, 11, 23)); // Wed 23 Dec 2026 -> Sun 20 Dec
+assert.equal(isoDate(start), "2026-12-20");
+const fmt = (e) => `${e.day} ${hm(e.start)}-${hm(e.end)} ${e.kind} ${e.title}`;
+const clash = (evs) => {
+  for (const a of evs) for (const b of evs) if (a !== b && a.day === b.day && a.start < b.end && b.start < a.end) return [fmt(a), fmt(b)];
+  return null;
+};
+
+// parsing the plan text
+const { library, settings } = importExport(EXPORT);
+const byName = Object.fromEntries(library.recipes.map((r) => [r.name, r.id]));
+const normal = library.plans.normal;
+assert.equal(normal.scale, 1.5);
+assert.deepEqual(normal.cooks.map((c) => c.day), [0, 2]);
+assert.deepEqual(normal.cooks[0].recipes, [byName["Big pot chilli"], byName["Batch rice"]]);
+assert.equal(normal.cooks[1].recipes[0], byName["Salmon, potato and broccoli traybake"], "names with commas");
+assert.equal(normal.days.length, 7);
+assert.equal(normal.days[3].lunch, byName["Salmon, potato and broccoli traybake"]);
+assert.deepEqual(normal.days[0].snacks, [byName["Yogurt and berries"]]);
+assert.equal(library.plans.busy.cooks[1].when, "evening");
+assert.equal(library.plans.busy.cooks[1].day, 4);
+assert.equal(library.plans.busy.days[1].snacks.length, 0);
+assert.equal(shortSession("Upper A (Mon) - chest and back"), "Upper A");
+assert.deepEqual(settings.gymHours.sat, [480, 1200]);
+
+// a lecture Tue 17:00-19:00 and a seminar Thu 10:00-12:00 in the timetable
+const commitments = [
+  { title: "Lecture", start: "2026-12-22T17:00:00", end: "2026-12-22T19:00:00" },
+  { title: "Seminar", start: "2026-12-24T10:00:00", end: "2026-12-24T12:00:00" },
+];
+
+// normal week
+let p = planWeek({ start, week: { busy: false }, library, commitments, settings });
+const gym = p.events.filter((e) => e.kind === "gym");
+assert.equal(gym.length, 4);
+assert.deepEqual(gym.map((e) => e.title), ["Upper A", "Lower A", "Upper B", "Lower B"], "sessions keep their order");
+for (let i = 1; i < gym.length; i++) {
+  if (/Lower/.test(gym[i].title) && /Lower/.test(gym[i - 1].title)) assert.ok(gym[i].day - gym[i - 1].day > 1, "no lower days back to back");
+}
+for (const e of gym) assert.ok(e.crowd <= 50, "gym at a quiet time: " + fmt(e));
+assert.equal(clash(p.events.concat(p.blocks)), null, "nothing overlaps");
+assert.ok(p.events.some((e) => e.kind === "shop" && e.day === -1), "Saturday shop");
+const cooks = p.events.filter((e) => e.kind === "cook");
+assert.deepEqual(cooks.map((c) => c.day), [0, 2]);
+assert.ok(cooks[1].start >= 1140 || cooks[1].end <= 1020, "Tuesday cook dodges the lecture");
+
+// shopping: batches in full, fresh dishes per serving, all x1.5; portions aren't bought
+const item = (name) => p.shopping.find((x) => x.item === name);
+assert.equal(item("5% fat beef mince").qty, 1500);
+assert.equal(item("salmon fillets").qty, 360);
+assert.equal(item("porridge oats").qty, 450); // 5 days x 60 g x 1.5
+assert.equal(item("fat free Greek style yogurt").qty, 2640); // (7 x 200 + 12 chillies x 30) x 1.5
+assert.ok(!p.shopping.some((x) => /portion/.test(x.item)));
+assert.ok(item("olive oil").staple && item("basmati rice (dry)").staple, "staples flagged, not dropped");
+assert.equal(qtyText(item("large free range eggs")), "6", "eggs counted, unit not repeated");
+
+// busy week
+p = planWeek({ start, week: { busy: true }, library, commitments, settings });
+const work = p.events.filter((e) => e.kind === "work");
+assert.deepEqual(work.map((w) => w.day), [1, 2, 3, 4, 5]);
+assert.ok(work.every((w) => w.start === WORK.start && w.end === WORK.end));
+const bg = p.events.filter((e) => e.kind === "gym");
+assert.deepEqual(bg.map((e) => e.title), ["Busy day 1", "Busy day 2"]);
+assert.ok(bg[1].day - bg[0].day >= 2, "busy sessions at least 2 days apart");
+const thu = p.events.find((e) => e.kind === "cook" && e.day === 4);
+assert.ok(thu && thu.start >= WORK.end, "weekday cook after work");
+// work is a blanket over the day; everything else must stay clear of it and of classes
+const others = p.events.filter((e) => e.kind !== "work");
+assert.equal(clash(others.concat(p.blocks)), null);
+for (const e of others) assert.equal(clash([e, ...work]), null, "nothing during work");
+assert.equal(p.scale, 1.45);
+
+// "10am to 8pm minimum": a later start or earlier finish is ignored, longer days are kept
+p = planWeek({ start, week: { busy: true, workStart: 660, workEnd: 1140 }, library, commitments: [], settings });
+assert.ok(p.events.filter((e) => e.kind === "work").every((w) => w.start === 600 && w.end === 1200));
+p = planWeek({ start, week: { busy: true, workStart: 540, workEnd: 1260 }, library, commitments: [], settings });
+assert.ok(p.events.filter((e) => e.kind === "work").every((w) => w.start === 540 && w.end === 1260));
+
+// swapping in a dish built on a batch the plan doesn't cook adds that batch to Sunday's cook
+p = planWeek({ start, week: { busy: false, meals: { 4: { dinner: byName["Dal with rice"] } }, have: { "red lentils|g": true } }, library, commitments: [], settings });
+assert.ok(p.cooks.find((c) => c.day === 0).recipes.includes(byName["Dal"]));
+assert.ok(p.shopping.find((x) => x.key === "red lentils|g").have, "ticked items stay ticked");
+
+// stores from the extras file
+assert.ok(isExtras(EXTRAS) && !isExtras(EXPORT));
+library.products = importExtras(EXTRAS).products;
+assert.equal(findProduct("large free range eggs", library.products).name, "Free range eggs (58g each)");
+assert.equal(findProduct("salmon fillets", library.products).name, "Salmon fillets");
+p = planWeek({ start, week: { busy: true }, library, commitments: [], settings });
+const salmon = p.shopping.find((x) => x.item === "salmon fillets");
+assert.equal(salmon.store, "Co-op", "fresh fish first needed Thursday comes from the midweek top-up");
+assert.ok(p.events.some((e) => e.kind === "shop" && e.store === "Co-op" && e.day === 3 && e.start >= WORK.end), "Co-op top-up after work on Wednesday");
+assert.equal(p.shopping.find((x) => x.item === "red lentils (dry)"), undefined, "dal isn't in the busy plan");
+assert.equal(p.shopping.find((x) => x.item === "5% fat beef mince").store, "Lidl");
+assert.equal(p.shopping.find((x) => x.item === "5% fat beef mince").packs, 3);
+assert.equal(p.shopping.find((x) => x.item === "olive oil").staple, true);
+
+// quieter is quieter
+assert.ok(crowd(DEFAULT_SETTINGS, 1, 780, 840) < crowd(DEFAULT_SETTINGS, 1, 1080, 1140));
+assert.ok(crowd(DEFAULT_SETTINGS, 1, 1080, 1140) > crowd(DEFAULT_SETTINGS, 3, 1080, 1140), "Mondays are worse");
+assert.deepEqual(parsePlanText("", []).days, []);
+console.log("ok");

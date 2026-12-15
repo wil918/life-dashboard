@@ -173,7 +173,8 @@ const NAV = [
   { id: "mail", at: new THREE.Vector3(6.78, 2.72, 4.6) },
   { id: "fashion", at: new THREE.Vector3(0, 3.02, 9.1) },
   { id: "stocks", at: new THREE.Vector3(-4.4, 2.45, 9.1) },
-  { id: "moodboard", at: new THREE.Vector3(4.4, 2.05, 8.95) },
+  { id: "moodboard", at: new THREE.Vector3(4.4, 2.05, 8.95) }, // NAV[4] is moved to the active sheet below
+  { id: "food", at: new THREE.Vector3(-6.8, 2.2, 7.07) },
 ];
 for (const n of NAV) {
   const b = document.createElement("button");
