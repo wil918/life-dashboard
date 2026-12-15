@@ -340,6 +340,42 @@ class CompanionTest(Base):
         self.assertEqual(out["proposals"], [])
         self.assertIn("needs the project_id", model.seen[1][-1]["content"])
 
+    def test_task_update_stages_and_false_claims(self):
+        p = self.project()
+        prep = ok("POST", "milestones", {"project_id": p["id"], "title": "Gather tools"})
+        ok("POST", "milestones", {"project_id": p["id"], "title": "Make"})
+        t = ok("POST", "tasks", {"project_id": p["id"], "milestone_id": prep["id"], "title": "Acquire stitching tools"})
+        model = fake_model([{"content": "", "tool_calls": [
+            {"function": {"name": "propose_task_update", "arguments": {"task_id": t["id"], "title": "Get stitching chisels and needles",
+                                                                     "description": "4 mm chisels, 2 needles", "stage": "Make"}}},
+            {"function": {"name": "propose_tasks", "arguments": {"tasks": [{"title": "Get a cutting mat", "stage": "gather tools"},
+                                                                         {"title": "x", "stage": "Nope"}]}}},
+            {"function": {"name": "propose_tasks", "arguments": {"tasks": [{"title": "Get a cutting mat", "stage": "gather tools"}]}}},
+        ]}, {"content": "Two cards."}])
+        out = exploreai.chat({"role": "project", "entity_type": "project", "entity_id": p["id"], "message": "tidy"}, model=model)
+        self.assertEqual([x["kind"] for x in out["proposals"]], ["task_update", "tasks"])
+        self.assertIn("its stages are: Gather tools, Make", model.seen[1][-2]["content"])
+        for prop in out["proposals"]:
+            exploreai.decide(prop["id"], True)
+        s = ok("GET", "state")
+        mid = {m["title"]: m["id"] for m in s["milestones"]}
+        tasks = {x["title"]: x for x in s["tasks"]}
+        self.assertEqual(tasks["Get stitching chisels and needles"]["milestone_id"], mid["Make"])
+        self.assertEqual(tasks["Get stitching chisels and needles"]["description"], "4 mm chisels, 2 needles")
+        self.assertEqual(tasks["Get a cutting mat"]["milestone_id"], mid["Gather tools"])
+        # claiming a change without a card: nudged once, then told plainly
+        model = fake_model([{"content": "I've updated the materials list. Please accept it."},
+                            {"content": "I've added the tasks, accept them."}])
+        out = exploreai.chat({"conversation_id": out["conversation_id"], "message": "did you?"}, model=model)
+        self.assertEqual(out["proposals"], [])
+        self.assertIn("Explore check", model.seen[1][-1]["content"])
+        self.assertIn("nothing has changed", out["reply"])
+        model = fake_model([{"content": "I've updated it."}, {"content": "", "tool_calls": [{"function": {"name": "propose_project_update",
+            "arguments": {"add_materials": "Mat"}}}]}, {"content": "Here's the card."}])
+        out = exploreai.chat({"conversation_id": out["conversation_id"], "message": "again"}, model=model)
+        self.assertEqual([x["kind"] for x in out["proposals"]], ["project_update"])
+        self.assertEqual(out["reply"], "Here's the card.")
+
     def test_model_down_is_reported_not_raised(self):
         events = []
 
