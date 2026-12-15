@@ -481,6 +481,7 @@
     if (/\/mail\/?/.test(path)) return "mail";
     if (/\/fashion\//.test(path)) return "fashion";
     if (/\/stocks\//.test(path)) return "stocks";
+    if (/\/food\//.test(path)) return "food";
     return null;
   }
   function goToStation(station, hash = "") {

@@ -17,3 +17,5 @@ assistant/.voice-venv/
 sleep/alarm.log
 sleep/ringing.pid
 weather/settings.json
+# Food planner: the Food project export (personal: health, weight, addresses) stays on this Mac
+food/food-export*.json

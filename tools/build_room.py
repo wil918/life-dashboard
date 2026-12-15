@@ -340,9 +340,7 @@ cylinder("TableStem", 0.12, 0.35, 0.34, 0, pf + 0.18, 0.45, M["chrome"], 32)
 # ---------------------------------------------------------------- left wall: tall doors, seams, console
 for z in (3.1, 4.6, 6.1, 7.6):
     box(f"SeamL{z}", 0.02, H - R - 0.1, 0.035, X0 + 0.005, (H - R) / 2, z, M["seam"])
-for z in (6.5, 7.65):
-    box(f"Door{z}", 0.06, 3.0, 1.12, X0 + 0.04, 1.5, z, M["wall"], 0.01)
-box("DoorGap", 0.03, 3.05, 0.03, X0 + 0.06, 1.52, 7.075, M["frame"])
+# (the tall doors that stood at z 6.5 and 7.65 made way for the food planner board, below)
 # arched floor lamp
 cylinder("LampBase", 0.28, 0.28, 0.05, -6.2, 0.025, 2.6, M["chrome"], 48)
 tube("LampArc", [(-6.2, 0.05, 2.6), (-6.2, 1.8, 2.6), (-5.9, 2.75, 2.2), (-5.1, 2.7, 1.5), (-4.7, 2.25, 1.2)], 0.025, M["chrome"])
@@ -482,6 +480,44 @@ for k, (dz, y0, y1) in enumerate([(-0.08, 1.42, 1.74), (0.17, 1.42, 1.74), (0.02
 for k, (dz, y, w, h) in enumerate([(-0.2, 1.5, 0.12, 0.09), (0.05, 1.53, 0.06, 0.15), (0.25, 1.52, 0.07, 0.12),
                                     (-0.15, 1.14, 0.09, 0.1), (0.15, 1.16, 0.04, 0.18), (-0.18, 0.82, 0.11, 0.16), (0.2, 0.84, 0.06, 0.2)]):
     box(f"CabShape{k}", 0.003, h, w, wx("L", 0.4275), y, CZ + dz, M["frostShade"], 0.012)
+
+# ---- left wall, towards the back: the food and gym planner. A white enamel board in an
+# aluminium frame on two Vitsoe style rails, a light bar above, a shelf below with storage
+# jars and a kitchen scale, and a kettlebell on the floor. scene/walls.js (station "food")
+# draws the page on the board: 1.8 m wide, 1440 x 840 px, centred at FOOD.
+FOOD = dict(z=7.07, y=1.55, w=1.8, h=1.05)
+M.update({
+    "enamel": material("Enamel", "#f2f1ec", 0.28, coat=0.6),
+    "jarGlass": material("JarGlass", "#e9ece6", 0.15),
+    "jarLid": material("JarLid", "#c7c3ba", 0.45),
+    "castIron": material("CastIron", "#2a2a29", 0.6, 0.4),
+})
+FZ = FOOD["z"]
+for k, dz in enumerate((-1.02, 1.02)):
+    on_wall("L", f"FoodRail{k}", 0.03, 3.3, 0.015, FZ + dz, 1.8, 0.0, M["alu"])
+    for j in range(60):
+        on_wall("L", f"FoodRailSlot{k}_{j}", 0.008, 0.025, 0.002, FZ + dz, 0.25 + j * 0.052, 0.015, M["slot"])
+# the board stands 2 cm off the wall on the rails; the page sits on its face
+on_wall("L", "FoodBoard", FOOD["w"] + 0.1, FOOD["h"] + 0.1, 0.012, FZ, FOOD["y"], 0.02, M["enamel"], 0.003)
+for k, (w, h, dz, dy) in enumerate([(FOOD["w"] + 0.124, 0.012, 0, FOOD["h"] / 2 + 0.056), (FOOD["w"] + 0.124, 0.012, 0, -(FOOD["h"] / 2 + 0.056)),
+                                     (0.012, FOOD["h"] + 0.124, -(FOOD["w"] / 2 + 0.056), 0), (0.012, FOOD["h"] + 0.124, FOOD["w"] / 2 + 0.056, 0)]):
+    on_wall("L", f"FoodEdge{k}", w, h, 0.018, FZ + dz, FOOD["y"] + dy, 0.018, M["alu"])
+light_bar("L", "BarFood", FZ, 2.32, 1.7, 0.3)
+# shelf on the rails with three storage jars (oats, rice, lentils) and a kitchen scale
+on_wall("L", "FoodShelf", 1.9, 0.02, 0.26, FZ, 0.86, 0.0, M["alu"], 0.003)
+for k, (dz, r, h, fill) in enumerate([(-0.7, 0.06, 0.2, "#d9c9a6"), (-0.54, 0.06, 0.24, "#ece6d6"), (-0.38, 0.06, 0.17, "#c46b3a")]):
+    cx = wx("L", 0.13)
+    cylinder(f"JarFill{k}", r - 0.006, r - 0.006, h * 0.7, cx, 0.87 + h * 0.35, FZ + dz, material(f"JarFill{k}", fill, 0.8), 32)
+    cylinder(f"Jar{k}", r, r, h, cx, 0.87 + h / 2, FZ + dz, M["jarGlass"], 40)
+    cylinder(f"JarLid{k}", r + 0.004, r + 0.004, 0.025, cx, 0.87 + h + 0.0125, FZ + dz, M["jarLid"], 40)
+box("Scale", 0.2, 0.025, 0.2, wx("L", 0.13), 0.883, FZ + 0.6, M["ramsWhite"], 0.008)
+cylinder("ScaleDial", 0.035, 0.035, 0.004, wx("L", 0.13) + 0.07, 0.897, FZ + 0.6, M["black"], 24)
+box("ScalePlate", 0.17, 0.006, 0.17, wx("L", 0.13), 0.899, FZ + 0.6, M["alu"], 0.002)
+# a kettlebell on the floor below the board
+cylinder("KbBase", 0.075, 0.075, 0.03, wx("L", 0.3), 0.015, FZ + 0.75, M["castIron"], 32)
+sphere("KbBell", 0.11, wx("L", 0.3), 0.12, FZ + 0.75, M["castIron"], segs=40)
+tube("KbHandle", [(wx("L", 0.3), 0.2, FZ + 0.66), (wx("L", 0.3), 0.3, FZ + 0.68), (wx("L", 0.3), 0.33, FZ + 0.75),
+                   (wx("L", 0.3), 0.3, FZ + 0.82), (wx("L", 0.3), 0.2, FZ + 0.84)], 0.016, M["castIron"])
 
 # ---- right wall: hi-fi wall unit (speaker, receiver, tape deck, speaker) on rails
 R = WALLS["R"]["z"]
@@ -676,6 +712,8 @@ if "--models" in args:
         coll.objects.link(lo)
     shots = {
         "trackers": ((-4.9, 1.6, 4.0), (-6.875, 1.6, 4.0), 52),
+        "food": ((-4.9, 1.5, 7.07), (-6.875, 1.4, 7.07), 56),
+        "food-wide": ((-2.6, 1.7, 4.2), (-7.0, 1.2, 7.6), 58),
         "mail": ((5.07, 1.65, 4.6), (6.875, 1.65, 4.6), 52),
         "hifi": ((5.75, 2.32, 4.6), (6.875, 2.32, 4.6), 50),
         "left-wide": ((-2.0, 1.7, 7.4), (-7.0, 1.3, 4.0), 58),

@@ -170,6 +170,18 @@ When the selected chart is a holding below your average cost, an "Average down" 
 - Light on the Mac: one 2D canvas drawn at most 30 times a second, nothing runs while the tab or page is hidden, and time away (up to 8 hours) is settled in one step when you come back. Saved in localStorage (`dash.forge`).
 - Rules are in `forge/core.js` (no DOM). Tests: `node forge/test_core.mjs` and `python3 -m unittest forge/test_forgesvc.py`.
 
+## Food and gym planner
+"Food & gym →" on the glass flies to a white enamel planner board on the left wall, towards the back (`food/`). It plans one week at a time, Sunday to Saturday, from the Food project's plans.
+- **Import first.** In Library, pick `food-export.json` and `food-export-extras.json` (from the Food project) together. Or drop both files into `food/`: the page loads them by itself. They hold personal data, so git ignores them.
+- **Normal or busy.** The switch at the top picks the plan for the week. Busy sets work Mon to Fri, 10:00 to 20:00 at least (start earlier or finish later if you like, never shorter), and switches to the busy food plan (one big Sunday cook) and the two 40-minute gym sessions.
+- **Meals.** Each day shows breakfast, lunch, dinner and snacks from the plan. Swap any of them; a swapped dish that needs a batch the plan doesn't cook adds that batch to Sunday's cook. "Back to the plan" undoes the swaps.
+- **Shopping.** Every cooked recipe in full plus one serving of each fresh dish, scaled ×1.4 (normal) or ×1.45 (busy) like the Food project. With the extras file, items go to Lidl (Saturday big shop), Sainsbury's (what Lidl doesn't stock) or a Wednesday Co-op top-up (fresh things first eaten Thursday on), with pack counts and rough prices. Cupboard staples come last, to check. "Make shopping a task" puts each trip in your to-dos with the list, due that day.
+- **Gym.** Sessions keep their order (Upper A, Lower A, Upper B, Lower B), never two lower days back to back, and go where the gym is quietest around your timetable, work and cooking, with 15 minutes' travel each way. The crowd pattern is a typical gym's (quiet before 7:30, after 20:30 and on weekday early afternoons), not measured at yours. Click a session to see its exercises.
+- **Cooking** follows the plan's cook days: weekends from 15:00, weekdays before dinner, or straight after work on a busy week. Click a cook to see the recipes and methods.
+- **Send week to timetable** writes gym (with travel), cooking and work into the fashion tool's timetable (source `dashboard-food`), so its task scheduler plans around them. Sending again replaces the week's entries. Needs the fashion tool running.
+- Saved in localStorage (`dash.food`). Logic in `food/planner.js` (no DOM). Tests: `node food/test_planner.mjs`.
+- The board, rails, light bar, shelf with jars and the kettlebell are modelled in `tools/build_room.py` (preview: `--models --shots food,food-wide`). Until the room is baked again, the page shows on the bare wall.
+
 ## Sleep mode
 
 The moon button (or `Z`) on the homepage. The room lamps go down to a glow, the picture dims,
