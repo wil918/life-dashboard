@@ -363,6 +363,19 @@ class CompanionTest(Base):
         self.assertEqual(tasks["Get stitching chisels and needles"]["milestone_id"], mid["Make"])
         self.assertEqual(tasks["Get stitching chisels and needles"]["description"], "4 mm chisels, 2 needles")
         self.assertEqual(tasks["Get a cutting mat"]["milestone_id"], mid["Gather tools"])
+        # a breakdown repeating the plan is refused; one with something new reuses the stages
+        model = fake_model([{"content": "", "tool_calls": [
+            {"function": {"name": "propose_breakdown", "arguments": {"stages": [{"title": "Make", "tasks": [{"title": "get stitching chisels and needles"}]}]}}},
+            {"function": {"name": "propose_breakdown", "arguments": {"stages": [{"title": "make", "tasks": [{"title": "Stitch the edge"}]},
+                                                                                   {"title": "Finish", "tasks": [{"title": "Burnish"}]}]}}},
+        ]}, {"content": "ok"}])
+        out = exploreai.chat({"conversation_id": out["conversation_id"], "message": "break it down"}, model=model)
+        self.assertEqual([x["summary"] for x in out["proposals"]], ["Add 1 stage and 2 tasks to the project (stages it already has are reused)"])
+        self.assertIn("propose_task_update", model.seen[1][-2]["content"])
+        exploreai.decide(out["proposals"][0]["id"], True)
+        s = ok("GET", "state")
+        self.assertEqual(sorted(m["title"] for m in s["milestones"]), ["Finish", "Gather tools", "Make"])
+        self.assertEqual(next(x for x in s["tasks"] if x["title"] == "Stitch the edge")["milestone_id"], mid["Make"])
         # claiming a change without a card: nudged once, then told plainly
         model = fake_model([{"content": "I've updated the materials list. Please accept it."},
                             {"content": "I've added the tasks, accept them."}])

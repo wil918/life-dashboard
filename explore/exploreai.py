@@ -147,6 +147,24 @@ def _skill_id(name, create=False):
     return svc.create("skills", {"name": name})["id"] if create else None
 
 
+def _existing_plan(pid):
+    stages = {r["title"].lower(): r for r in svc.rows("SELECT * FROM project_milestones WHERE project_id = ?", (pid,))}
+    tasks = {r["title"].lower() for r in svc.rows("SELECT title FROM project_tasks WHERE project_id = ?", (pid,))}
+    return stages, tasks
+
+
+def _breakdown_new(p):
+    """How many stages and tasks in a breakdown aren't already in the project (matched by title)."""
+    stages, tasks = _existing_plan(p["project_id"])
+    ns = nt = 0
+    for st in p["stages"]:
+        if isinstance(st, dict) and _str(st.get("title")):
+            ns += _str(st["title"], 200).lower() not in stages
+            nt += sum(1 for t in st.get("tasks") or [] if isinstance(t, dict) and _str(t.get("title"))
+                      and _str(t["title"], 200).lower() not in tasks)
+    return ns, nt
+
+
 def _stage_id(project_id, stage):
     """A stage named by id or by title (models use either). None if not given; Bad if it doesn't match."""
     stage = _str(stage, 200)
@@ -205,6 +223,10 @@ def validate(kind, p):
             raise svc.Bad("stages must be a non-empty list")
         if len(p["stages"]) > 15 or sum(len(s.get("tasks") or []) for s in p["stages"] if isinstance(s, dict)) > 60:
             raise svc.Bad("too many stages or tasks; keep it manageable")
+        new_stages, new_tasks = _breakdown_new(p)
+        if not new_stages and not new_tasks:
+            raise svc.Bad("those stages and tasks are already in the project, so this would add nothing. To make existing "
+                          "tasks more detailed or move them, use propose_task_update with each task_id")
     elif kind == "pathway":
         if not _str(p.get("title")) or not isinstance(p.get("stages"), list) or not p["stages"]:
             raise svc.Bad("a pathway needs a title and stages")
@@ -305,13 +327,15 @@ def apply(kind, p, conv=None):
     if kind == "breakdown":
         pid = p["project_id"]
         made = 0
+        stages, tasks = _existing_plan(pid)
         for st in p["stages"]:
             if not isinstance(st, dict) or not _str(st.get("title")):
                 continue
-            m = svc.create("milestones", {"project_id": pid, "title": _str(st["title"], 200),
-                                          "description": _str(st.get("description"))})
+            # a stage the project already has is reused, not made twice
+            m = stages.get(_str(st["title"], 200).lower()) or svc.create("milestones", {
+                "project_id": pid, "title": _str(st["title"], 200), "description": _str(st.get("description"))})
             for t in st.get("tasks") or []:
-                if isinstance(t, dict) and _str(t.get("title")):
+                if isinstance(t, dict) and _str(t.get("title")) and _str(t["title"], 200).lower() not in tasks:
                     svc.create("tasks", {"project_id": pid, "milestone_id": m["id"], "title": _str(t["title"], 200),
                                          "description": _str(t.get("description")),
                                          "estimate_min": _mins(t.get("estimate_min")),
@@ -456,8 +480,9 @@ def summarise(kind, p):
     if kind == "project":
         return f"Create a {p.get('kind', 'small')} project: {t('title')}"
     if kind == "breakdown":
-        n = sum(len(s.get("tasks") or []) for s in p["stages"] if isinstance(s, dict))
-        return f"Add {len(p['stages'])} stages and {n} tasks to the project"
+        ns, nt = _breakdown_new(p)
+        return f"Add {ns} stage{'s' * (ns != 1)} and {nt} task{'s' * (nt != 1)} to the project" + (
+            " (stages it already has are reused)" if ns < len(p["stages"]) else "")
     if kind == "pathway":
         return f"Create a learning pathway: {t('title')} ({len(p['stages'])} stages)"
     if kind == "exercise":
@@ -635,7 +660,10 @@ or rejects. Never say a change is done; say you have suggested it. Do not propos
 When the user asks to add something to a project that already exists (tasks, tools, materials), use propose_tasks,
 propose_task or propose_project_update with that project's id. Never propose a new project for that.
 To change an existing task (more specific title, a list of exact tools in its description, another stage), use
-propose_task_update with its task id. New tasks go in the stage they belong to.
+propose_task_update with its task id. New tasks go in the stage they belong to. If the project already has stages,
+don't propose a new breakdown of them: refine the existing tasks with propose_task_update and add missing ones with
+propose_tasks. Put the specifics you and the user worked out (exact tools, sizes, quantities, the materials list)
+into task descriptions, not vague wording like "and any other tools".
 You cannot change anything yourself: the only way anything changes is a propose_ tool call this turn, which shows a card.
 Never write that you have added, updated or changed something, and never ask the user to accept something unless you
 called a propose_ tool for it in this reply.
