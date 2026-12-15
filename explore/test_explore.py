@@ -468,6 +468,41 @@ class CompanionTest(Base):
         self.assertIn([rid, p["id"]], s["links"]["resource_projects"])
         self.assertIn([t["id"], rid], s["links"]["task_resources"])
 
+    def test_existing_pathway_is_filled_not_duplicated(self):
+        model = fake_model([{"content": "", "tool_calls": [{"function": {"name": "propose_pathway", "arguments": {
+            "title": "Electronics basics", "interest": "Electronics", "stages": [
+                {"kind": "foundations", "title": "Foundations"}, {"kind": "refinement", "title": "Refinement"}]}}}]}, {"content": "ok"}])
+        out = exploreai.chat({"role": "learning", "message": "plan electronics"}, model=model)
+        exploreai.decide(out["proposals"][0]["id"], True)
+        pw = ok("GET", "state")["pathways"][0]
+        # a second pathway for the same interest is refused, with a pointer to the existing one
+        model = fake_model([{"content": "", "tool_calls": [
+            {"function": {"name": "propose_pathway", "arguments": {"title": "Refinement", "interest": "Electronics",
+                                                                   "stages": [{"kind": "refinement", "title": "Refinement"}]}}},
+            {"function": {"name": "propose_pathway_items", "arguments": {"stage": "foundations", "stage_description": "Small",
+                "items": [{"kind": "concept", "title": "Resistors and LEDs"}, {"title": "Use a multimeter"}]}}},
+        ]}, {"content": "Card below."}])
+        out = exploreai.chat({"role": "learning", "entity_type": "pathway", "entity_id": pw["id"], "message": "fill foundations"}, model=model)
+        self.assertIn("already a pathway", model.seen[1][-2]["content"])
+        self.assertEqual([x["summary"] for x in out["proposals"]], ["Add 2 items to the “Foundations” stage and describe it"])
+        exploreai.decide(out["proposals"][0]["id"], True)
+        s = ok("GET", "state")
+        self.assertEqual(len(s["pathways"]), 1)
+        found = next(x for x in s["stages"] if x["kind"] == "foundations")
+        self.assertEqual(sorted(e["title"] for e in s["exercises"] if e["stage_id"] == found["id"]), ["Resistors and LEDs", "Use a multimeter"])
+        self.assertEqual(found["description"], "Small")
+        # the same items again add nothing and are refused
+        model = fake_model([{"content": "", "tool_calls": [{"function": {"name": "propose_pathway_items", "arguments": {
+            "pathway_id": pw["id"], "stage": "Foundations", "items": [{"title": "use a multimeter"}]}}}]}, {"content": "ok"}])
+        out = exploreai.chat({"conversation_id": out["conversation_id"], "message": "again"}, model=model)
+        self.assertEqual(out["proposals"], [])
+        # delete forever takes stages and their items with it; plain delete archives
+        ok("DELETE", "pathways/" + pw["id"])
+        self.assertEqual(ok("GET", "pathways/" + pw["id"])["status"], "archived")
+        ok("DELETE", "pathways/" + pw["id"] + "/forever")
+        s = ok("GET", "state")
+        self.assertEqual((s["pathways"], s["stages"], s["exercises"]), ([], [], []))
+
     def test_tidy_duplicates_and_stage_changes(self):
         p = self.project()
         a = ok("POST", "milestones", {"project_id": p["id"], "title": "Prep"})
