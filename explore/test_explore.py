@@ -422,6 +422,25 @@ class CompanionTest(Base):
         exploreai.chat({"conversation_id": out["conversation_id"], "message": "add burnishing"}, model=quick, thinker=thinker)
         self.assertEqual(thinker.seen, [])
 
+    def test_resources_never_keep_made_up_links(self):
+        model = fake_model([{"content": "", "tool_calls": [{"function": {"name": "propose_resource", "arguments": {
+            "title": "Ladder Stitch Masterclass", "kind": "video", "author": "Leather Joe", "url": "https://youtu.be/fake123",
+            "search": "ladder stitch leather tutorial", "user_url": "https://evil.example"}}}]}, {"content": "Card below."}])
+        out = exploreai.chat({"role": "learning", "message": "find me a tutorial video on a ladder stitch"}, model=model)
+        prop = out["proposals"][0]
+        self.assertEqual(prop["summary"], "Save a search to the library: “ladder stitch leather tutorial” on YouTube")
+        exploreai.decide(prop["id"], True)
+        r = ok("GET", "state")["resources"][-1]
+        self.assertEqual(r["url"], "https://www.youtube.com/results?search_query=ladder+stitch+leather+tutorial")
+        self.assertEqual((r["title"], r["author"]), ("Search: Ladder Stitch Masterclass", ""))
+        # a link and author the user typed are kept
+        model = fake_model([{"content": "", "tool_calls": [{"function": {"name": "propose_resource", "arguments": {
+            "title": "Hand sewing guide", "kind": "article", "author": "Ana Ruiz", "url": "https://example.org/sewing"}}}]}, {"content": "ok"}])
+        out = exploreai.chat({"conversation_id": out["conversation_id"], "message": "save https://example.org/sewing by Ana Ruiz"}, model=model)
+        exploreai.decide(out["proposals"][0]["id"], True)
+        r = ok("GET", "state")["resources"][-1]
+        self.assertEqual((r["title"], r["author"], r["url"]), ("Hand sewing guide", "Ana Ruiz", "https://example.org/sewing"))
+
     def test_tidy_duplicates_and_stage_changes(self):
         p = self.project()
         a = ok("POST", "milestones", {"project_id": p["id"], "title": "Prep"})

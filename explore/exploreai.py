@@ -22,6 +22,7 @@ import re
 import os
 import sys
 import urllib.error
+import urllib.parse
 from datetime import date, datetime, timedelta, timezone
 
 import exploresvc as svc
@@ -125,9 +126,14 @@ PROPOSAL_TOOLS = [
     _fn("propose_skill_level", "Suggest a change to a skill's level. Never from finishing a tutorial alone; only "
         "from evidence of real practice the user described.",
         {"skill": S, "level": {"type": "string", "enum": list(svc.SKILL_LEVEL)}, "note": S}, ["skill", "level"]),
-    _fn("propose_resource", "Suggest saving a resource (book, article, video...). Only real works you are sure "
-        "exist; say who wrote it.", {"title": S, "kind": {"type": "string", "enum": list(svc.RESOURCE_KIND)},
-                                    "author": S, "url": S, "description": S, "interests": NAMES}, ["title", "kind"]),
+    _fn("propose_resource", "Suggest saving a search for a resource to the library. You cannot browse or look things "
+        "up, so never make up a link, a video or book title, a channel or an author: give what to look for and the "
+        "search terms, and the library gets a search link (YouTube for videos and tutorials). Only a link or author "
+        "the user wrote themselves in this chat may be passed in url / author.",
+        {"title": {"type": "string", "description": "what to look for, e.g. 'Saddle stitch tutorial, close-up of both needles'"},
+         "kind": {"type": "string", "enum": list(svc.RESOURCE_KIND)},
+         "search": {"type": "string", "description": "search terms, e.g. 'leather saddle stitch tutorial'"},
+         "url": S, "author": S, "description": S, "interests": NAMES}, ["title", "kind"]),
 ]
 KIND_OF = {t["function"]["name"]: t["function"]["name"][len("propose_"):] for t in PROPOSAL_TOOLS}
 
@@ -532,10 +538,16 @@ def apply(kind, p, conv=None):
             svc.record_level(sid, old["level"], p["level"], _str(p.get("note"), 1000), "assistant (approved)")
         return {"skill_id": sid}
     if kind == "resource":
-        r = svc.create("resources", {"title": _str(p["title"], 300), "kind": p["kind"], "author": _str(p.get("author"), 200),
-                                     "url": _str(p.get("url"), 2000) if str(p.get("url") or "").startswith("http") else "",
-                                     "description": _str(p.get("description")),
-                                     "notes": "Suggested by the assistant. Check the details before relying on it."})
+        # only a link/author the user wrote themselves is kept (fill_defaults checks that when the card is made);
+        # anything else the model gave is dropped, and the library gets a real search link instead
+        url = _str(p.get("user_url"), 2000)
+        r = svc.create("resources", {
+            "title": _str(p["title"], 300) if url else _str("Search: " + _str(p["title"]), 300),
+            "kind": p["kind"], "author": _str(p.get("user_author"), 200),
+            "url": url or search_url(p["kind"], _str(p.get("search")) or _str(p["title"])),
+            "description": _str(p.get("description")),
+            "notes": "Suggested by the assistant." if url else
+                     "A search suggested by the assistant, not a specific work: it can't look things up, so pick from the results yourself."})
         ids = _interest_ids(p.get("interests"))
         if ids:
             svc.set_links("resources", r["id"], "interests", ids)
@@ -603,7 +615,10 @@ def summarise(kind, p):
     if kind == "skill_level":
         return f"Set {t('skill')} to {p['level'].replace('_', ' ')}"
     if kind == "resource":
-        return f"Save to the library: {t('title')}" + (f" by {t('author')}" if p.get("author") else "")
+        if p.get("user_url"):
+            return f"Save to the library: {t('title')}" + (f" by {_str(p.get('user_author'), 120)}" if p.get("user_author") else "")
+        where = "YouTube" if p["kind"] in VIDEO_KINDS else "the web"
+        return f"Save a search to the library: “{_str(p.get('search')) or t('title')}” on {where}"
     return kind
 
 
@@ -754,6 +769,8 @@ don't propose a new breakdown of them (to remove duplicates use propose_tidy_pla
 propose_stage_update): refine the existing tasks with propose_task_update and add missing ones with
 propose_tasks. Put the specifics you and the user worked out (exact tools, sizes, quantities, the materials list)
 into task descriptions, not vague wording like "and any other tools".
+You cannot browse the web or look anything up. Never name a specific video, channel, article, link or author as if
+you had found it; describe what to look for and use propose_resource, which saves a search link.
 You cannot change anything yourself: the only way anything changes is a propose_ tool call this turn, which shows a card.
 Never write that you have added, updated or changed something, and never ask the user to accept something unless you
 called a propose_ tool for it in this reply.
@@ -953,9 +970,34 @@ def conversation_project(conv):
     return None
 
 
+VIDEO_KINDS = ("video", "tutorial")
+
+
+def search_url(kind, terms):
+    q = urllib.parse.quote_plus(terms[:200])
+    if kind in VIDEO_KINDS:
+        return "https://www.youtube.com/results?search_query=" + q
+    return "https://duckduckgo.com/?q=" + q
+
+
+def _user_said(conv):
+    return "\n".join(r["content"] for r in svc.rows(
+        "SELECT content FROM ai_messages WHERE conversation_id = ? AND role = 'user'", (conv["id"],)))
+
+
 def fill_defaults(kind, args, conv):
-    """Models often leave out the id of the project the conversation is plainly about; fill it in."""
+    """Models often leave out the id of the project the conversation is plainly about; fill it in.
+    For resources, keep a link or author only if the user wrote it in this conversation."""
     if not isinstance(args, dict):
+        return
+    if kind == "resource":
+        said = _user_said(conv) if conv.get("id") else ""
+        url, author = _str(args.pop("url", ""), 2000), _str(args.pop("author", ""), 200)
+        args.pop("user_url", None), args.pop("user_author", None)
+        if url.startswith(("http://", "https://")) and url in said:
+            args["user_url"] = url
+            if author and author.lower() in said.lower():
+                args["user_author"] = author
         return
     pid = conversation_project(conv)
     if kind in NEEDS_PROJECT and pid and not args.get("project_id"):
