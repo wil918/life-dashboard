@@ -2,7 +2,7 @@
 // A small made-up export in the same shape as the Food project's food-export.json.
 import assert from "node:assert/strict";
 import {
-  detectTerms, inTerm, addDays, planWeek, shoppingList, leftoversOf, wasteOf, weekStartOf, isoDate, hm, importExport, importExtras, isExtras, crowd, parsePlanText,
+  detectTerms, inTerm, addDays, planWeek, shoppingList, leftoversOf, wasteOf, snapshotBought, weekStartOf, isoDate, hm, importExport, importExtras, isExtras, crowd, parsePlanText,
   findProduct, qtyText, shortSession, DEFAULT_SETTINGS, WORK,
 } from "./planner.js";
 
@@ -327,5 +327,33 @@ assert.equal(crowd({ ...DEFAULT_SETTINGS, busyness: own }, 1, 840, 900), crowd(D
   assert.ok(next[0].covered && !next[0].packs, "next week takes it from the spare: nothing to buy");
   const w = wasteOf(list);
   assert.equal(w.items.length, 1); assert.equal(w.items[0].item, "baby spinach"); assert.ok(Math.abs(w.items[0].factor - 400 / 150) > 0 && w.items[0].factor <= 1.5);
+}
+// ---------- missed meals ----------
+{
+  const st = new Date(2026, 11, 13);
+  const base = planWeek({ start: st, week: { busy: false }, library, commitments: [], settings, noSwaps: true });
+  const day = base.meals.find((m) => m.day === 2 && m.lunch);
+  // before the shop: a missed meal isn't bought, and batch dishes shrink
+  const sk = planWeek({ start: st, week: { busy: false, skip: { ["2:lunch"]: "skip" } }, library, commitments: [], settings, noSwaps: true });
+  assert.equal(sk.meals.find((m) => m.day === 2).lunch, null);
+  assert.equal(sk.dropped[0].id, day.lunch);
+  const tot = (p) => p.shopping.reduce((a, x) => a + (x.unit === "g" ? x.qty : 0), 0);
+  assert.ok(tot(sk) < tot(base), "less to buy");
+  // today's case: shopping today (Wed), breakfast and lunch eaten out
+  const today = planWeek({ start: st, week: { busy: false, startDay: 3, startAt: 1020, skip: { "3:breakfast": "skip", "3:lunch": "skip" } }, library, commitments: [], settings, noSwaps: true });
+  const noSkip = planWeek({ start: st, week: { busy: false, startDay: 3, startAt: 1020 }, library, commitments: [], settings, noSwaps: true });
+  assert.ok(tot(today) < tot(noSkip), "the missed breakfast and lunch aren't bought");
+  assert.ok(today.events.some((e) => e.kind === "shop" && e.day === 3 && e.start >= 1020), "shop after you're back");
+  // after the shop: the list stays as bought, the missed meal's food shows as spare
+  const bought = snapshotBought(base.shopping);
+  const after = planWeek({ start: st, week: { busy: false, bought, skip: { ["2:lunch"]: "skip" } }, library, commitments: [], settings, noSwaps: true });
+  assert.ok(after.shopped && after.shopping.every((x) => !x.extra || x.staple), "nothing new to buy");
+  assert.ok(after.shopping.some((x) => x.bought && x.left > 0), "spare from the missed meal");
+  assert.deepEqual(after.cooks.map((c) => c.recipes.length), base.cooks.map((c) => c.recipes.length), "the cooks stay as shopped for");
+  // push: the missed meal moves along a day, the last one falls off
+  const push = planWeek({ start: st, week: { busy: false, bought, skip: { ["2:lunch"]: "push" } }, library, commitments: [], settings, noSwaps: true });
+  assert.equal(push.meals.find((m) => m.day === 3).lunch, day.lunch, "Tuesday's lunch is eaten Wednesday");
+  assert.equal(push.dropped.length, 1); assert.ok(push.dropped[0].fellOff);
+  assert.equal(push.dropped[0].id, base.meals.find((m) => m.day === 6).lunch, "Saturday's lunch is the spare one");
 }
 console.log("ok");

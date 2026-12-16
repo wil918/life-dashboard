@@ -5,6 +5,7 @@ import {
   planWeek, weekStartOf, isoDate, addDays, hm, toMin, isoAt, importExport, importExtras, isExtras, detectTerms,
   DAY_NAMES, MEAL_SLOTS, DEFAULT_SETTINGS, WORK, STORE_ORDER, listText, qtyText, packText,
 } from "./planner.js";
+import { snapshotBought } from "./planner.js";
 import { withExtras, PACK_TEXT } from "./presets.js";
 import { WATER_PRODUCTS, weekNo } from "./chores.js";
 
@@ -176,6 +177,14 @@ function alarmWhy(sl) {
 const gridLines = (rows) => Array.from({ length: rows }, (_, i) => `<i style="top:${(i / rows) * 100}%"></i>`).join("");
 const crowdWord = (c) => (c <= 30 ? "quiet" : c <= 50 ? "fairly quiet" : c <= 70 ? "busy" : "packed");
 
+// a dish that's cooked ahead (a batch portion, or a cooked recipe): the food exists once shopped and cooked
+function isMade(id) {
+  const r = allRecipes().find((x) => x.id === id);
+  if (!r) return false;
+  if ((r.ingredients || []).some((g) => g.unit === "portion" || /portion of batch recipe/i.test(g.item))) return true;
+  return plan.cooks.some((c) => c.recipes.includes(id));
+}
+
 function recipeSelect(day, slot, sel, overridden) {
   const lib = library(), groups = { breakfast: [], lunch: [], dinner: [], snack: [] };
   for (const r of allRecipes()) (groups[r.meal] || groups.dinner).push(r);
@@ -198,7 +207,15 @@ function drawMeals() {
     const pk = plan.pack[m.day] && !("lunch" in o) ? plan.pack[m.day] : null;
     for (const s of MEAL_SLOTS) {
       const tag = s === "lunch" && pk ? ` <i class="pack" title="${esc(PACK_TEXT[pk])}">${pk === "cold" ? "packed, cold" : "packed, reheat"}</i>` : "";
-      html += `<label class="slot"><span>${s}${tag}</span>${recipeSelect(m.day, s, m[s], s in o)}</label>`;
+      const sk = m.skipped && m.skipped[s];
+      if (sk) {
+        const wasId = m.missedIds && m.missedIds[s], key = `${m.day}:${s}`;
+        const later = plan.shopped && sk === "skip" && wasId && isMade(wasId) && !(w.skipBeforeShop && key in w.skipBeforeShop);
+        html += `<div class="slot missed"><span>${s}</span><div class="mrow"><s>${esc(wasId ? byId[wasId]?.name || "" : "")}</s>${sk === "push" ? "<em title=\"Moved to the next days; the last one is spare\">moved on</em>" : "<em>missed</em>"}<button type="button" class="x" data-unskip="${m.day}:${s}" title="Put it back">↺</button></div>${later ? `<button type="button" class="link" data-push="${m.day}:${s}">Eat it later in the week</button>` : ""}</div>`;
+        continue;
+      }
+      const moved = m.pushed && m.pushed[s] ? ` <i class="pack" title="Moved from an earlier missed meal">moved</i>` : "";
+      html += `<div class="slot"><span>${s}${tag}${moved}</span><div class="mrow">${recipeSelect(m.day, s, m[s], s in o)}${m[s] ? `<button type="button" class="x" data-skip="${m.day}:${s}" title="Didn't have it (ate out, or something else)">×</button>` : ""}</div></div>`;
     }
     html += `<div class="snacks">${(m.snacks || []).map((id) => esc(byId[id]?.name || "")).join(" · ")}</div>`;
     const a = ate[isoDate(addDays(start, m.day))], t = lib.targets || {};
@@ -277,7 +294,18 @@ function drawShopping() {
     html += `<li class="store"><b>Water</b><span>${Math.round(wt.perWeek * 10) / 10} L this week${cost}</span></li>` +
       wt.buys.map((b) => `<li class="water"><span class="q">${b.packs} ×</span><span class="it">${esc(b.product)}<small>${DAY_NAMES[(b.day + 7) % 7]}${b.run ? ", water run" : b.store === "Co-op" ? ", with the top-up" : ", with the big shop"}${b.price != null ? ` · ${gbp(b.price)}` : ""}</small></span></li>`).join("");
   }
-  const covered = list.filter((x) => x.covered && !x.staple);
+  if (plan.shopped) {
+    const extra = list.filter((x) => x.extra && !x.staple);
+    const spare = list.filter((x) => x.bought && x.left > 0 && !x.extra);
+    html = (extra.length ? `<li class="store"><b>Still to get</b><span>the plan changed since</span></li>` + extra.map(row).join("") : "") +
+      `<li class="store"><b>Bought</b><span>${list.filter((x) => x.bought).length} items</span></li>` +
+      (spare.length ? spare.map((x) => `<li class="covered"><span class="q">${esc(qtyText({ ...x, qty: Math.round(x.left) }))}</span><span class="it">${esc(x.item)} spare<small>${plan.waste.items.some((i) => i.key === x.key && i.stretched) ? "use it all this week: bigger portions" : plan.leftovers[x.key] ? "keeps for next week" : "won't keep past this week"}</small></span></li>`).join("") : `<li class="covered"><span class="it">All of it gets used.</span></li>`);
+    if (plan.spareDishes.length) {
+      const byId = Object.fromEntries(allRecipes().map((r) => [r.id, r]));
+      html += `<li class="store"><b>Spare meals</b><span>from missed ones</span></li>` + plan.spareDishes.map((x) => `<li class="covered"><span class="it">${esc(byId[x.id]?.name || "")}<small>${x.fellOff ? "the last one after moving the rest along: freeze it if it freezes" : `missed ${DAY_NAMES[x.day]} ${x.slot}: freeze it, or use "Eat it later in the week"`}</small></span></li>`).join("");
+    }
+  }
+  const covered = plan.shopped ? [] : list.filter((x) => x.covered && !x.staple);
   if (covered.length) html += `<li class="store"><b>Already in</b><span>left from earlier weeks</span></li>` + covered.map((x) => `<li class="covered"><span class="q">${esc(qtyText(x))}</span><span class="it">${esc(x.item)}</span></li>`).join("");
   if (plan.swaps && plan.swaps.length) {
     const byId = Object.fromEntries(allRecipes().map((r) => [r.id, r]));
@@ -363,6 +391,9 @@ function drawStatus() {
   const has = w.tasks && Object.keys(w.tasks).length;
   $("#shopStatus").textContent = has ? "In your to-dos" : "";
   $("#shopTask").textContent = has ? "Update shopping tasks" : "Make shopping a task";
+  $("#shopTask").hidden = plan.shopped;
+  $("#gotShop").textContent = plan.shopped ? "Undo: not shopped yet" : "Got the shopping";
+  if (plan.shopped) $("#shopStatus").textContent = "Shopping done. Missed meals now leave spare food.";
 }
 
 function drawDetail() {
@@ -565,9 +596,19 @@ $("#meals").addEventListener("change", (e) => {
   const w = wk();
   w.meals ||= {};
   w.meals[s.dataset.day] = { ...(w.meals[s.dataset.day] || {}), [s.dataset.slot]: s.value || null };
+  if (w.skip) delete w.skip[`${s.dataset.day}:${s.dataset.slot}`];
   save(); render();
 });
 $("#meals").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-skip],[data-unskip],[data-push]");
+  if (b) {
+    const w = wk();
+    w.skip ||= {};
+    if (b.dataset.skip) w.skip[b.dataset.skip] = "skip";
+    if (b.dataset.push) w.skip[b.dataset.push] = "push";
+    if (b.dataset.unskip) delete w.skip[b.dataset.unskip];
+    save(); render(); return;
+  }
   if (e.target.id === "resetMeals") { wk().meals = {}; save(); render(); }
   if (e.target.id === "startToday") {
     const now = new Date(), w = wk(), at = Math.ceil((now.getHours() * 60 + now.getMinutes() + 15) / 15) * 15;
@@ -578,6 +619,12 @@ $("#meals").addEventListener("click", (e) => {
   }
   if (e.target.id === "startReset") { const w = wk(); delete w.startDay; delete w.startAt; save(); render(); }
 });
+$("#gotShop").onclick = () => {
+  const w = wk();
+  if (w.bought) { delete w.bought; delete w.skipBeforeShop; }
+  else { w.bought = snapshotBought(plan.shopping.filter((x) => !x.have)); w.skipBeforeShop = { ...(w.skip || {}) }; }
+  save(); render();
+};
 $("#shopList").addEventListener("click", (e) => {
   const b = e.target.closest("[data-swap]");
   if (!b) return;

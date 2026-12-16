@@ -190,6 +190,10 @@ Food at the top picks the week's food plan: the Food project's normal and busy w
 
 With the extras file, every item is bought in whole store packs (Co-op's for Co-op, otherwise Sainsbury's sizes and prices, which the Food project notes Lidl matches; marked * on Lidl lines), and the totals come from those packs. Spare from packs that keep (not perishable, or two weeks or more) comes off the following weeks' lists ("Already in"), following the weeks you shopped from here. Spare that won't keep is used this week: the cook shows the stretched amounts (up to 1.5 times), and "Use it up" suggests single meal swaps, at similar calories, that leave less over.
 
+### Missed meals
+
+The × on a meal marks it missed (ate out, or something else). Before the shop it simply isn't bought, and the batches it would have used are made smaller. "Got the shopping" fixes the list to what you bought (anything the plan needs later shows as "Still to get"); after that a missed meal leaves its food spare, and for cooked or batch dishes "Eat it later in the week" moves that slot's meals on a day, so only the last one is spare (freeze it). ↺ puts a meal back.
+
 ### Starting the cooking part way through a week
 
 Under the meals, "Start cooking today" (or the From day picker) starts the week's food on that day: the days before are off the plan, the cooks before move to that day (after a shop that same day), and each batch is made only for the portions the days left eat, so nothing runs into next week. After 8 pm it starts tomorrow. No Co-op top-up when the shop is midweek anyway.

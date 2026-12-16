@@ -244,3 +244,13 @@ i.pack { font-style: normal; font-size: 9px; letter-spacing: .06em; color: var(-
 .shop li.swap .it b { font-weight: 600; }
 .detail .ings { margin: 4px 0 6px; padding-left: 16px; font-size: 12px; }
 .detail .ings i { color: var(--orange); font-style: normal; font-size: 11px; }
+
+/* ---------- missed meals ---------- */
+.slot .mrow { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.slot .mrow select { flex: 1; min-width: 0; }
+.slot .x { flex: none; width: 18px; height: 18px; border: 0; background: none; color: #a3a098; font-size: 14px; line-height: 1; padding: 0; cursor: pointer; border-radius: 2px; }
+.slot .x:hover { color: var(--fg); background: #e6e3dc; }
+.slot.missed .mrow { padding: 3px 0 3px 8px; font-size: 12px; color: #8a877f; gap: 6px; }
+.slot.missed s { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slot.missed em { font-style: normal; font-size: 10px; color: var(--orange); white-space: nowrap; }
+.slot.missed .link { font-size: 11px; padding: 0 0 2px 8px; }
