@@ -232,3 +232,15 @@ i.pack { font-style: normal; font-size: 9px; letter-spacing: .06em; color: var(-
 .meals-head .start .sub { font-size: 11px; }
 .day.off { opacity: .45; background: transparent; }
 .day.off .sub { margin: 6px 0 0; font-size: 11px; }
+
+/* ---------- packs, prices, spare ---------- */
+.shop li label { grid-template-columns: 16px 86px 1fr; }
+.shop .q { white-space: nowrap; }
+.shop .it em { float: right; font-style: normal; font-variant-numeric: tabular-nums; color: #4d4b46; margin-left: 8px; }
+.shop .it small { display: block; margin-left: 0; font-size: 10.5px; line-height: 1.35; }
+.shop li.covered, .shop li.swap { display: grid; grid-template-columns: 16px 86px 1fr; gap: 6px; align-items: baseline; padding: 3px 0; border-bottom: 1px solid var(--line2); color: #8a877f; }
+.shop li.covered .q { grid-column: 2; text-align: right; }
+.shop li.swap { grid-template-columns: 1fr auto; color: inherit; }
+.shop li.swap .it b { font-weight: 600; }
+.detail .ings { margin: 4px 0 6px; padding-left: 16px; font-size: 12px; }
+.detail .ings i { color: var(--orange); font-style: normal; font-size: 11px; }

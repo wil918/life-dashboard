@@ -3,7 +3,7 @@
 // task list through the dashboard's /api/fashion/* proxy.
 import {
   planWeek, weekStartOf, isoDate, addDays, hm, toMin, isoAt, importExport, importExtras, isExtras, detectTerms,
-  DAY_NAMES, MEAL_SLOTS, DEFAULT_SETTINGS, WORK, STORE_ORDER, listText, qtyText,
+  DAY_NAMES, MEAL_SLOTS, DEFAULT_SETTINGS, WORK, STORE_ORDER, listText, qtyText, packText,
 } from "./planner.js";
 import { withExtras, PACK_TEXT } from "./presets.js";
 import { WATER_PRODUCTS, weekNo } from "./chores.js";
@@ -118,7 +118,7 @@ function render() {
     $("#meals").innerHTML = ""; $("#shopList").innerHTML = ""; $("#detail").hidden = true;
     return;
   }
-  plan = planWeek({ start, week: w, library: lib, commitments, settings: settings() });
+  plan = planWeek({ start, week: w, library: lib, commitments, settings: settings(), carry: carryInto(start) });
   drawTimetable();
   $("#laundryToggle").setAttribute("aria-checked", String(!!plan.laundryWeek));
   $("#laundryToggle").title = plan.laundryWeek ? (plan.laundry ? `Laundry ${DAY_NAMES[plan.laundry.day]}: ${plan.laundry.text}` : "Laundry week, but no time fits") : "Not a laundry week";
@@ -224,6 +224,19 @@ function startControl() {
   return `<div class="start">${btn}<select id="startPick" title="Which day the week's cooking starts">${opts}</select>${note}</div>`;
 }
 
+// Spare from earlier weeks' packs (cheese, oats, frozen veg...) comes off this week's list:
+// follow the weeks you planned here, up to 8 back, each passing on what it didn't use.
+function carryInto(s0) {
+  let carry = {};
+  const lib = library();
+  for (let k = 8; k >= 1; k--) {
+    const s = addDays(s0, -7 * k), w = db.weeks[isoDate(s)];
+    if (!w || !(w.tasks && w.tasks.shop) && !Object.keys(w.have || {}).length && !w.sentAt) { carry = {}; continue; } // a week not shopped from here
+    carry = planWeek({ start: s, week: w, library: lib, commitments, settings: settings(), carry, noSwaps: true }).leftovers;
+  }
+  return carry;
+}
+
 function drawPresetPick() {
   const w = wk(), auto = plan.presets.find((p) => p.id === (w.busy ? "busy" : plan.term ? "term" : "normal")) || plan.preset;
   $("#presetPick").innerHTML = `<option value="">Auto: ${esc(auto ? auto.name : "")}</option>` +
@@ -255,7 +268,7 @@ function drawShopping() {
     const items = list.filter((x) => (st ? x.store === st : true) && !x.staple);
     if (!items.length) continue;
     const total = items.filter((x) => !x.have).reduce((t, x) => t + (x.price || 0), 0);
-    if (st) html += `<li class="store"><b>${esc(st)}</b><span>${st === "Co-op" ? "Wed top-up" : DAY_NAMES[((plan.from ? plan.from : -1) + 7) % 7]}${total ? ` · ≈${gbp(total)}` : ""}</span></li>`;
+    if (st) html += `<li class="store"><b>${esc(st)}</b><span>${st === "Co-op" ? "Wed top-up" : DAY_NAMES[((plan.from ? plan.from : -1) + 7) % 7]}${total ? ` · ≈${gbp(total)}${st === "Lidl" ? "*" : ""}` : ""}</span></li>`;
     html += items.map(row).join("");
   }
   const wt = plan.water;
@@ -264,13 +277,28 @@ function drawShopping() {
     html += `<li class="store"><b>Water</b><span>${Math.round(wt.perWeek * 10) / 10} L this week${cost}</span></li>` +
       wt.buys.map((b) => `<li class="water"><span class="q">${b.packs} ×</span><span class="it">${esc(b.product)}<small>${DAY_NAMES[(b.day + 7) % 7]}${b.run ? ", water run" : b.store === "Co-op" ? ", with the top-up" : ", with the big shop"}${b.price != null ? ` · ${gbp(b.price)}` : ""}</small></span></li>`).join("");
   }
+  const covered = list.filter((x) => x.covered && !x.staple);
+  if (covered.length) html += `<li class="store"><b>Already in</b><span>left from earlier weeks</span></li>` + covered.map((x) => `<li class="covered"><span class="q">${esc(qtyText(x))}</span><span class="it">${esc(x.item)}</span></li>`).join("");
+  if (plan.swaps && plan.swaps.length) {
+    const byId = Object.fromEntries(allRecipes().map((r) => [r.id, r]));
+    html += `<li class="store"><b>Use it up</b><span>swaps that waste less</span></li>` + plan.swaps.map((sw, i) =>
+      `<li class="swap"><span class="it">${sw.days.map((d) => DAY_NAMES[d]).join(", ")} ${sw.slot}: <b>${esc(byId[sw.to]?.name || "")}</b> instead of ${esc(byId[sw.from]?.name || "")}<small>Less left over: ${esc(sw.uses.join(", ") || "packs")}${sw.cost < 0 ? `, ${gbp(-sw.cost)} cheaper` : ""}</small></span><button type="button" class="link" data-swap="${i}">Swap</button></li>`).join("");
+  }
   const staples = list.filter((x) => x.staple);
   if (staples.length) html += `<li class="store"><b>Check the cupboard</b></li>` + staples.map(row).join("");
   $("#shopList").innerHTML = html || `<li class="empty">Nothing to buy.</li>`;
 }
 function row(x) {
-  const packs = x.packs ? `<small>${x.packs} × ${x.packSize >= 1000 ? x.packSize / 1000 + (x.unit === "ml" ? " l" : " kg") : x.packSize + (x.unit || "")}</small>` : "";
-  return `<li class="${x.have ? "have" : ""}"><label title="For ${esc(x.for.join(", "))}"><input type="checkbox" data-have="${esc(x.key)}"${x.have ? " checked" : ""}><span class="q">${esc(qtyText(x))}</span><span class="it">${esc(x.item)}${packs}</span></label></li>`;
+  const amt = (q) => qtyText({ ...x, qty: Math.round(q) });
+  const w = plan.waste.items.find((i) => i.key === x.key);
+  const notes = [];
+  if (x.packs) {
+    notes.push(`need ${amt(x.need ?? x.qty)}${x.fromCarry ? `, ${amt(x.fromCarry)} already in` : ""}`);
+    if (x.left > 0) notes.push(w ? (w.stretched ? "use it all this week: bigger portions" : `${amt(w.left)} spare`) : `${amt(x.left)} kept for next week`);
+  } else if (x.fromCarry) notes.push(`${amt(x.fromCarry)} already in`);
+  const price = x.price ? `<em>${gbp(x.price)}${x.priceGuess ? "*" : ""}</em>` : "";
+  const q = x.packs ? `${x.packs} × ${packText(x)}` : qtyText(x);
+  return `<li class="${x.have ? "have" : ""}"><label title="For ${esc(x.for.join(", "))}${x.priceGuess ? ". *Sainsbury's price; Lidl's shelf price is usually the same or lower" : ""}"><input type="checkbox" data-have="${esc(x.key)}"${x.have ? " checked" : ""}><span class="q">${esc(q)}</span><span class="it">${esc(x.item)}${price}${notes.length ? `<small>${esc(notes.join(" · "))}</small>` : ""}</span></label></li>`;
 }
 
 // ---------- tonight: bedtime and tomorrow's alarm ----------
@@ -348,7 +376,15 @@ function drawDetail() {
   } else if (e.kind === "cook") {
     body = `<p class="sub">${hm(e.start)}–${hm(e.end)}. Quantities ×${plan.scale}.</p>` + e.recipes.map((id) => {
       const r = byId[id];
-      return `<details><summary>${esc(r.name)} <span>${r.minutes} min · ${r.servings} portions</span></summary><p>${esc(r.method).replace(/ (\d+)\. /g, "<br>$1. ")}</p></details>`;
+      const m = e.mult && e.mult[id] != null ? e.mult[id] : 1;
+      const ings = (r.ingredients || []).filter((g) => g.unit !== "portion" && !/portion of batch recipe/i.test(g.item)).map((g) => {
+        const key = g.item.toLowerCase().replace(/\([^)]*\)/g, "").replace(/\s+/g, " ").trim() + "|" + (g.unit || "");
+        const w = plan.waste.items.find((i) => i.key === key && i.stretched);
+        const q = (Number(g.qty) || 0) * plan.scale * m * (w ? w.factor : 1);
+        return `<li>${esc(qtyText({ item: g.item, unit: g.unit, qty: g.unit === "g" || g.unit === "ml" ? Math.round(q / 5) * 5 : Math.round(q * 10) / 10 }))} ${esc(g.item)}${w ? " <i>(all you bought)</i>" : ""}</li>`;
+      }).join("");
+      const portions = Math.round(r.servings * m * 10) / 10;
+      return `<details><summary>${esc(r.name)} <span>${r.minutes} min · ${portions} portion${portions === 1 ? "" : "s"}</span></summary><ul class="ings">${ings}</ul><p>${esc(r.method).replace(/ (\d+)\. /g, "<br>$1. ")}</p></details>`;
     }).join("");
   } else if (e.kind === "shop") {
     const st = e.store === "Co-op" ? ["Co-op"] : ["Lidl", "Sainsbury's", undefined];
@@ -541,6 +577,14 @@ $("#meals").addEventListener("click", (e) => {
     save(); render();
   }
   if (e.target.id === "startReset") { const w = wk(); delete w.startDay; delete w.startAt; save(); render(); }
+});
+$("#shopList").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-swap]");
+  if (!b) return;
+  const sw = plan.swaps[+b.dataset.swap], w = wk();
+  w.meals ||= {};
+  for (const d of sw.days) w.meals[d] = { ...(w.meals[d] || {}), [sw.slot]: sw.to };
+  save(); render();
 });
 $("#shopList").addEventListener("change", (e) => {
   const k = e.target.dataset.have;

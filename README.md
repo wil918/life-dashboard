@@ -186,6 +186,10 @@ When the selected chart is a holding below your average cost, an "Average down" 
 
 Food at the top picks the week's food plan: the Food project's normal and busy weeks, plus two term weeks (`food/presets.js`). Term weeks keep weekday breakfasts to overnight oats or a 6 minute porridge, and pack weekday lunches that are either fine cold or made for a microwave; the meal cards mark them, and the Tonight panel says what to pack. Portions are scaled to the Food project's kcal target. Auto picks busy on a busy week, term in term time, else normal. Changing the preset clears that week's swaps.
 
+### Shopping in whole packs
+
+With the extras file, every item is bought in whole store packs (Co-op's for Co-op, otherwise Sainsbury's sizes and prices, which the Food project notes Lidl matches; marked * on Lidl lines), and the totals come from those packs. Spare from packs that keep (not perishable, or two weeks or more) comes off the following weeks' lists ("Already in"), following the weeks you shopped from here. Spare that won't keep is used this week: the cook shows the stretched amounts (up to 1.5 times), and "Use it up" suggests single meal swaps, at similar calories, that leave less over.
+
 ### Starting the cooking part way through a week
 
 Under the meals, "Start cooking today" (or the From day picker) starts the week's food on that day: the days before are off the plan, the cooks before move to that day (after a shop that same day), and each batch is made only for the portions the days left eat, so nothing runs into next week. After 8 pm it starts tomorrow. No Co-op top-up when the shop is midweek anyway.

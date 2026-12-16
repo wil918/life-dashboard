@@ -2,7 +2,7 @@
 // A small made-up export in the same shape as the Food project's food-export.json.
 import assert from "node:assert/strict";
 import {
-  detectTerms, inTerm, addDays, planWeek, weekStartOf, isoDate, hm, importExport, importExtras, isExtras, crowd, parsePlanText,
+  detectTerms, inTerm, addDays, planWeek, shoppingList, leftoversOf, wasteOf, weekStartOf, isoDate, hm, importExport, importExtras, isExtras, crowd, parsePlanText,
   findProduct, qtyText, shortSession, DEFAULT_SETTINGS, WORK,
 } from "./planner.js";
 
@@ -307,5 +307,25 @@ assert.equal(crowd({ ...DEFAULT_SETTINGS, busyness: own }, 1, 840, 900), crowd(D
   assert.ok(kg(late) < kg(full) * 0.8, "less to buy for 4 days than 7: " + kg(late) + " vs " + kg(full));
   assert.ok(!late.events.some((e) => e.title === "Co-op top-up"), "no top-up the day you shop");
   assert.ok(late.water.buys.every((b) => b.day >= 3), "water from the start day");
+}
+// ---------- whole store packs, spare carried to the next week, swaps ----------
+{
+  const products = [
+    { key: "cheddar", name: "Mature cheddar", perishable: false, keeps_days: null, sainsburys: null, coop: { product: "Co-op Mature Cheddar 400g", price: "£2.45", pack_g_or_ml: 400 }, lidl: "stocked" },
+    { key: "eggs", name: "Large free range eggs", perishable: true, keeps_days: 21, sainsburys: { price_gbp: 3.4, pack_g_or_ml: 696 }, coop: null, lidl: "stocked" },
+    { key: "spinach", name: "Baby spinach", perishable: true, keeps_days: 4, sainsburys: { price_gbp: 1.5, pack_g_or_ml: 200 }, coop: null, lidl: "not stocked" },
+  ];
+  const list = shoppingList([], [{ day: 1, breakfast: "r", lunch: null, dinner: null, snacks: [] }], [{ id: "r", name: "Cheesy eggs", servings: 1, ingredients: [{ item: "mature cheddar", qty: 42, unit: "g" }, { item: "large free range eggs", qty: 2, unit: "egg" }, { item: "baby spinach", qty: 150, unit: "g" }] }], 1, [], products);
+  const ch = list.find((x) => x.item === "mature cheddar");
+  assert.equal(ch.packs, 1); assert.equal(ch.packSize, 400); assert.equal(ch.price, 2.45, "a whole 400 g block, at its price");
+  const eg = list.find((x) => x.item === "large free range eggs");
+  assert.equal(eg.packSize, 12, "egg boxes in eggs"); assert.equal(eg.left, 10);
+  const left = leftoversOf(list, {});
+  assert.equal(left[ch.key].qty, 358, "the rest of the cheese keeps for next week");
+  assert.ok(!left[list.find((x) => x.item === "baby spinach").key], "spinach doesn't keep");
+  const next = shoppingList([], [{ day: 1, breakfast: "r", lunch: null, dinner: null, snacks: [] }], [{ id: "r", name: "Cheesy eggs", servings: 1, ingredients: [{ item: "mature cheddar", qty: 42, unit: "g" }] }], 1, [], products, 4, left);
+  assert.ok(next[0].covered && !next[0].packs, "next week takes it from the spare: nothing to buy");
+  const w = wasteOf(list);
+  assert.equal(w.items.length, 1); assert.equal(w.items[0].item, "baby spinach"); assert.ok(Math.abs(w.items[0].factor - 400 / 150) > 0 && w.items[0].factor <= 1.5);
 }
 console.log("ok");
