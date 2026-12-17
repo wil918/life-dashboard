@@ -8,6 +8,7 @@ import {
 import { snapshotBought } from "./planner.js";
 import { withExtras, PACK_TEXT } from "./presets.js";
 import { WATER_PRODUCTS, weekNo } from "./chores.js";
+import { phonePayload, phoneSnapshot } from "./phone.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -129,6 +130,8 @@ function render() {
   drawStatus();
   drawDetail();
   drawTonight();
+  drawPhone();
+  phoneSoon();
 }
 
 function drawTimetable() {
@@ -532,6 +535,89 @@ $("#healthFile").onchange = async (e) => {
   loadAte();
 };
 
+// ---------- phone: Reminders + Calendar (fitness/phonesync.py), and the phone page's snapshot ----------
+const phoneCfg = () => ({ list: "Shopping", cal: "Food & gym", reminders: true, events: true, lessons: true, auto: false, sig: {}, ...(db.phone || {}) });
+const setPhone = (o) => { db.phone = { ...phoneCfg(), ...o }; save(); };
+const thisWeek = () => weekStartOf(new Date());
+const planFor = (s0) => isoDate(s0) === isoDate(start) && plan ? plan
+  : planWeek({ start: s0, week: db.weeks[isoDate(s0)] || { busy: false, meals: {}, have: {} }, library: library(), commitments, settings: settings(), carry: carryInto(s0) });
+// weeks the phone can use: this one and the next two
+const phoneWeeks = () => {
+  const t = thisWeek(), out = [t];
+  if (start > t && start <= addDays(t, 14)) out.push(start);
+  else if (new Date().getDay() === 6) out.push(addDays(t, 7)); // Saturday: next week's list is the one to shop
+  return out;
+};
+function payloadFor(s0, p) {
+  const c = phoneCfg();
+  return phonePayload(p, s0, allRecipes(), settings(), STORE_ORDER, { listName: c.list, calendarName: c.cal, reminders: c.reminders, calendar: c.events, lessons: c.lessons });
+}
+async function sendPhone(s0, quiet) {
+  const p = planFor(s0), body = payloadFor(s0, p);
+  if (!quiet) $("#phoneStatus").textContent = "Sending to Reminders and Calendar…";
+  const r = await fetch("/api/phone/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+  const j = r ? await r.json().catch(() => ({})) : {};
+  if (!r || !r.ok) { $("#phoneStatus").textContent = r ? (j.error || "That didn't work.") : "The dashboard server isn't answering."; return false; }
+  const sig = { ...phoneCfg().sig, [body.week]: JSON.stringify(body) };
+  for (const k of Object.keys(sig)) if (k < isoDate(addDays(thisWeek(), -7))) delete sig[k];
+  setPhone({ sig, sentAt: Date.now() });
+  $("#phoneStatus").textContent = `Sent ${fmtDay(s0)} week: ${j.reminders ?? 0} to buy, ${j.events ?? 0} calendar entries.`;
+  if (j.errors && j.errors.length) $("#phoneStatus").textContent += " " + j.errors.join(" ");
+  return true;
+}
+let phoneTimer = null, phoneBusy = false;
+function phoneSoon() {
+  clearTimeout(phoneTimer);
+  phoneTimer = setTimeout(phonePush, 2500);
+}
+async function phonePush() {
+  if (!library() || phoneBusy) return;
+  phoneBusy = true;
+  try {
+    for (const s0 of phoneWeeks()) {
+      const p = planFor(s0);
+      await fetch("/api/phone/snapshot", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(phoneSnapshot(p, s0, allRecipes(), settings(), STORE_ORDER)) }).catch(() => null);
+      const c = phoneCfg();
+      // auto-resend only when what would go out has changed, and only once a week has been sent by hand
+      if (c.auto && c.sig[isoDate(s0)] && c.sig[isoDate(s0)] !== JSON.stringify(payloadFor(s0, p))) await sendPhone(s0, true);
+    }
+  } finally { phoneBusy = false; }
+}
+// ticks made on the phone come back into the week's list
+async function pullTicks() {
+  let changed = false;
+  for (const s0 of phoneWeeks()) {
+    const r = await fetch(`/api/phone/ticks?week=${isoDate(s0)}`).catch(() => null);
+    if (!r || !r.ok) continue;
+    const { ticks } = await r.json().catch(() => ({ ticks: {} }));
+    const w = db.weeks[isoDate(s0)] ||= { busy: false, meals: {}, have: {} };
+    w.have ||= {};
+    for (const [k, v] of Object.entries(ticks || {})) {
+      if (k.startsWith("water:")) continue;
+      if (!!w.have[k] !== !!v) { changed = true; if (v) w.have[k] = true; else delete w.have[k]; }
+    }
+  }
+  if (changed) { save(); render(); }
+}
+setInterval(pullTicks, 60 * 1000);
+addEventListener("focus", pullTicks);
+function drawPhone() {
+  const c = phoneCfg();
+  $("#phoneAuto").checked = !!c.auto;
+  const sent = c.sig[isoDate(start)];
+  if (!$("#phoneStatus").textContent && sent) $("#phoneStatus").textContent = `Sent ${new Date(c.sentAt).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}.`;
+}
+function drawPhoneSetup() {
+  const c = phoneCfg();
+  $("#pList").value = c.list; $("#pCal").value = c.cal;
+  $("#pRem").checked = c.reminders; $("#pEv").checked = c.events; $("#pLessons").checked = c.lessons;
+}
+$("#phoneSend").onclick = async () => { if (plan) await sendPhone(start); };
+$("#phoneAuto").onchange = (e) => { setPhone({ auto: e.target.checked }); };
+$("#phoneSetup").addEventListener("change", () => {
+  setPhone({ list: $("#pList").value.trim() || "Shopping", cal: $("#pCal").value.trim() || "Food & gym", reminders: $("#pRem").checked, events: $("#pEv").checked, lessons: $("#pLessons").checked });
+});
+
 // ---------- library ----------
 function drawPresets() {
   const lib = library();
@@ -545,6 +631,7 @@ function drawLibrary() {
   drawPresets();
   drawGymLink();
   drawHealthLink();
+  drawPhoneSetup();
   const lib = library();
   $("#recipeCount").textContent = lib ? `${lib.recipes.length}` : "";
   $("#libEmpty").hidden = !!lib;
@@ -639,6 +726,7 @@ $("#shopList").addEventListener("change", (e) => {
   const w = wk();
   w.have ||= {};
   if (e.target.checked) w.have[k] = true; else delete w.have[k];
+  fetch("/api/phone/have", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ week: isoDate(start), key: k, have: e.target.checked }) }).catch(() => null);
   save(); render();
 });
 $("#timetable").addEventListener("click", (e) => {
@@ -827,4 +915,4 @@ $("#homeLink").onclick = (e) => {
 
 showTab();
 render();
-autoImport().then(() => { showTab(); render(); loadTimetable(); loadGym(); loadAte(); });
+autoImport().then(() => { showTab(); render(); loadTimetable(); loadGym(); loadAte(); pullTicks(); });

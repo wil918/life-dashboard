@@ -254,3 +254,6 @@ i.pack { font-style: normal; font-size: 9px; letter-spacing: .06em; color: var(-
 .slot.missed s { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .slot.missed em { font-style: normal; font-size: 10px; color: var(--orange); white-space: nowrap; }
 .slot.missed .link { font-size: 11px; padding: 0 0 2px 8px; }
+
+/* phone */
+pre.code { font: 12px/1.4 ui-monospace, Menlo, monospace; background: rgba(0,0,0,.05); padding: 7px 10px; margin: 4px 0 8px; border-radius: 2px; user-select: all; }

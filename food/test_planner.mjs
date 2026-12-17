@@ -5,6 +5,7 @@ import {
   detectTerms, inTerm, addDays, planWeek, shoppingList, leftoversOf, wasteOf, snapshotBought, weekStartOf, isoDate, hm, importExport, importExtras, isExtras, crowd, parsePlanText,
   findProduct, qtyText, shortSession, DEFAULT_SETTINGS, WORK,
 } from "./planner.js";
+import { phonePayload, phoneSnapshot, shoppingLines } from "./phone.js";
 
 const g = (item, qty, unit, aisle) => ({ item, qty, unit, aisle });
 const portion = (name, qty = 1) => g(`${name} (portion of batch recipe)`, qty, "portion", "other");
@@ -355,5 +356,27 @@ assert.equal(crowd({ ...DEFAULT_SETTINGS, busyness: own }, 1, 840, 900), crowd(D
   assert.equal(push.meals.find((m) => m.day === 3).lunch, day.lunch, "Tuesday's lunch is eaten Wednesday");
   assert.equal(push.dropped.length, 1); assert.ok(push.dropped[0].fellOff);
   assert.equal(push.dropped[0].id, base.meals.find((m) => m.day === 6).lunch, "Saturday's lunch is the spare one");
+}
+
+// ---------- phone: Reminders/Calendar payload and the phone page's snapshot ----------
+{
+  const p = planWeek({ start, week: { busy: false, skip: { "1:lunch": "skip" } }, library, commitments, settings });
+  const lines = shoppingLines(p, ["Lidl", "Sainsbury's", "Co-op"]);
+  assert.ok(lines.length > 0 && lines.every((x) => x.key && x.store && x.text));
+  const pay = phonePayload(p, start, library.recipes, settings, ["Lidl", "Sainsbury's", "Co-op"], { listName: "Shop" });
+  assert.equal(pay.week, isoDate(start)); assert.equal(pay.to, isoDate(addDays(start, 7))); assert.equal(pay.listName, "Shop");
+  assert.equal(pay.reminders.length, lines.filter((x) => !x.have).length);
+  assert.ok(pay.events.some((e) => e.title.startsWith("Gym: ")), "gym sessions go to the calendar");
+  const cook = pay.events.find((e) => /Big pot chilli/.test(e.notes || ""));
+  assert.ok(cook && /- 1\.3 kg 5% fat beef mince/.test(cook.notes), "a cook carries its amounts");
+  const meals = pay.events.filter((e) => e.allDay);
+  assert.equal(meals.length, 7); assert.match(meals[0].start, /^\d{4}-\d\d-\d\d$/);
+  assert.ok(pay.events.every((e) => /^\d{4}-\d\d-\d\d(T\d\d:\d\d(:\d\d)?)?$/.test(e.start) && e.end > e.start));
+  assert.equal(phonePayload(p, start, library.recipes, settings, [], { calendar: false }).events, undefined);
+  const snap = phoneSnapshot(p, start, library.recipes, settings, ["Lidl"]);
+  assert.equal(snap.days.length, 7);
+  assert.deepEqual(snap.days[1].meals.missed, ["lunch"], "a missed meal shows on the phone");
+  assert.ok(snap.days.some((d) => d.events.some((e) => e.kind === "gym" && /^\d\d:\d\d$/.test(e.from))));
+  assert.ok(JSON.stringify(snap).length < 200000);
 }
 console.log("ok");

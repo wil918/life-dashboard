@@ -207,6 +207,11 @@ Under the meals, "Start cooking today" (or the From day picker) starts the week'
 - **The Gym Group**: in Library, connect with your Gym Group email and PIN. The login is checked with The Gym Group, then kept in `fitness/gymgroup.json` (only on this Mac, git-ignored). The page shows the live headcount, ticks off gym sessions you actually went to, and the server samples your gym every 15 minutes (06:00-23:00) while it runs. Once an hour of the week has 3 readings, gym slots are picked from your gym's own numbers instead of the typical curve. This uses the unofficial API behind the Gym Group app, so it can stop working if they change it.
 - **Cronometer**: Cronometer writes to Apple Health. Install Health Auto Export on the iPhone, add an automation that exports Dietary Energy, Protein, Carbohydrates, Total Fat and Fiber as JSON, daily, to an iCloud Drive folder, and paste that folder's path (as seen on the Mac) in Library > Cronometer. Or load Cronometer's Daily Nutrition CSV there. What you ate shows under each day against the Food project's targets.
 
+### On the phone
+
+- **Reminders and Calendar.** "Send to phone" on the planner puts the shopping list in a Reminders list (default "Shopping") and the week in a calendar (default "Food & gym"): gym, cooks with their recipes and amounts, shops, chores, lessons, and an all-day entry with each day's meals. Both sync to the iPhone through iCloud. A resend replaces only what the planner made (tagged "[dashboard food]"). The first send asks macOS for permission to use Reminders and Calendar. `fitness/phonesync.py`, `POST /api/phone/send`.
+- **Phone page.** `food/phone.html`: today, the week, and a shopping list you can tick; ticks come back to the Mac page. The Mac page keeps a snapshot in `fitness/phone-snapshot.json` (git-ignored). To reach it, install Tailscale on the Mac and the iPhone, run `tailscale serve --bg 8787` on the Mac once, and open `https://<mac>.<tailnet>.ts.net/food/phone`. Requests that come through Tailscale reach only that page, `GET /api/phone/snapshot` and `POST /api/phone/have`; everything else answers 404 (`server.py`, `_phone_gate`).
+
 ## Sleep mode
 
 The moon button (or `Z`) on the homepage. The room lamps go down to a glow, the picture dims,
