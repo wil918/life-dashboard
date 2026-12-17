@@ -8,7 +8,7 @@ import {
 import { snapshotBought } from "./planner.js";
 import { withExtras, PACK_TEXT } from "./presets.js";
 import { WATER_PRODUCTS, weekNo } from "./chores.js";
-import { phonePayload, phoneSnapshot } from "./phone.js";
+import { phonePayload, phoneSnapshot, amountsText, recipeInfo } from "./phone.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -193,7 +193,9 @@ function recipeSelect(day, slot, sel, overridden) {
   for (const r of allRecipes()) (groups[r.meal] || groups.dinner).push(r);
   const order = slot === "breakfast" ? ["breakfast", "snack", "lunch", "dinner"] : ["lunch", "dinner", "breakfast", "snack"];
   const opts = order.map((g) => `<optgroup label="${g[0].toUpperCase() + g.slice(1)}">${groups[g].map((r) => `<option value="${esc(r.id)}"${r.id === sel ? " selected" : ""}>${esc(r.name)}</option>`).join("")}</optgroup>`).join("");
-  return `<select data-day="${day}" data-slot="${slot}" class="${overridden ? "swapped" : ""}"><option value="">—</option>${opts}</select>`;
+  const r = sel && allRecipes().find((x) => x.id === sel);
+  const name = r ? `<button type="button" class="rname${overridden ? " swapped" : ""}" data-recipe="${esc(r.id)}" title="Open the recipe">${esc(r.name)}</button>` : `<span class="rname none">—</span>`;
+  return `${name}<label class="swap" title="Swap this meal">⇄<select data-day="${day}" data-slot="${slot}"><option value="">—</option>${opts}</select></label>`;
 }
 
 function drawMeals() {
@@ -220,7 +222,7 @@ function drawMeals() {
       const moved = m.pushed && m.pushed[s] ? ` <i class="pack" title="Moved from an earlier missed meal">moved</i>` : "";
       html += `<div class="slot"><span>${s}${tag}${moved}</span><div class="mrow">${recipeSelect(m.day, s, m[s], s in o)}${m[s] ? `<button type="button" class="x" data-skip="${m.day}:${s}" title="Didn't have it (ate out, or something else)">×</button>` : ""}</div></div>`;
     }
-    html += `<div class="snacks">${(m.snacks || []).map((id) => esc(byId[id]?.name || "")).join(" · ")}</div>`;
+    html += `<div class="snacks">${(m.snacks || []).map((id) => byId[id] ? `<span class="snack" data-recipe="${esc(id)}" title="Open the recipe">${esc(byId[id].name)} <small>${esc(amountsText(byId[id], plan.scale))}</small></span>` : "").join(" · ")}</div>`;
     const a = ate[isoDate(addDays(start, m.day))], t = lib.targets || {};
     if (a && a.kcal != null) {
       const pct = t.kcal ? Math.round((a.kcal / t.kcal) * 100) : null;
@@ -408,7 +410,8 @@ function drawDetail() {
   if (e.kind === "gym") {
     body = `<p class="sub">${hm(e.start)}–${hm(e.end)}, ${crowdWord(e.crowd)} (about ${e.crowd}% full). Leave at ${hm(e.start - settings().gymTravel)}.</p><ol class="ex">${(e.session.exercises || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ol>`;
   } else if (e.kind === "cook") {
-    body = `<p class="sub">${hm(e.start)}–${hm(e.end)}. Quantities ×${plan.scale}.</p>` + e.recipes.map((id) => {
+    const lunches = e.box ? ` Ends with boxing ${e.box} packed lunch${e.box === 1 ? "" : "es"} for the days before the next cook.` : "";
+    body = `<p class="sub">${hm(e.start)}–${hm(e.end)}. Quantities ×${plan.scale}.${lunches}</p>` + e.recipes.map((id) => {
       const r = byId[id];
       const m = e.mult && e.mult[id] != null ? e.mult[id] : 1;
       const ings = (r.ingredients || []).filter((g) => g.unit !== "portion" && !/portion of batch recipe/i.test(g.item)).map((g) => {
@@ -418,7 +421,7 @@ function drawDetail() {
         return `<li>${esc(qtyText({ item: g.item, unit: g.unit, qty: g.unit === "g" || g.unit === "ml" ? Math.round(q / 5) * 5 : Math.round(q * 10) / 10 }))} ${esc(g.item)}${w ? " <i>(all you bought)</i>" : ""}</li>`;
       }).join("");
       const portions = Math.round(r.servings * m * 10) / 10;
-      return `<details><summary>${esc(r.name)} <span>${r.minutes} min · ${portions} portion${portions === 1 ? "" : "s"}</span></summary><ul class="ings">${ings}</ul><p>${esc(r.method).replace(/ (\d+)\. /g, "<br>$1. ")}</p></details>`;
+      return `<details><summary>${esc(r.name)} <span>${r.minutes} min · ${portions} portion${portions === 1 ? "" : "s"}${e.fresh && e.fresh[id] ? " · for packed lunches" : ""}</span></summary><ul class="ings">${ings}</ul><p>${esc(r.method).replace(/ (\d+)\. /g, "<br>$1. ")}</p><button type="button" class="link" data-recipe="${esc(id)}">Full recipe card</button></details>`;
     }).join("");
   } else if (e.kind === "shop") {
     const st = e.store === "Co-op" ? ["Co-op"] : ["Lidl", "Sainsbury's", undefined];
@@ -534,6 +537,33 @@ $("#healthFile").onchange = async (e) => {
   e.target.value = "";
   loadAte();
 };
+
+// ---------- recipe card: everything about one recipe this week ----------
+function openCard(id) {
+  const r = allRecipes().find((x) => x.id === id);
+  if (!r || !plan) return;
+  const i = recipeInfo(r, plan, allRecipes());
+  const m = i.macros, lib = library(), t = (lib && lib.targets) || {};
+  const pct = (k) => (t[k] && m[k] != null ? ` <em>${Math.round((m[k] / t[k]) * 100)}% of the day</em>` : "");
+  $("#recipeCard").innerHTML = `<div class="rc-in" role="dialog" aria-label="${esc(i.name)}">
+    <div class="panel-head"><h2>${esc(i.name)}</h2><button type="button" class="link" id="closeCard">Close</button></div>
+    <p class="sub">${esc(i.made)}${i.estimate ? " Macros are estimates." : ""}${i.tweaked ? " " + esc(i.tweaked) : ""}</p>
+    ${i.days.length ? `<h3>This week</h3><p class="sub">${esc(i.days.join(" · "))}</p>` : ""}
+    ${Object.keys(m).length ? `<h3>Per portion (×${i.scale})</h3><div class="rc-mac">${m.kcal != null ? `<span><b>${m.kcal}</b> kcal${pct("kcal")}</span>` : ""}${m.protein != null ? `<span><b>${m.protein}</b> g protein${pct("protein")}</span>` : ""}${m.carbs != null ? `<span><b>${m.carbs}</b> g carbs</span>` : ""}${m.fat != null ? `<span><b>${m.fat}</b> g fat</span>` : ""}${m.fibre != null ? `<span><b>${m.fibre}</b> g fibre</span>` : ""}</div>` : ""}
+    <h3>You need, for ${esc(i.amountsFor)}</h3>
+    <ul class="ings">${i.parts.map((p) => `<li>${p.qty === 1 ? "1 portion" : p.qty + " portions"} of ${p.id ? `<button type="button" class="link" data-recipe="${esc(p.id)}">${esc(p.name)}</button>` : esc(p.name)}</li>`).join("")}${i.ings.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+    <h3>Method${i.minutes ? ` · ${i.minutes} min` : ""}</h3>
+    <ol class="rc-steps">${i.method.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>
+  </div>`;
+  $("#recipeCard").hidden = false;
+}
+const closeCard = () => { $("#recipeCard").hidden = true; };
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-recipe]");
+  if (b) { e.preventDefault(); openCard(b.dataset.recipe); return; }
+  if (e.target.id === "closeCard" || e.target.id === "recipeCard") closeCard();
+});
+addEventListener("keydown", (e) => { if (e.key === "Escape") closeCard(); });
 
 // ---------- phone: Reminders + Calendar (fitness/phonesync.py), and the phone page's snapshot ----------
 const phoneCfg = () => ({ list: "Shopping", cal: "Food & gym", reminders: true, events: true, lessons: true, auto: false, sig: {}, ...(db.phone || {}) });
@@ -734,6 +764,7 @@ $("#timetable").addEventListener("click", (e) => {
   if (b) {
     const ev = plan.events[+b.dataset.ev];
     if (ev.custom) { openForm(ev.tail ? ev.day - 1 : ev.day, null, ev.custom); return; }
+    if (ev.kind === "meal") { openCard(ev.recipes[0]); return; }
     const i = +b.dataset.ev;
     picked = picked === i ? null : i;
     drawTimetable(); drawDetail();

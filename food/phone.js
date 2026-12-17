@@ -3,7 +3,7 @@
 
 import { DAY_NAMES, addDays, isoDate, isoAt, hm, qtyText, packText } from "./planner.js";
 
-const KINDS = { gym: "Gym", cook: "Cook", shop: "Shop", water: "Water", laundry: "Chores", busy: "Busy", out: "Out", work: "Work", uni: "Uni", class: "Lesson" };
+const KINDS = { gym: "Gym", cook: "Cook", shop: "Shop", water: "Water", laundry: "Chores", busy: "Busy", out: "Out", work: "Work", uni: "Uni", class: "Lesson", meal: "Meal" };
 
 /** One shopping line in words: "2 × 500 g passata". */
 export function lineText(x) {
@@ -43,13 +43,22 @@ export function cookNotes(e, plan, recipes) {
   }).filter(Boolean).join("\n\n");
 }
 
+/** A recipe's own ingredients at this week's portion size: "280g fat free Greek style yogurt, 110g …". */
+export function amountsText(r, scale = 1) {
+  return (r && r.ingredients || []).filter((g) => g.unit !== "portion")
+    .map((g) => {
+      const q = (Number(g.qty) || 0) * scale;
+      return `${qtyText({ item: g.item, unit: g.unit, qty: g.unit === "g" || g.unit === "ml" ? Math.round(q / 5) * 5 : Math.round(q * 10) / 10 })} ${g.item}`;
+    }).join(", ");
+}
+
 /** Each day's meals: [{day, date, label, breakfast, lunch, dinner, snacks, pack, missed}]. */
 export function dayMeals(plan, recipes) {
   const name = (id) => (recipes.find((r) => r.id === id) || {}).name || "";
   return plan.meals.map((m) => ({
-    day: m.day, off: !!m.off,
+    day: m.day, off: !!m.off, ids: { breakfast: m.breakfast, lunch: m.lunch, dinner: m.dinner, snacks: m.snacks || [] },
     breakfast: name(m.breakfast), lunch: name(m.lunch), dinner: name(m.dinner),
-    snacks: (m.snacks || []).map(name).filter(Boolean),
+    snacks: (m.snacks || []).map((id) => { const r = recipes.find((x) => x.id === id); return r ? `${r.name} (${amountsText(r, plan.scale)})` : ""; }).filter(Boolean),
     pack: plan.pack && plan.pack[m.day] && m.lunch ? plan.pack[m.day] : null,
     missed: Object.keys(m.skipped || {}),
   }));
@@ -65,7 +74,7 @@ export function weekEvents(plan, start, recipes, settings) {
     let notes = "";
     if (e.kind === "cook") notes = cookNotes(e, plan, recipes);
     else if (gym && e.session) notes = (e.session.exercises || []).map((x) => `- ${x}`).join("\n");
-    out.push({ kind: e.kind, day: e.day, title: gym ? `Gym: ${e.title}` : e.title, start: isoAt(start, e.day, Math.max(0, s)), end: isoAt(start, e.day, Math.min(1439, en)), startMin: s, endMin: en, notes });
+    out.push({ kind: e.kind, day: e.day, title: gym ? `Gym: ${e.title}` : e.title, start: isoAt(start, e.day, Math.max(0, s)), end: isoAt(start, e.day, Math.min(1439, en)), startMin: s, endMin: en, notes, r: e.kind === "meal" && e.recipes ? e.recipes[0] : null });
   }
   for (const b of plan.blocks) {
     if (b.kind !== "class") continue;
@@ -106,7 +115,7 @@ export function phoneSnapshot(plan, start, recipes, settings, storeOrder, extra 
       day: d, date: isoDate(date), label: `${DAY_NAMES[d]} ${date.getDate()}`,
       alarm: sl ? hm(sl.alarm) : null,
       meals: meals.find((m) => m.day === d) || null,
-      events: ev.filter((e) => e.day === d).map((e) => ({ kind: e.kind, label: KINDS[e.kind] || "", title: e.title, from: hm(Math.max(0, e.startMin)), to: hm(Math.min(1439, e.endMin)), notes: e.notes })),
+      events: ev.filter((e) => e.day === d).map((e) => ({ kind: e.kind, label: KINDS[e.kind] || "", title: e.title, from: hm(Math.max(0, e.startMin)), to: hm(Math.min(1439, e.endMin)), notes: e.notes, r: e.r || null })),
     });
   }
   const shopEv = plan.events.find((e) => e.kind === "shop" && !e.store);
@@ -114,6 +123,69 @@ export function phoneSnapshot(plan, start, recipes, settings, storeOrder, extra 
     week: isoDate(start), savedAt: Date.now(), preset: plan.preset ? plan.preset.name : "",
     shopDay: shopEv ? `${DAY_NAMES[(shopEv.day + 7) % 7]} ${hm(shopEv.start)}` : "",
     shopping: shoppingLines(plan, storeOrder), shopped: !!plan.shopped,
-    days, ...extra,
+    days, recipes: weekRecipes(plan, recipes), ...extra,
   };
+}
+
+/**
+ * Everything about one recipe for this week, for the recipe card (planner and phone):
+ * when it's made, the amounts at the week's portion size, what it's built from, the
+ * method in steps, macros per portion, and the days that eat it.
+ */
+export function recipeInfo(r, plan, recipes) {
+  const byName = Object.fromEntries(recipes.map((x) => [x.name.toLowerCase(), x]));
+  const scale = plan.scale || 1;
+  const batch = (Number(r.servings) || 1) > 1;
+  const cook = plan.cooks.find((c) => c.recipes.includes(r.id) && !(c.fresh && c.fresh[r.id]));
+  const freshCook = plan.cooks.find((c) => c.fresh && c.fresh[r.id]);
+  const mult = cook && cook.mult && cook.mult[r.id] != null ? cook.mult[r.id] : 1;
+  const round = (g, q) => (g.unit === "g" || g.unit === "ml" ? Math.round(q / 5) * 5 : Math.round(q * 10) / 10);
+  const per = batch ? scale * mult : scale / Math.max(1, Number(r.servings) || 1);
+  const ings = [], parts = [];
+  for (const g of r.ingredients || []) {
+    if (g.unit === "portion" || / \(portion of batch recipe\)$/i.test(g.item)) {
+      const name = g.item.replace(/ \(portion of batch recipe\)$/i, "");
+      const b = byName[name.toLowerCase()];
+      parts.push({ id: b ? b.id : null, name, qty: Number(g.qty) || 1 });
+      continue;
+    }
+    ings.push(`${qtyText({ item: g.item, unit: g.unit, qty: round(g, (Number(g.qty) || 0) * per) })} ${g.item}`);
+  }
+  const portions = Math.round((Number(r.servings) || 1) * mult * 10) / 10;
+  const ev = plan.events.find((e) => e.kind === "meal" && e.recipes && e.recipes[0] === r.id);
+  const mins = Number(r.minutes) || 0;
+  let made;
+  if (cook) made = `Batch cooked ${DAY_NAMES[cook.day]}: ${portions} portion${portions === 1 ? "" : "s"}, about ${mins} min.`;
+  else if (freshCook) made = `Made in ${DAY_NAMES[freshCook.day]}'s cook for the packed lunches (${mins} min), boxed and kept in the fridge.${ev ? ` Made fresh when it's eaten at home.` : ""}`;
+  else if (ev) made = `Made fresh: ${mins} min.`;
+  else made = mins ? `Put together or reheated: ${mins} min.` : "Nothing to make.";
+  const days = [];
+  for (const m of plan.meals) {
+    for (const slot of ["breakfast", "lunch", "dinner"]) {
+      if (m[slot] === r.id) days.push(`${DAY_NAMES[m.day]} ${slot}${slot === "lunch" && plan.pack && plan.pack[m.day] ? (plan.pack[m.day] === "cold" ? " (packed, cold)" : " (packed, reheat)") : ""}`);
+    }
+    if ((m.snacks || []).includes(r.id)) days.push(`${DAY_NAMES[m.day]} snack`);
+  }
+  // a batch is eaten through the dishes made from it
+  if (!days.length) {
+    for (const m of plan.meals) {
+      for (const slot of ["breakfast", "lunch", "dinner"]) {
+        const d = recipes.find((x) => x.id === m[slot]);
+        if (d && (d.ingredients || []).some((g) => g.item.toLowerCase().startsWith(r.name.toLowerCase() + " (portion"))) days.push(`${DAY_NAMES[m.day]} ${slot}: ${d.name}`);
+      }
+    }
+  }
+  const mac = r.macros || {};
+  const macros = Object.fromEntries(["kcal", "protein", "carbs", "fat", "fibre"].filter((k) => mac[k] != null).map((k) => [k, Math.round(Number(mac[k]) * scale * (k === "kcal" ? 1 : 10)) / (k === "kcal" ? 1 : 10)]));
+  const method = String(r.method || "").split(/\s*(?:^|\s)\d+\.\s+/).map((x) => x.trim()).filter(Boolean);
+  return { id: r.id, name: r.name, meal: r.meal, minutes: mins, batch, portions, made, amountsFor: batch ? "the whole batch" : "one portion", ings, parts, method, macros, scale, days, estimate: !!r.estimate, tweaked: r.tweaked || "" };
+}
+
+/** recipeInfo for every recipe the week uses, and the batches they're made from. */
+export function weekRecipes(plan, recipes) {
+  const byId = Object.fromEntries(recipes.map((r) => [r.id, r]));
+  const ids = new Set([...plan.meals.flatMap((m) => [m.breakfast, m.lunch, m.dinner, ...(m.snacks || [])]), ...plan.cooks.flatMap((c) => c.recipes)].filter(Boolean));
+  const out = {};
+  for (const id of ids) if (byId[id]) out[id] = recipeInfo(byId[id], plan, recipes);
+  return out;
 }

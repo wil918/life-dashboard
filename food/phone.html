@@ -48,6 +48,17 @@
   .shop small { display: block; color: var(--muted); font-size: 12px; }
   .shop .done { color: #a3a098; text-decoration: line-through; }
   .alarm { padding: 10px 12px; font-size: 14px; }
+  .meal[data-r] { cursor: pointer; } .meal[data-r] div::after { content: "›"; float: right; color: #b9b6ae; }
+  .ev.meal .k { background: #fff; box-shadow: inset 0 0 0 2px var(--orange); }
+  .sheet { position: fixed; inset: 0; z-index: 5; background: rgba(31,30,28,.3); display: flex; align-items: flex-end; }
+  .sheet[hidden] { display: none; }
+  .sheet > div { background: var(--bg); width: 100%; max-height: 88vh; overflow-y: auto; border-radius: 10px 10px 0 0; padding: 14px 18px calc(env(safe-area-inset-bottom) + 24px); }
+  .sheet h3 { font-size: 19px; margin: 4px 0 4px; display: flex; justify-content: space-between; gap: 10px; }
+  .sheet h3 button { border: 0; background: none; font: inherit; font-size: 14px; color: var(--muted); }
+  .sheet p { margin: 4px 0; color: #4a4945; font-size: 14px; }
+  .sheet ul, .sheet ol { margin: 4px 0; padding-left: 20px; font-size: 15px; } .sheet li { margin-bottom: 4px; }
+  .sheet .mac { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); } .sheet .mac b { color: var(--fg); font-size: 16px; }
+  .sheet a { color: var(--fg); }
   .stale { background: #f4e3d9; color: #7a3a19; font-size: 12px; padding: 7px 12px; border-radius: 3px; margin-bottom: 8px; }
 </style>
 </head>
@@ -57,6 +68,7 @@
   <nav><button data-tab="today" aria-pressed="true">Today</button><button data-tab="week">Week</button><button data-tab="shop">Shopping</button></nav>
 </header>
 <main id="main"><p class="note">Loading…</p></main>
+<div class="sheet" id="sheet" hidden><div id="sheetIn"></div></div>
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -96,12 +108,13 @@ function staleNote() {
 
 function mealsCard(m) {
   if (!m || m.off) return `<div class="card"><div class="meal"><span>Meals</span><div>Off the plan</div></div></div>`;
-  const row = (slot, name, extra = "") => `<div class="meal"><span>${slot}</span><div>${m.missed.includes(slot) ? "<s>missed</s>" : esc(name || "—")}${extra}</div></div>`;
-  return `<div class="card">${row("breakfast", m.breakfast)}${row("lunch", m.lunch, m.pack ? `<small>${m.pack === "cold" ? "packed, eat cold" : "packed, reheat until steaming hot"}</small>` : "")}${row("dinner", m.dinner)}${m.snacks.length ? `<div class="meal"><span>snacks</span><div>${esc(m.snacks.join(", "))}</div></div>` : ""}</div>`;
+  const ids = m.ids || {};
+  const row = (slot, name, extra = "") => `<div class="meal"${ids[slot] && !m.missed.includes(slot) ? ` data-r="${esc(ids[slot])}"` : ""}><span>${slot}</span><div>${m.missed.includes(slot) ? "<s>missed</s>" : esc(name || "—")}${extra}</div></div>`;
+  return `<div class="card">${row("breakfast", m.breakfast)}${row("lunch", m.lunch, m.pack ? `<small>${m.pack === "cold" ? "packed, eat cold" : "packed, reheat until steaming hot"}</small>` : "")}${row("dinner", m.dinner)}${m.snacks.map((t, i) => `<div class="meal"${(ids.snacks || [])[i] ? ` data-r="${esc(ids.snacks[i])}"` : ""}><span>${i ? "" : "snacks"}</span><div>${esc(t)}</div></div>`).join("")}</div>`;
 }
 function eventsCard(evs) {
   if (!evs.length) return `<div class="card"><div class="ev"><time></time><div>Nothing planned</div></div></div>`;
-  return `<div class="card">${evs.map((e) => `<div class="ev ${esc(e.kind)}"><time>${esc(e.from)}</time><div><b><i class="k"></i>${esc(e.title)}</b><span style="color:var(--muted);font-size:12px">until ${esc(e.to)}</span>${e.notes ? `<details><summary>${e.kind === "cook" ? "Recipes and amounts" : "Details"}</summary><pre>${esc(e.notes)}</pre></details>` : ""}</div></div>`).join("")}</div>`;
+  return `<div class="card">${evs.map((e) => `<div class="ev ${esc(e.kind)}"${e.r ? ` data-r="${esc(e.r)}"` : ""}><time>${esc(e.from)}</time><div><b><i class="k"></i>${esc(e.title)}</b><span style="color:var(--muted);font-size:12px">until ${esc(e.to)}</span>${e.notes ? `<details><summary>${e.kind === "cook" ? "Recipes and amounts" : "Details"}</summary><pre>${esc(e.notes)}</pre></details>` : ""}</div></div>`).join("")}</div>`;
 }
 function dayView(d) {
   const next = snap.days.find((x) => x.day === d.day + 1);
@@ -137,7 +150,26 @@ function draw() {
 }
 
 document.querySelector("nav").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; pick = null; draw(); window.scrollTo(0, 0); } });
+function openRecipe(id) {
+  const i = (S().recipes || snap.recipes || {})[id];
+  if (!i) return;
+  const m = i.macros || {};
+  $("#sheetIn").innerHTML = `<h3><span>${esc(i.name)}</span><button id="sheetClose">Done</button></h3><p>${esc(i.made)}</p>
+    ${i.days.length ? `<h2>This week</h2><p>${esc(i.days.join(" · "))}</p>` : ""}
+    ${m.kcal != null ? `<h2>Per portion</h2><div class="mac"><span><b>${m.kcal}</b> kcal</span>${m.protein != null ? `<span><b>${m.protein}</b> g protein</span>` : ""}${m.carbs != null ? `<span><b>${m.carbs}</b> g carbs</span>` : ""}${m.fat != null ? `<span><b>${m.fat}</b> g fat</span>` : ""}${m.fibre != null ? `<span><b>${m.fibre}</b> g fibre</span>` : ""}</div>` : ""}
+    <h2>You need, for ${esc(i.amountsFor)}</h2><ul>${i.parts.map((p) => `<li>${p.qty === 1 ? "1 portion" : p.qty + " portions"} of ${p.id ? `<a href="#" data-open="${esc(p.id)}">${esc(p.name)}</a>` : esc(p.name)}</li>`).join("")}${i.ings.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+    <h2>Method${i.minutes ? ` · ${i.minutes} min` : ""}</h2><ol>${i.method.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>`;
+  $("#sheet").hidden = false;
+  $("#sheetIn").scrollTop = 0;
+}
+$("#sheet").addEventListener("click", (e) => {
+  const o = e.target.closest("[data-open]");
+  if (o) { e.preventDefault(); openRecipe(o.dataset.open); return; }
+  if (e.target.id === "sheet" || e.target.id === "sheetClose") $("#sheet").hidden = true;
+});
 $("#main").addEventListener("click", async (e) => {
+  const r = e.target.closest("[data-r]");
+  if (r) { openRecipe(r.dataset.r); return; }
   const b = e.target.closest("[data-day]");
   if (b) { pick = +b.dataset.day; draw(); return; }
   const w = e.target.closest("[data-week]");
