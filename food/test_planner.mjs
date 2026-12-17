@@ -393,6 +393,8 @@ assert.equal(crowd({ ...DEFAULT_SETTINGS, busyness: own }, 1, 840, 900), crowd(D
   const [bp] = withExtras([{ id: "bp", name: "Banana porridge", servings: 1, ingredients: [g("porridge oats", 50, "g", "dry"), g("banana", 100, "g", "veg")], macros: { kcal: 391 } }]);
   assert.equal(bp.ingredients.find((x) => /oats/.test(x.item)).qty, 42); assert.equal(bp.macros.kcal, 391);
   assert.ok(bp.ingredients.some((x) => /honey/.test(x.item)));
+  const [tb] = withExtras([{ id: "tb", name: "Salmon, potato and broccoli traybake", servings: 2, ingredients: [g("baby potatoes", 400, "g", "veg"), g("broccoli", 300, "g", "veg")], macros: { kcal: 512 } }]);
+  assert.ok(!tb.ingredients.some((x) => /baby/.test(x.item)) && tb.ingredients[0].item === "sweet potato" && tb.macros.kcal === 512);
   assert.equal(amountsText({ ingredients: [g("whole almonds", 25, "g", "dry")] }, 1.4), "35g whole almonds");
 }
 

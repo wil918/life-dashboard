@@ -115,6 +115,19 @@ const RECIPE_TWEAKS = {
     };
   },
   "overnight oats (from jar)": (r) => ({ ...r, macros: { ...OATS_JAR } }),
+  // user, 2026-12-17: "i don't like baby potatoes swap them for something else". Sweet potato,
+  // already bought for the week (the 1.25 kg bag usually has some spare); 245 g has the same
+  // calories as the 400 g of baby potatoes (label values: 108 against 66 kcal per 100 g).
+  "salmon, potato and broccoli traybake": (r) => {
+    if (!(r.ingredients || []).some((g) => /baby potato/i.test(g.item))) return r;
+    return {
+      ...r,
+      ingredients: r.ingredients.map((g) => (/baby potato/i.test(g.item) ? { ...g, item: "sweet potato", qty: 245 } : g)),
+      method: "1. Cut the sweet potato into 3cm chunks (skin on is fine), toss in oil, roast at 200°C for 15 minutes. 2. Add broccoli florets and the salmon, skin down, with lemon. Roast 12 to 15 minutes more. 3. Eat one portion now. The second keeps 1 day in the fridge and is good cold with salad.",
+      macros: { kcal: 512, protein: 35.6, carbs: 33.4, fat: 24.3, fibre: 7.6 },
+      tweaked: "Sweet potato instead of baby potatoes, at the same calories.",
+    };
+  },
   // user, 2026-12-17: "add a bit of sweetness to the banana porridge too". Same swap: 10 g
   // honey in, 8 g oats out, so it stays at 391 kcal.
   "banana porridge": (r) => {
