@@ -127,6 +127,7 @@ h3 { margin: 0 0 6px; font-size: 12px; font-weight: 600; }
 .slot select:focus { outline: none; border-bottom-color: var(--fg); }
 .slot select.swapped { color: var(--orange); }
 .snacks { font-size: 10.5px; color: var(--muted); margin-top: 3px; line-height: 1.25; }
+.snacks small { display: block; font-size: 10px; opacity: .8; margin-bottom: 2px; }
 
 /* ---------- library ---------- */
 .lib { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 14px; align-items: start; }

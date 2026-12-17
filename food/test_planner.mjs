@@ -379,4 +379,17 @@ assert.equal(crowd({ ...DEFAULT_SETTINGS, busyness: own }, 1, 840, 900), crowd(D
   assert.ok(snap.days.some((d) => d.events.some((e) => e.kind === "gym" && /^\d\d:\d\d$/.test(e.from))));
   assert.ok(JSON.stringify(snap).length < 200000);
 }
+
+// ---------- honey in the overnight oats, snack amounts ----------
+{
+  const { withExtras } = await import("./presets.js");
+  const { amountsText } = await import("./phone.js");
+  const jar = { id: "r1", name: "Overnight oats jars", servings: 4, meal: "breakfast", ingredients: [g("porridge oats", 240, "g", "dry"), g("fat free Greek style yogurt", 600, "g", "dairy")], macros: { kcal: 376 } };
+  const [t] = withExtras([jar]);
+  assert.equal(t.ingredients.find((x) => /oats/.test(x.item)).qty, 208);
+  assert.equal(t.ingredients.find((x) => /honey/.test(x.item)).qty, 40);
+  assert.equal(t.macros.kcal, 376, "same calories");
+  assert.deepEqual(withExtras(withExtras([jar]))[0].ingredients, t.ingredients, "applied once");
+  assert.equal(amountsText({ ingredients: [g("whole almonds", 25, "g", "dry")] }, 1.4), "35g whole almonds");
+}
 console.log("ok");

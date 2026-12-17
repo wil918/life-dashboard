@@ -90,10 +90,48 @@ export const PACK_TEXT = {
 
 const norm = (s) => String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
 
-/** The library's recipes plus the extra ones the presets need (once). */
+/**
+ * Changes to the Food project's own recipes, asked for here. Each is applied once, by name,
+ * and only while the recipe still looks the way it was exported.
+ *
+ * Overnight oats (user, 2026-12-17: "too plain, add some honey and adjust to fit"): 10 g honey
+ * a jar, and 8 g less oats so a jar stays at the same 376 kcal. Cinnamon and a pinch of salt
+ * are in the method as optional cupboard things, not on the list.
+ */
+const OATS_JAR = { kcal: 376, protein: 19.5, carbs: 58, fat: 6.1, fibre: 7.7 };
+const RECIPE_TWEAKS = {
+  "overnight oats jars": (r) => {
+    if ((r.ingredients || []).some((g) => /honey/i.test(g.item))) return r;
+    const n = r.servings || 4;
+    return {
+      ...r,
+      ingredients: [
+        ...r.ingredients.map((g) => (/oats/i.test(g.item) && g.unit === "g" ? { ...g, qty: 52 * n } : g)),
+        { item: "runny honey", qty: 10 * n, unit: "g", aisle: "dry" },
+      ],
+      method: `1. Into each of ${n} jars: 52g oats, 150g yogurt, 100ml milk, 10g honey (2 tsp), a pinch of cinnamon and a tiny pinch of salt if you have them. Stir well so the honey mixes through. 2. 80g frozen berries on top, lid on, fridge. Ready the next morning and good for 4 days. Taste in the morning: a teaspoon more honey is about 20 kcal.`,
+      macros: { ...OATS_JAR },
+      tweaked: "Honey added; oats cut from 60 g to 52 g a jar so the calories stay the same.",
+    };
+  },
+  "overnight oats (from jar)": (r) => ({ ...r, macros: { ...OATS_JAR } }),
+};
+
+/** Products the changes above need that the extras file doesn't have. */
+export const EXTRA_PRODUCTS = [
+  { name: "Runny honey", perishable: false, keeps_days: 730, sainsburys: { pack_g_or_ml: 340, price_gbp: 1.2 }, coop: null, lidl: "stocked, about the same" },
+];
+export function withExtraProducts(products) {
+  if (!products) return products;
+  const have = new Set(products.map((p) => norm(p.name)));
+  return products.concat(EXTRA_PRODUCTS.filter((p) => !have.has(norm(p.name))));
+}
+
+/** The library's recipes, with the tweaks above, plus the extra ones the presets need (once). */
 export function withExtras(recipes) {
-  const have = new Set((recipes || []).map((r) => norm(r.name)));
-  return (recipes || []).concat(EXTRA_RECIPES.filter((r) => !have.has(norm(r.name))));
+  const own = (recipes || []).map((r) => (RECIPE_TWEAKS[norm(r.name)] ? RECIPE_TWEAKS[norm(r.name)](r) : r));
+  const have = new Set(own.map((r) => norm(r.name)));
+  return own.concat(EXTRA_RECIPES.filter((r) => !have.has(norm(r.name))));
 }
 
 /** Average planned kcal and protein a day at scale 1 (batch pots themselves aren't eaten). */

@@ -43,13 +43,22 @@ export function cookNotes(e, plan, recipes) {
   }).filter(Boolean).join("\n\n");
 }
 
+/** A recipe's own ingredients at this week's portion size: "280g fat free Greek style yogurt, 110g …". */
+export function amountsText(r, scale = 1) {
+  return (r && r.ingredients || []).filter((g) => g.unit !== "portion")
+    .map((g) => {
+      const q = (Number(g.qty) || 0) * scale;
+      return `${qtyText({ item: g.item, unit: g.unit, qty: g.unit === "g" || g.unit === "ml" ? Math.round(q / 5) * 5 : Math.round(q * 10) / 10 })} ${g.item}`;
+    }).join(", ");
+}
+
 /** Each day's meals: [{day, date, label, breakfast, lunch, dinner, snacks, pack, missed}]. */
 export function dayMeals(plan, recipes) {
   const name = (id) => (recipes.find((r) => r.id === id) || {}).name || "";
   return plan.meals.map((m) => ({
     day: m.day, off: !!m.off,
     breakfast: name(m.breakfast), lunch: name(m.lunch), dinner: name(m.dinner),
-    snacks: (m.snacks || []).map(name).filter(Boolean),
+    snacks: (m.snacks || []).map((id) => { const r = recipes.find((x) => x.id === id); return r ? `${r.name} (${amountsText(r, plan.scale)})` : ""; }).filter(Boolean),
     pack: plan.pack && plan.pack[m.day] && m.lunch ? plan.pack[m.day] : null,
     missed: Object.keys(m.skipped || {}),
   }));

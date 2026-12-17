@@ -8,7 +8,7 @@ import {
 import { snapshotBought } from "./planner.js";
 import { withExtras, PACK_TEXT } from "./presets.js";
 import { WATER_PRODUCTS, weekNo } from "./chores.js";
-import { phonePayload, phoneSnapshot } from "./phone.js";
+import { phonePayload, phoneSnapshot, amountsText } from "./phone.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -220,7 +220,7 @@ function drawMeals() {
       const moved = m.pushed && m.pushed[s] ? ` <i class="pack" title="Moved from an earlier missed meal">moved</i>` : "";
       html += `<div class="slot"><span>${s}${tag}${moved}</span><div class="mrow">${recipeSelect(m.day, s, m[s], s in o)}${m[s] ? `<button type="button" class="x" data-skip="${m.day}:${s}" title="Didn't have it (ate out, or something else)">×</button>` : ""}</div></div>`;
     }
-    html += `<div class="snacks">${(m.snacks || []).map((id) => esc(byId[id]?.name || "")).join(" · ")}</div>`;
+    html += `<div class="snacks">${(m.snacks || []).map((id) => byId[id] ? `<span title="${esc(amountsText(byId[id], plan.scale))}">${esc(byId[id].name)} <small>${esc(amountsText(byId[id], plan.scale))}</small></span>` : "").join(" · ")}</div>`;
     const a = ate[isoDate(addDays(start, m.day))], t = lib.targets || {};
     if (a && a.kcal != null) {
       const pct = t.kcal ? Math.round((a.kcal / t.kcal) * 100) : null;

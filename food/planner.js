@@ -1,4 +1,4 @@
-import { withExtras, presetsFor, presetForWeek } from "./presets.js";
+import { withExtras, withExtraProducts, presetsFor, presetForWeek } from "./presets.js";
 import { planWater, planLaundry, planBins, awayTimes, placeRun, isLaundryWeek, groceryKg, RUN_MINUTES, CHORE_DEFAULTS } from "./chores.js";
 export { PACK_TEXT } from "./presets.js";
 
@@ -708,13 +708,13 @@ export function planWeek({ start, week, library, commitments, settings }) {
   if (shop) events.push({ kind: "shop", ...shop, title: "Food shop" });
 
   const carry = (week && week.ignoreCarry) ? {} : (arguments[0].carry || {});
-  let shopping = shoppingList(cooks.filter((c) => c.recipes.length), meals, recipes, fplan.scale || 1, library.staples || [], library.products || null, from ? from + 3 : 4, carry);
+  let shopping = shoppingList(cooks.filter((c) => c.recipes.length), meals, recipes, fplan.scale || 1, library.staples || [], withExtraProducts(library.products) || null, from ? from + 3 : 4, carry);
   for (const x of shopping) x.have = !!(week.have && week.have[x.key]);
   if (week.bought) shopping = boughtList(shopping, week.bought);
   // spare that won't keep: stretched into this week's recipes, and swaps that use it up
   const waste = wasteOf(shopping);
   const listFor = (cs, ms) => {
-    const l = shoppingList(cs, ms, recipes, fplan.scale || 1, library.staples || [], library.products || null, from ? from + 3 : 4, carry);
+    const l = shoppingList(cs, ms, recipes, fplan.scale || 1, library.staples || [], withExtraProducts(library.products) || null, from ? from + 3 : 4, carry);
     for (const x of l) x.have = !!(week.have && week.have[x.key]);
     return l;
   };
