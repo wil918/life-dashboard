@@ -392,4 +392,27 @@ assert.equal(crowd({ ...DEFAULT_SETTINGS, busyness: own }, 1, 840, 900), crowd(D
   assert.deepEqual(withExtras(withExtras([jar]))[0].ingredients, t.ingredients, "applied once");
   assert.equal(amountsText({ ingredients: [g("whole almonds", 25, "g", "dry")] }, 1.4), "35g whole almonds");
 }
+
+// ---------- cooking time: packed lunches cooked in the batch cook before; fresh meals timed ----------
+{
+  const { weekCooks, shoppingList: sl } = await import("./planner.js");
+  const rs = [
+    { id: "pot", name: "Big pot", minutes: 40, servings: 6, ingredients: [g("mince", 600, "g", "meat")] },
+    { id: "pp", name: "Pasta pot", minutes: 12, servings: 1, ingredients: [g("penne", 80, "g", "dry"), portion("Big pot")] },
+    { id: "bowl", name: "Bowl", minutes: 5, servings: 1, ingredients: [portion("Big pot")] },
+  ];
+  const meals = [0, 1, 2, 3, 4, 5, 6].map((d) => ({ day: d, lunch: d === 2 || d === 4 ? "pp" : d === 5 ? "bowl" : null, dinner: d === 1 ? "pp" : null, snacks: [] }));
+  const cooks = weekCooks({ cooks: [{ day: 0, recipes: ["pot"] }, { day: 3, recipes: [] }], pack: { 2: "cold", 4: "cold", 5: "reheat" } }, meals, rs);
+  assert.deepEqual(cooks.map((c) => [c.day, c.recipes, c.box, c.mult]), [[0, ["pot", "pp"], 1, { pp: 1 }], [3, ["pp"], 2, { pp: 1 }]], "Tue's pasta pot is made Sunday, Thu's on Wednesday");
+  const c2 = weekCooks({ cooks: [{ day: 0, recipes: ["pot"] }, { day: 3, recipes: ["pot"] }], pack: { 2: "cold", 4: "cold", 5: "reheat" } }, meals, rs);
+  assert.deepEqual(c2.map((c) => [c.day, c.box, c.fresh]), [[0, 1, { pp: true }], [3, 2, { pp: true }]], "a reheat lunch isn't cooked, only boxed");
+  const list = sl(c2, meals, rs);
+  assert.equal(list.find((x) => x.item === "penne").qty, 240, "two packed pots and Monday's dinner pot, each bought once");
+  const p = planWeek({ start, week: { busy: false }, library, commitments, settings });
+  const meal = p.events.filter((e) => e.kind === "meal");
+  const eggs = meal.find((e) => e.day === 0 && e.meal === "breakfast");
+  assert.ok(eggs && eggs.end - eggs.start === 8 && eggs.start >= p.sleep[0].alarm, "eggs on toast: 8 minutes after the alarm");
+  assert.ok(meal.some((e) => e.meal === "breakfast" && /Porridge/.test(e.title)), "porridge's 6 minutes count");
+  assert.ok(!meal.some((e) => /Chilli with rice/.test(e.title)), "a reheat doesn't take a slot");
+}
 console.log("ok");

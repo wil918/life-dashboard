@@ -25,7 +25,7 @@ export const EXTRA_RECIPES = [
       { item: "Roast veg tray (portion of batch recipe)", qty: 1, unit: "portion", aisle: "other" },
       { item: "olive oil", qty: 5, unit: "g", aisle: "dry" },
     ],
-    method: "1. The night before, cook the penne 10 minutes, rinse under cold water and drain. 2. Toss with a portion of chicken, a portion of roast veg, the oil, lemon, salt and pepper. 3. Box it and keep it in the fridge. Eat cold or microwave 2 to 3 minutes until steaming. Keeps 1 day once made up.",
+    method: "1. In the batch cook, once the chicken and veg are out: cook the penne 10 minutes, rinse under cold water and drain. 2. Toss with a portion of chicken, a portion of roast veg, the oil, lemon, salt and pepper. 3. Box it and put it straight in the fridge. Eat cold or microwave 2 to 3 minutes until steaming. Keeps 3 days in the fridge.",
     macros: { kcal: 726, protein: 51.2, carbs: 76, fat: 16.5, fibre: 10 },
     estimate: true,
   },

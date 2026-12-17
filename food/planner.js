@@ -219,8 +219,31 @@ export function weekCooks(plan, meals, recipes) {
       }
     }
   }
+  // Batch cooking first (the Food project's way): a packed lunch can't be cooked at uni, so
+  // whatever it needs cooking (the penne for a pasta pot) is made in the last cook before
+  // it, for every day that eats it. Boxing the packed lunches up counts in that cook too.
+  const pack = plan.pack || {};
+  const batch = new Set(cooked); // the plan's own batches (and what they need)
+  const before = (d) => cooks.filter((c) => c.day < d).sort((a, b) => b.day - a.day)[0];
+  for (const m of meals) {
+    if (!pack[m.day] || !m.lunch || m.off) continue;
+    const r = byId[m.lunch];
+    const c = before(m.day);
+    if (!c) continue; // no cook before it this week: it stays a dish of its own
+    c.box = (c.box || 0) + 1;
+    if (!r || !needsCooking(r) || batch.has(r.id)) continue;
+    c.fresh = { ...(c.fresh || {}), [r.id]: true };
+    if (!c.recipes.includes(r.id)) c.recipes.push(r.id);
+    c.mult = { ...(c.mult || {}), [r.id]: ((c.mult && c.mult[r.id]) || 0) + 1 / Math.max(1, Number(r.servings) || 1) };
+  }
   return cooks.filter((c) => c.recipes.length);
 }
+
+/** A dish with real cooking in it, not just a reheat or putting things together. */
+export const needsCooking = (r) => (Number(r.minutes) || 0) >= 8;
+
+/** Minutes for a fresh dish made at mealtime (0: nothing worth a slot on the timetable). */
+export const freshMinutes = (r) => (r && (Number(r.minutes) || 0) >= 6 ? Number(r.minutes) : 0);
 
 /**
  * Servings of each recipe a set of dishes takes, through the batches they're made from
@@ -289,7 +312,7 @@ export function startCooks(plan, meals, recipes, from) {
     const m = merged.find((x) => x.day === c.day);
     if (m) m.recipes.push(...c.recipes.filter((id) => !m.recipes.includes(id))); else merged.push({ day: c.day, recipes: c.recipes.slice() });
   }
-  const cooks = weekCooks({ cooks: merged }, meals, recipes).map((c) => ({ ...c, day: Math.max(from, c.day) }));
+  const cooks = weekCooks({ cooks: merged, pack: plan.pack }, meals, recipes).map((c) => ({ ...c, day: Math.max(from, c.day) }));
   // portions the days left eat, per cooked recipe
   const used = portionUse(meals.filter((m) => m.day >= from).flatMap((m) => [m.breakfast, m.lunch, m.dinner, ...(m.snacks || [])]).filter(Boolean), recipes);
   for (const c of cooks) {
@@ -297,7 +320,7 @@ export function startCooks(plan, meals, recipes, from) {
     c.recipes = c.recipes.filter((id) => used[id] > 0);
     for (const id of c.recipes) {
       const n = Math.max(1, Number(byId[id].servings) || 1);
-      c.mult[id] = Math.min(1, Math.ceil(used[id] - 1e-9) / n);
+      c.mult[id] = c.fresh && c.fresh[id] ? used[id] / n : Math.min(1, Math.ceil(used[id] - 1e-9) / n);
     }
   }
   return cooks.filter((c) => c.recipes.length).sort((a, b) => a.day - b.day);
@@ -319,7 +342,11 @@ export function cookMinutes(recipes) {
  */
 export function shoppingList(cooks, meals, recipes, scale = 1, staples = [], products = null, topupFrom = 4, carry = {}) {
   const byId = Object.fromEntries(recipes.map((r) => [r.id, r]));
-  const cooked = new Set(cooks.flatMap((c) => c.recipes));
+  // fresh dishes made in a cook (packed lunches) cover only those portions; the rest of that
+  // dish's meals are made at mealtime and bought one by one as usual
+  const freshLeft = {};
+  for (const c of cooks) for (const id of Object.keys(c.fresh || {})) if (byId[id]) freshLeft[id] = (freshLeft[id] || 0) + (c.mult && c.mult[id] != null ? c.mult[id] : 1) * Math.max(1, Number(byId[id].servings) || 1);
+  const cooked = new Set(cooks.flatMap((c) => c.recipes.filter((id) => !(c.fresh && c.fresh[id]))));
   const map = new Map();
   const add = (r, mult, day) => {
     for (const g of r.ingredients || []) {
@@ -339,7 +366,9 @@ export function shoppingList(cooks, meals, recipes, scale = 1, staples = [], pro
   for (const m of meals) {
     for (const id of [m.breakfast, m.lunch, m.dinner, ...(m.snacks || [])]) {
       const r = byId[id];
-      if (r && !cooked.has(id)) add(r, 1 / Math.max(1, Number(r.servings) || 1), m.day);
+      if (!r || cooked.has(id)) continue;
+      if (freshLeft[id] > 1e-6) { freshLeft[id] -= 1; continue; } // made in a cook, bought there
+      add(r, 1 / Math.max(1, Number(r.servings) || 1), m.day);
     }
   }
   const st = staples.map(norm).filter(Boolean);
@@ -690,7 +719,7 @@ export function planWeek({ start, week, library, commitments, settings }) {
   if (!from) {
     for (const c of cooks) {
       for (const id of c.recipes) {
-        if (!missedUse[id]) continue;
+        if (!missedUse[id] || (c.fresh && c.fresh[id])) continue; // fresh dishes already count only what's eaten
         const n = Math.max(1, Number(byId[id].servings) || 1), base = (c.mult && c.mult[id] != null ? c.mult[id] : 1) * n;
         c.mult = { ...(c.mult || {}), [id]: Math.max(0, base - Math.round(missedUse[id] * 100) / 100) / n };
       }
@@ -725,7 +754,7 @@ export function planWeek({ start, week, library, commitments, settings }) {
 
   for (const c of cooks) {
     const rs = c.recipes.map((id) => byId[id]);
-    const mins = cookMinutes(rs);
+    const mins = cookMinutes(rs) + (c.box ? Math.ceil((c.box * 3) / 15) * 15 : 0); // 3 min to box each packed lunch
     const title = rs.length > 2 ? `Cook: ${rs.length} dishes` : `Cook ${rs.map((r) => r.name).join(" + ")}`;
     let slot;
     const d = c.day;
@@ -743,7 +772,27 @@ export function planWeek({ start, week, library, commitments, settings }) {
     if (slot && slot.start < after) slot = freeSlot(taken(), d, mins, Math.ceil(after / 15) * 15, 1425);
     // no room after the shop that day: the next evening that has it
     for (let n = d + 1; !slot && from && n <= 6; n++) slot = freeSlot(taken(), n, mins, n === 6 ? settings.weekendCookFrom : 1080, 1410) || freeSlot(taken(), n, mins, 1080, 600);
-    if (slot) events.push({ kind: "cook", ...slot, title, recipes: c.recipes, mult: c.mult });
+    if (slot) events.push({ kind: "cook", ...slot, title, recipes: c.recipes, mult: c.mult, box: c.box || 0, fresh: c.fresh || {} });
+  }
+
+  // fresh dishes made at mealtime (pasta on a portion of bolognese, eggs on toast): their
+  // minutes go on the timetable. Reheats and things put together in a minute or two don't.
+  // Packed lunches are already in a cook; a lunch while out at uni or work is eaten there.
+  for (const m of meals) {
+    if (m.off) continue;
+    const d = m.day, inCook = new Set(cooks.filter((c) => c.day <= d).flatMap((c) => c.recipes.filter((id) => !(c.fresh && c.fresh[id])))); // cooked already: a leftover, reheated
+    const lr = byId[m.lunch], lm = freshMinutes(lr);
+    const outAtLunch = span[d] && span[d][0] < 780 && span[d][1] > 780;
+    if (lm && !(fplan.pack || {})[d] && !outAtLunch && !inCook.has(lr.id)) {
+      const slot = freeSlot(taken(), d, lm, 750, 900) || freeSlot(taken(), d, lm, 735, 660);
+      if (slot) events.push({ kind: "meal", meal: "lunch", ...slot, title: `Lunch: ${lr.name}`, recipes: [lr.id] });
+    }
+    const dr = byId[m.dinner], dm = freshMinutes(dr);
+    if (dm && !inCook.has(dr.id)) {
+      const late = dayEnd(d), want = Math.max(Math.floor((settings.dinnerAt - dm) / 15) * 15, late != null ? Math.ceil((late + 15) / 15) * 15 : 0);
+      const slot = freeSlot(taken(), d, dm, want, 1395) || freeSlot(taken(), d, dm, want, 1020);
+      if (slot) events.push({ kind: "meal", meal: "dinner", ...slot, title: `Dinner: ${dr.name}`, recipes: [dr.id] });
+    }
   }
 
   // a midweek top-up for fresh things eaten Thursday on (only with the store data)
@@ -806,6 +855,14 @@ export function planWeek({ start, week, library, commitments, settings }) {
     const bed = alarm - sleepMin; // minutes relative to that day's midnight (negative: the evening before)
     const home = homeAt[d] ?? null;
     sleep.push({ day: d, alarm, bed, out: home != null, home, short: home != null && alarm - home < sleepMin, why: need != null && need <= free ? (g && need === g.start - settings.gymTravel - Math.round(settings.morningPrep / 2) ? "gym" : "day") : home != null ? "lie-in" : "free" });
+  }
+
+  // a fresh breakfast: made in the first minutes after the alarm, inside the morning's time
+  for (const m of meals) {
+    const r = !m.off && byId[m.breakfast], mins = freshMinutes(r);
+    if (!mins) continue;
+    const st = Math.ceil((sleep[m.day].alarm + 15) / 5) * 5;
+    events.push({ kind: "meal", meal: "breakfast", day: m.day, start: st, end: st + mins, title: `Breakfast: ${r.name}`, recipes: [r.id] });
   }
 
   events.sort((a, b) => a.day - b.day || a.start - b.start);
