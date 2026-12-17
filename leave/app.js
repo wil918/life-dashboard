@@ -175,7 +175,7 @@ function renderEditor() {
   const reset = h("button", { type: "button", className: "link", textContent: "Put the original four lists back" });
   reset.addEventListener("click", () => {
     if (!confirm("Replace your lists with the original Shops, Gym, Laundry and Bins lists?")) return;
-    state = normalise({ ...DEFAULTS, always: state.always }); save(); render();
+    state = normalise({ ...DEFAULTS, v: 2, always: state.always }); save(); render();
   });
   ed.replaceChildren(
     h("p", { className: "ed-note" }, "Write a thing the same way in two lists and it only shows once when you pick both. Write \u201cwallet / keycard\u201d for either-or: it drops out when the other list already brings one. Minutes out: ", QUICK_MINUTES + " or less gets quick-trip clothes. ", reset),
