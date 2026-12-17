@@ -285,3 +285,14 @@ It is for pursuing interests without turning them into obligations: easier to st
 
 Data: SQLite in `explore/data/explore.db` with images in `explore/data/media/` (git-ignored, never served as files). The schema is versioned (`PRAGMA user_version`, `MIGRATIONS` in `explore/exploresvc.py`) and upgraded in place. API: `/api/explore/*` (see the top of `exploresvc.py` and `exploreai.py`).
 Tests: `python3 -m unittest explore/test_explore.py` and `node explore/test_suggest.mjs`.
+
+## Leaving
+
+`Leaving →` on the glass opens `leave/`: tap where you're going (Shops, Gym, Laundry, Bins, or
+your own lists; keys 1–9 work too) and one checklist builds from all of them. Something two
+lists share shows once, with a coloured dot for each trip that needs it. An either-or item
+written like `Wallet / keycard` drops out when another list already brings one of them. The
+Wear card uses `/api/weather`: trips of 15 minutes or less get clothes for how it feels right
+now (`quick`), longer ones for the coldest part of the next hours. Lists, colours and minutes
+out are edited on the page ("Edit lists") and kept in localStorage `dash.leave`; ticks clear
+themselves 3 hours after the last one. Tests: `node leave/test_lists.mjs`.

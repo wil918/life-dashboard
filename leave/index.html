@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leaving</title>
+<link rel="stylesheet" href="leave.css">
+</head>
+<body>
+<header class="top">
+  <h1><a href="../index.html" target="_top" title="Back to the window">Leaving</a></h1>
+  <div class="top-actions">
+    <button type="button" class="key" id="editBtn" aria-pressed="false">Edit lists</button>
+    <a class="back" id="back" href="../index.html" target="_top">Window</a>
+  </div>
+</header>
+<div class="band" id="band" aria-hidden="true"></div>
+
+<main>
+  <section class="going">
+    <p class="label">I'm going to</p>
+    <h2 class="doing" id="doing" aria-live="polite"></h2>
+    <div class="acts" id="acts" role="group" aria-label="Where you're going"></div>
+  </section>
+
+  <section class="sheet" id="sheet">
+    <div class="take card">
+      <div class="take-head">
+        <h3>Take</h3>
+        <span class="count" id="count"></span>
+        <button type="button" class="link" id="clearBtn" hidden>Clear ticks</button>
+      </div>
+      <div class="meter" aria-hidden="true"><i id="meterFill"></i></div>
+      <ul class="items" id="items"></ul>
+      <div class="ready" id="ready" hidden><span class="lamp"></span><span>All packed. Off you go.</span></div>
+    </div>
+
+    <aside class="wear card" id="wear">
+      <h3>Wear</h3>
+      <div id="wearBody"><p class="muted">Checking the weather…</p></div>
+    </aside>
+  </section>
+
+  <section class="editor" id="editor" hidden></section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

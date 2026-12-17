@@ -6,7 +6,8 @@ weather/settings.json to change it.
 
   GET /api/weather      {place, now: {temp, feels, code, sky, wind, rain_mm, is_day},
                          later: {feels_min, feels_max, rain_chance, until},
-                         layers: {count, items, extras, line, why}, updated}
+                         layers: {count, items, extras, line, why},
+                         quick: {same shape, for a few minutes out, from now only}, updated}
 
 Answers are cached for 10 minutes, so the page can ask as often as it likes.
 """
@@ -135,6 +136,9 @@ def summarise(raw, name):
         "later": {"feels_min": round(feels_min), "feels_max": round(feels_max),
                   "rain_chance": rain_chance, "until": until},
         "layers": layers(feels_now, feels_min, wet=wet, snow=snow, windy=windy, swing=feels_max - feels_min),
+        # for a few minutes out of the door (the leaving page's bin run): only how it is right now
+        "quick": layers(feels_now, feels_now, wet=code in WET, snow=code in SNOW,
+                        windy=(cur.get("wind_speed_10m") or 0) >= 30),
         "updated": now_time,
     }
 
