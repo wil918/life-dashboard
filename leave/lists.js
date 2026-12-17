@@ -13,7 +13,7 @@ export const COLOURS = [
 // minutes: roughly how long you're out, so a two-minute bin run doesn't get coat advice
 // worked out for the whole evening.
 export const DEFAULTS = {
-  always: [],
+  always: ["Phone"],
   activities: [
     { id: "shops", name: "Shops", colour: "green", minutes: 60, items: ["Shopping bags", "Wallet", "Earphones"] },
     { id: "gym", name: "Gym", colour: "orange", minutes: 90, items: ["Straps", "Water bottle", "Earphones"] },
@@ -114,9 +114,13 @@ export function normalise(saved) {
     minutes: Math.max(0, Number(a.minutes) || 0), items: (a.items || []).map(String).filter((t) => t.trim()),
   })) : structuredClone(DEFAULTS.activities);
   const ids = new Set(activities.map((a) => a.id));
+  let always = Array.isArray(s.always) ? s.always.map(String).filter((t) => t.trim()) : DEFAULTS.always.slice();
+  // v2: the phone joined "every time" (user ask 2026-12-17); add it once to saves from before
+  if ((Number(s.v) || 1) < 2 && !always.some((t) => key(t) === "phone")) always = ["Phone", ...always];
   return {
+    v: 2,
     activities,
-    always: Array.isArray(s.always) ? s.always.map(String).filter((t) => t.trim()) : DEFAULTS.always.slice(),
+    always,
     selected: (Array.isArray(s.selected) ? s.selected : []).filter((id) => ids.has(id)),
     ticked: s.ticked && typeof s.ticked === "object" ? s.ticked : {},
     tickedAt: Number(s.tickedAt) || 0,
