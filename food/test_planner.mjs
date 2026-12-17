@@ -2,9 +2,10 @@
 // A small made-up export in the same shape as the Food project's food-export.json.
 import assert from "node:assert/strict";
 import {
-  detectTerms, inTerm, addDays, planWeek, weekStartOf, isoDate, hm, importExport, importExtras, isExtras, crowd, parsePlanText,
+  detectTerms, inTerm, addDays, planWeek, shoppingList, leftoversOf, wasteOf, snapshotBought, weekStartOf, isoDate, hm, importExport, importExtras, isExtras, crowd, parsePlanText,
   findProduct, qtyText, shortSession, DEFAULT_SETTINGS, WORK,
 } from "./planner.js";
+import { phonePayload, phoneSnapshot, shoppingLines } from "./phone.js";
 
 const g = (item, qty, unit, aisle) => ({ item, qty, unit, aisle });
 const portion = (name, qty = 1) => g(`${name} (portion of batch recipe)`, qty, "portion", "other");
@@ -307,5 +308,75 @@ assert.equal(crowd({ ...DEFAULT_SETTINGS, busyness: own }, 1, 840, 900), crowd(D
   assert.ok(kg(late) < kg(full) * 0.8, "less to buy for 4 days than 7: " + kg(late) + " vs " + kg(full));
   assert.ok(!late.events.some((e) => e.title === "Co-op top-up"), "no top-up the day you shop");
   assert.ok(late.water.buys.every((b) => b.day >= 3), "water from the start day");
+}
+// ---------- whole store packs, spare carried to the next week, swaps ----------
+{
+  const products = [
+    { key: "cheddar", name: "Mature cheddar", perishable: false, keeps_days: null, sainsburys: null, coop: { product: "Co-op Mature Cheddar 400g", price: "£2.45", pack_g_or_ml: 400 }, lidl: "stocked" },
+    { key: "eggs", name: "Large free range eggs", perishable: true, keeps_days: 21, sainsburys: { price_gbp: 3.4, pack_g_or_ml: 696 }, coop: null, lidl: "stocked" },
+    { key: "spinach", name: "Baby spinach", perishable: true, keeps_days: 4, sainsburys: { price_gbp: 1.5, pack_g_or_ml: 200 }, coop: null, lidl: "not stocked" },
+  ];
+  const list = shoppingList([], [{ day: 1, breakfast: "r", lunch: null, dinner: null, snacks: [] }], [{ id: "r", name: "Cheesy eggs", servings: 1, ingredients: [{ item: "mature cheddar", qty: 42, unit: "g" }, { item: "large free range eggs", qty: 2, unit: "egg" }, { item: "baby spinach", qty: 150, unit: "g" }] }], 1, [], products);
+  const ch = list.find((x) => x.item === "mature cheddar");
+  assert.equal(ch.packs, 1); assert.equal(ch.packSize, 400); assert.equal(ch.price, 2.45, "a whole 400 g block, at its price");
+  const eg = list.find((x) => x.item === "large free range eggs");
+  assert.equal(eg.packSize, 12, "egg boxes in eggs"); assert.equal(eg.left, 10);
+  const left = leftoversOf(list, {});
+  assert.equal(left[ch.key].qty, 358, "the rest of the cheese keeps for next week");
+  assert.ok(!left[list.find((x) => x.item === "baby spinach").key], "spinach doesn't keep");
+  const next = shoppingList([], [{ day: 1, breakfast: "r", lunch: null, dinner: null, snacks: [] }], [{ id: "r", name: "Cheesy eggs", servings: 1, ingredients: [{ item: "mature cheddar", qty: 42, unit: "g" }] }], 1, [], products, 4, left);
+  assert.ok(next[0].covered && !next[0].packs, "next week takes it from the spare: nothing to buy");
+  const w = wasteOf(list);
+  assert.equal(w.items.length, 1); assert.equal(w.items[0].item, "baby spinach"); assert.ok(Math.abs(w.items[0].factor - 400 / 150) > 0 && w.items[0].factor <= 1.5);
+}
+// ---------- missed meals ----------
+{
+  const st = new Date(2026, 11, 13);
+  const base = planWeek({ start: st, week: { busy: false }, library, commitments: [], settings, noSwaps: true });
+  const day = base.meals.find((m) => m.day === 2 && m.lunch);
+  // before the shop: a missed meal isn't bought, and batch dishes shrink
+  const sk = planWeek({ start: st, week: { busy: false, skip: { ["2:lunch"]: "skip" } }, library, commitments: [], settings, noSwaps: true });
+  assert.equal(sk.meals.find((m) => m.day === 2).lunch, null);
+  assert.equal(sk.dropped[0].id, day.lunch);
+  const tot = (p) => p.shopping.reduce((a, x) => a + (x.unit === "g" ? x.qty : 0), 0);
+  assert.ok(tot(sk) < tot(base), "less to buy");
+  // today's case: shopping today (Wed), breakfast and lunch eaten out
+  const today = planWeek({ start: st, week: { busy: false, startDay: 3, startAt: 1020, skip: { "3:breakfast": "skip", "3:lunch": "skip" } }, library, commitments: [], settings, noSwaps: true });
+  const noSkip = planWeek({ start: st, week: { busy: false, startDay: 3, startAt: 1020 }, library, commitments: [], settings, noSwaps: true });
+  assert.ok(tot(today) < tot(noSkip), "the missed breakfast and lunch aren't bought");
+  assert.ok(today.events.some((e) => e.kind === "shop" && e.day === 3 && e.start >= 1020), "shop after you're back");
+  // after the shop: the list stays as bought, the missed meal's food shows as spare
+  const bought = snapshotBought(base.shopping);
+  const after = planWeek({ start: st, week: { busy: false, bought, skip: { ["2:lunch"]: "skip" } }, library, commitments: [], settings, noSwaps: true });
+  assert.ok(after.shopped && after.shopping.every((x) => !x.extra || x.staple), "nothing new to buy");
+  assert.ok(after.shopping.some((x) => x.bought && x.left > 0), "spare from the missed meal");
+  assert.deepEqual(after.cooks.map((c) => c.recipes.length), base.cooks.map((c) => c.recipes.length), "the cooks stay as shopped for");
+  // push: the missed meal moves along a day, the last one falls off
+  const push = planWeek({ start: st, week: { busy: false, bought, skip: { ["2:lunch"]: "push" } }, library, commitments: [], settings, noSwaps: true });
+  assert.equal(push.meals.find((m) => m.day === 3).lunch, day.lunch, "Tuesday's lunch is eaten Wednesday");
+  assert.equal(push.dropped.length, 1); assert.ok(push.dropped[0].fellOff);
+  assert.equal(push.dropped[0].id, base.meals.find((m) => m.day === 6).lunch, "Saturday's lunch is the spare one");
+}
+
+// ---------- phone: Reminders/Calendar payload and the phone page's snapshot ----------
+{
+  const p = planWeek({ start, week: { busy: false, skip: { "1:lunch": "skip" } }, library, commitments, settings });
+  const lines = shoppingLines(p, ["Lidl", "Sainsbury's", "Co-op"]);
+  assert.ok(lines.length > 0 && lines.every((x) => x.key && x.store && x.text));
+  const pay = phonePayload(p, start, library.recipes, settings, ["Lidl", "Sainsbury's", "Co-op"], { listName: "Shop" });
+  assert.equal(pay.week, isoDate(start)); assert.equal(pay.to, isoDate(addDays(start, 7))); assert.equal(pay.listName, "Shop");
+  assert.equal(pay.reminders.length, lines.filter((x) => !x.have).length);
+  assert.ok(pay.events.some((e) => e.title.startsWith("Gym: ")), "gym sessions go to the calendar");
+  const cook = pay.events.find((e) => /Big pot chilli/.test(e.notes || ""));
+  assert.ok(cook && /- 1\.3 kg 5% fat beef mince/.test(cook.notes), "a cook carries its amounts");
+  const meals = pay.events.filter((e) => e.allDay);
+  assert.equal(meals.length, 7); assert.match(meals[0].start, /^\d{4}-\d\d-\d\d$/);
+  assert.ok(pay.events.every((e) => /^\d{4}-\d\d-\d\d(T\d\d:\d\d(:\d\d)?)?$/.test(e.start) && e.end > e.start));
+  assert.equal(phonePayload(p, start, library.recipes, settings, [], { calendar: false }).events, undefined);
+  const snap = phoneSnapshot(p, start, library.recipes, settings, ["Lidl"]);
+  assert.equal(snap.days.length, 7);
+  assert.deepEqual(snap.days[1].meals.missed, ["lunch"], "a missed meal shows on the phone");
+  assert.ok(snap.days.some((d) => d.events.some((e) => e.kind === "gym" && /^\d\d:\d\d$/.test(e.from))));
+  assert.ok(JSON.stringify(snap).length < 200000);
 }
 console.log("ok");

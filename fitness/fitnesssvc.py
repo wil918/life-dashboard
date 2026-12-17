@@ -7,15 +7,19 @@ hours) and Cronometer via Apple Health (what you ate). See gymgroup.py and healt
   GET  /api/health/days        {days: {date: {kcal, protein, carbs, fat, fiber, source}}, folder}
   POST /api/health/import      body: Health Auto Export JSON or a Cronometer CSV
   POST /api/health/settings    {folder}   the Health Auto Export folder in iCloud Drive
+  GET/POST /api/phone/snapshot  the week for the phone page;  POST /api/phone/have, GET /api/phone/ticks
+  POST /api/phone/send         {week, reminders?, events?, from, to}   to Reminders and Calendar (phonesync.py)
 """
 import json
 import os
 import urllib.error
+import urllib.parse
 
 import gymgroup
 import health
+import phonesync
 
-PREFIXES = ("/api/gymgroup/", "/api/health/")
+PREFIXES = ("/api/gymgroup/", "/api/health/", "/api/phone/")
 client = gymgroup.Client()
 sampler = None
 
@@ -43,6 +47,17 @@ def handle(method, path, query, body=b""):
         data = json.loads(body or b"{}") if method == "POST" and route != "health/import" else {}
     except ValueError:
         return 400, {"error": "bad JSON"}
+
+    if route == "phone/send" and method == "POST":
+        return phonesync.send(data)
+    if route == "phone/snapshot":
+        if method == "POST":
+            return phonesync.save_snapshot(data)
+        return phonesync.get_snapshot(urllib.parse.parse_qs(query).get("week", [None])[0])
+    if route == "phone/have" and method == "POST":
+        return phonesync.set_tick(data)
+    if route == "phone/ticks" and method == "GET":
+        return phonesync.get_ticks(urllib.parse.parse_qs(query).get("week", [""])[0])
 
     if route == "gymgroup/status" and method == "GET":
         out = {"connected": client.connected(), "curve": gymgroup.curve()}

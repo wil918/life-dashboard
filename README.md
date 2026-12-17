@@ -186,6 +186,14 @@ When the selected chart is a holding below your average cost, an "Average down" 
 
 Food at the top picks the week's food plan: the Food project's normal and busy weeks, plus two term weeks (`food/presets.js`). Term weeks keep weekday breakfasts to overnight oats or a 6 minute porridge, and pack weekday lunches that are either fine cold or made for a microwave; the meal cards mark them, and the Tonight panel says what to pack. Portions are scaled to the Food project's kcal target. Auto picks busy on a busy week, term in term time, else normal. Changing the preset clears that week's swaps.
 
+### Shopping in whole packs
+
+With the extras file, every item is bought in whole store packs (Co-op's for Co-op, otherwise Sainsbury's sizes and prices, which the Food project notes Lidl matches; marked * on Lidl lines), and the totals come from those packs. Spare from packs that keep (not perishable, or two weeks or more) comes off the following weeks' lists ("Already in"), following the weeks you shopped from here. Spare that won't keep is used this week: the cook shows the stretched amounts (up to 1.5 times), and "Use it up" suggests single meal swaps, at similar calories, that leave less over.
+
+### Missed meals
+
+The × on a meal marks it missed (ate out, or something else). Before the shop it simply isn't bought, and the batches it would have used are made smaller. "Got the shopping" fixes the list to what you bought (anything the plan needs later shows as "Still to get"); after that a missed meal leaves its food spare, and for cooked or batch dishes "Eat it later in the week" moves that slot's meals on a day, so only the last one is spare (freeze it). ↺ puts a meal back.
+
 ### Starting the cooking part way through a week
 
 Under the meals, "Start cooking today" (or the From day picker) starts the week's food on that day: the days before are off the plan, the cooks before move to that day (after a shop that same day), and each batch is made only for the portions the days left eat, so nothing runs into next week. After 8 pm it starts tomorrow. No Co-op top-up when the shop is midweek anyway.
@@ -198,6 +206,11 @@ Under the meals, "Start cooking today" (or the From day picker) starts the week'
 
 - **The Gym Group**: in Library, connect with your Gym Group email and PIN. The login is checked with The Gym Group, then kept in `fitness/gymgroup.json` (only on this Mac, git-ignored). The page shows the live headcount, ticks off gym sessions you actually went to, and the server samples your gym every 15 minutes (06:00-23:00) while it runs. Once an hour of the week has 3 readings, gym slots are picked from your gym's own numbers instead of the typical curve. This uses the unofficial API behind the Gym Group app, so it can stop working if they change it.
 - **Cronometer**: Cronometer writes to Apple Health. Install Health Auto Export on the iPhone, add an automation that exports Dietary Energy, Protein, Carbohydrates, Total Fat and Fiber as JSON, daily, to an iCloud Drive folder, and paste that folder's path (as seen on the Mac) in Library > Cronometer. Or load Cronometer's Daily Nutrition CSV there. What you ate shows under each day against the Food project's targets.
+
+### On the phone
+
+- **Reminders and Calendar.** "Send to phone" on the planner puts the shopping list in a Reminders list (default "Shopping") and the week in a calendar (default "Food & gym"): gym, cooks with their recipes and amounts, shops, chores, lessons, and an all-day entry with each day's meals. Both sync to the iPhone through iCloud. A resend replaces only what the planner made (tagged "[dashboard food]"). The first send asks macOS for permission to use Reminders and Calendar. `fitness/phonesync.py`, `POST /api/phone/send`.
+- **Phone page.** `food/phone.html`: today, the week, and a shopping list you can tick; ticks come back to the Mac page. The Mac page keeps a snapshot in `fitness/phone-snapshot.json` (git-ignored). To reach it, install Tailscale on the Mac and the iPhone, run `tailscale serve --bg 8787` on the Mac once, and open `https://<mac>.<tailnet>.ts.net/food/phone`. Requests that come through Tailscale reach only that page, `GET /api/phone/snapshot` and `POST /api/phone/have`; everything else answers 404 (`server.py`, `_phone_gate`).
 
 ## Sleep mode
 

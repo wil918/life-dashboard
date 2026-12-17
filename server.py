@@ -234,11 +234,65 @@ class Handler(SimpleHTTPRequestHandler):
         self._send_json(status, payload)
         return True
 
+    # ---------- the phone, through Tailscale ----------
+    # `tailscale serve` hands requests from your own devices to this server with a *.ts.net
+    # Host. Those reach only the food planner's phone page and its two routes; everything
+    # else (mail, markets, the rest of the dashboard) answers 404 to them.
+    PHONE_PATHS = {("GET", "/food/phone.html"), ("GET", "/api/phone/snapshot"), ("POST", "/api/phone/have")}
+
+    def _phone_host(self):
+        for h in ("Host", "X-Forwarded-Host"):
+            v = (self.headers.get(h) or "").split(",")[0].strip().split(":")[0].lower()
+            if v.endswith(".ts.net"):
+                return v
+        return ""
+
+    def _from_phone(self):
+        # anything Tailscale proxied in counts, whatever Host it kept; a browser on this Mac sends none of these
+        return bool(self._phone_host() or self.headers.get("Tailscale-User-Login")
+                    or self.headers.get("X-Forwarded-For") or self.headers.get("Forwarded"))
+
+    def _phone_gate(self, method):
+        """True when the request was answered here (refused)."""
+        if not self._from_phone():
+            return False
+        path = urllib.parse.urlparse(self.path).path
+        if path == "/food/phone" or path == "/food/phone/":
+            self.send_response(302)
+            self.send_header("Location", "/food/phone.html")
+            self.end_headers()
+            return True
+        if (method, path) not in self.PHONE_PATHS:
+            self.send_error(404)
+            return True
+        if method == "POST":
+            host = self._phone_host()
+            if self.headers.get("Origin") not in (None, f"https://{host}"):
+                self._send_json(403, {"error": "cross-origin request refused"})
+                return True
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > 10_000:
+                self._send_json(413, {"error": "too big"})
+                return True
+            body = self.rfile.read(length) if length else b""
+            self._send_json(*fitnesssvc.handle(method, path, "", body))
+            return True
+        return False
+
+    def do_HEAD(self):
+        if self._phone_gate("HEAD"):
+            return
+        super().do_HEAD()
+
     def do_PUT(self):
+        if self._phone_gate("PUT"):
+            return
         if not (self._fashion("PUT") or self._explore("PUT")):
             self.send_error(404)
 
     def do_DELETE(self):
+        if self._phone_gate("DELETE"):
+            return
         if not (self._fashion("DELETE") or self._explore("DELETE")):
             self.send_error(404)
 
@@ -386,6 +440,8 @@ class Handler(SimpleHTTPRequestHandler):
         return True
 
     def do_POST(self):
+        if self._phone_gate("POST"):
+            return
         if self._explore("POST"):
             return
         if self._hifi("POST") or self._fitness("POST"):
@@ -400,6 +456,8 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_error(404)
 
     def do_GET(self):
+        if self._phone_gate("GET"):
+            return
         if self._explore("GET"):
             return
         if self._fashion("GET") or self._mail("GET") or self._assistant("GET") or self._forge("GET"):

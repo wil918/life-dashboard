@@ -223,6 +223,59 @@ export function weekCooks(plan, meals, recipes) {
 }
 
 /**
+ * Servings of each recipe a set of dishes takes, through the batches they're made from
+ * (a frittata slice uses frittata, and the frittata uses roast veg).
+ */
+export function portionUse(ids, recipes) {
+  const byId = Object.fromEntries(recipes.map((r) => [r.id, r]));
+  const byName = Object.fromEntries(recipes.map((r) => [norm(r.name), r]));
+  const used = {};
+  const eat = (id, n, depth = 0) => {
+    const r = byId[id];
+    if (!r || depth > 4) return;
+    used[id] = (used[id] || 0) + n;
+    const per = n / Math.max(1, Number(r.servings) || 1);
+    for (const g of r.ingredients || []) {
+      if (!(g.unit === "portion" || PORTION.test(g.item || ""))) continue;
+      const b = byName[norm(String(g.item).replace(PORTION, ""))];
+      if (b) eat(b.id, (Number(g.qty) || 1) * per, depth + 1);
+    }
+  };
+  for (const id of ids) if (byId[id]) eat(id, 1);
+  return used;
+}
+
+/**
+ * Meals marked as missed (ate out, or something else) on top of the plan.
+ * skip: { "day:slot": "skip" | "push" }. "skip" drops the meal; "push" moves that slot's
+ * meals one day later from there, so the food still gets eaten (the last one falls off).
+ * Returns the dishes no longer eaten this week.
+ */
+export function applySkips(meals, skip) {
+  const list = Object.entries(skip || {}).map(([k, mode]) => { const [d, slot] = k.split(":"); return { day: +d, slot, mode }; })
+    .filter((x) => MEAL_SLOTS.includes(x.slot)).sort((a, b) => a.day - b.day);
+  const dropped = [];
+  for (const s of list) {
+    const m = meals.find((x) => x.day === s.day);
+    if (!m) continue;
+    m.skipped = { ...(m.skipped || {}), [s.slot]: s.mode };
+    const id = m[s.slot];
+    m.missedIds = { ...(m.missedIds || {}), [s.slot]: id };
+    m[s.slot] = null;
+    if (!id) continue;
+    if (s.mode !== "push") { dropped.push({ day: s.day, slot: s.slot, id }); continue; }
+    let carry = id;
+    for (let d = s.day + 1; d < 7 && carry; d++) {
+      const n = meals.find((x) => x.day === d);
+      if (!n || n.off || (n.skipped && n.skipped[s.slot])) continue;
+      const t = n[s.slot]; n[s.slot] = carry; n.pushed = { ...(n.pushed || {}), [s.slot]: true }; carry = t;
+    }
+    if (carry) dropped.push({ day: 7, slot: s.slot, id: carry, fellOff: true });
+  }
+  return dropped;
+}
+
+/**
  * Cooks for a week that starts on day `from`: the plan's cooks before it move to that day,
  * and each cooked recipe is made only for the portions the days left eat (mult = share of
  * the recipe), so nothing runs over into the next week. A recipe nothing eats is dropped.
@@ -238,24 +291,7 @@ export function startCooks(plan, meals, recipes, from) {
   }
   const cooks = weekCooks({ cooks: merged }, meals, recipes).map((c) => ({ ...c, day: Math.max(from, c.day) }));
   // portions the days left eat, per cooked recipe
-  const used = {};
-  // n servings of a recipe, and through it the portions of the batches it's made from
-  // (a frittata slice uses frittata, and the frittata uses roast veg)
-  const eat = (id, n, depth = 0) => {
-    const r = byId[id];
-    if (!r || depth > 4) return;
-    used[id] = (used[id] || 0) + n;
-    const per = n / Math.max(1, Number(r.servings) || 1);
-    for (const g of r.ingredients || []) {
-      if (!(g.unit === "portion" || PORTION.test(g.item || ""))) continue;
-      const b = byName[norm(String(g.item).replace(PORTION, ""))];
-      if (b) eat(b.id, (Number(g.qty) || 1) * per, depth + 1);
-    }
-  };
-  for (const m of meals) {
-    if (m.day < from) continue;
-    for (const id of [m.breakfast, m.lunch, m.dinner, ...(m.snacks || [])]) if (byId[id]) eat(id, 1);
-  }
+  const used = portionUse(meals.filter((m) => m.day >= from).flatMap((m) => [m.breakfast, m.lunch, m.dinner, ...(m.snacks || [])]).filter(Boolean), recipes);
   for (const c of cooks) {
     c.mult = {};
     c.recipes = c.recipes.filter((id) => used[id] > 0);
@@ -281,7 +317,7 @@ export function cookMinutes(recipes) {
  * by the plan's factor. Portions of batch recipes aren't bought, the batch is.
  * Cupboard staples aren't dropped: they come last, flagged "staple", to check at home.
  */
-export function shoppingList(cooks, meals, recipes, scale = 1, staples = [], products = null, topupFrom = 4) {
+export function shoppingList(cooks, meals, recipes, scale = 1, staples = [], products = null, topupFrom = 4, carry = {}) {
   const byId = Object.fromEntries(recipes.map((r) => [r.id, r]));
   const cooked = new Set(cooks.flatMap((c) => c.recipes));
   const map = new Map();
@@ -314,7 +350,13 @@ export function shoppingList(cooks, meals, recipes, scale = 1, staples = [], pro
     const staple = product ? !!product.cupboard_staple : isStaple(x.item);
     return { ...x, qty: roundQty(x.qty, x.unit), for: [...x.for], staple, product };
   });
+  // what's left from earlier weeks' packs comes off first
+  for (const x of list) {
+    const c = carry[x.key] ? Number(carry[x.key].qty) || 0 : 0;
+    if (c > 0 && !x.staple) { x.fromCarry = Math.min(c, x.qty); x.need = x.qty - x.fromCarry; } else x.need = x.qty;
+  }
   if (products) assignStores(list, topupFrom);
+  for (const x of list) if (x.need === 0) x.covered = true;
   const rank = (x) => (x.staple ? 100 : 0) + ((order.indexOf(x.aisle) + 100) % 100);
   list.sort((a, b) => rank(a) - rank(b) || a.item.localeCompare(b.item));
   return list;
@@ -347,13 +389,22 @@ export function assignStores(list, topupFrom = 4) {
     if (p.perishable && x.firstUsed >= topupFrom && p.coop) x.store = "Co-op";
     else if (lidlStocks(p)) x.store = "Lidl";
     else x.store = "Sainsbury's";
-    const src = x.store === "Co-op" ? p.coop : p.sainsburys;
-    const pack = src && Number(src.pack_g_or_ml);
-    if (pack && (x.unit === "g" || x.unit === "ml") && x.qty) {
-      x.packs = Math.max(1, Math.ceil(x.qty / pack - 0.08)); // a few % short of a pack is fine
+    // the store's pack: Co-op's for Co-op, else Sainsbury's (Lidl's packs and prices are
+    // noted as "about the same as Sainsbury's"); whichever exists if the first doesn't
+    const src = (x.store === "Co-op" ? p.coop || p.sainsburys : p.sainsburys || p.coop) || null;
+    x.packFrom = src ? (src === p.coop ? "Co-op" : "Sainsbury's") : null;
+    let pack = src && Number(src.pack_g_or_ml);
+    if (pack && x.unit === "egg") pack = Math.round(pack / 58); // egg boxes are listed in grams (58 g an egg)
+    else if (pack && !(x.unit === "g" || x.unit === "ml")) pack = 0;
+    const need = x.need ?? x.qty;
+    if (pack && need > 0) {
+      x.packs = Math.max(1, Math.ceil(need / pack - 0.08)); // a few % short of a pack is fine
       const price = Number(src.price_gbp) || Number((String(src.price || "").match(/£([\d.]+)/) || [])[1]);
       if (price) x.price = Math.round(price * x.packs * 100) / 100;
+      x.priceGuess = x.store === "Lidl"; // Lidl's own shelf price isn't in the data
       x.packSize = pack;
+      x.buy = x.packs * pack;
+      x.left = Math.max(0, x.buy - need);
     }
   }
 }
@@ -373,7 +424,141 @@ export function qtyText(x) {
   return `${x.qty}${unit}`;
 }
 export function listText(items) {
-  return items.map((x) => `- ${qtyText(x) ? qtyText(x) + " " : ""}${x.item}`).join("\n");
+  return items.map((x) => `- ${x.packs ? `${x.packs} × ${packText(x)}` : qtyText(x)} ${x.item}${x.price ? ` (£${x.price.toFixed(2)})` : ""}`.replace(/^- {2}/, "- ")).join("\n");
+}
+
+/** One pack's size in words: "400 g", "1 kg", "2.27 l", "12 eggs". */
+export function packText(x) {
+  const n = x.packSize;
+  if (x.unit === "egg") return `${n} eggs`;
+  if (x.unit === "g" || x.unit === "ml") return n >= 1000 ? `${Math.round(n / 10) / 100} ${x.unit === "g" ? "kg" : "l"}` : `${n} ${x.unit}`;
+  return `${n}`;
+}
+
+/**
+ * After the shop the list is what was bought: each line keeps its packs, what the week
+ * still needs sets the spare, and anything new the plan now needs is "still to get".
+ * bought: { key: { item, unit, packs, packSize, buy, price, store, product } }
+ */
+export function boughtList(list, bought) {
+  const out = [];
+  const seen = new Set();
+  for (const x of list) {
+    const b = bought[x.key];
+    seen.add(x.key);
+    if (!b) { if (!x.staple && !x.covered) out.push({ ...x, extra: true }); else out.push(x); continue; }
+    const buy = b.buy ?? b.qty ?? 0, need = x.need ?? x.qty;
+    out.push({ ...x, packs: b.packs, packSize: b.packSize, buy, price: b.price, store: b.store || x.store, have: true, bought: true, left: Math.max(0, buy - need), extra: need > buy + 1e-6 });
+  }
+  for (const [key, b] of Object.entries(bought)) {
+    if (seen.has(key)) continue;
+    const buy = b.buy ?? b.qty ?? 0;
+    out.push({ key, item: b.item, unit: b.unit, qty: 0, need: 0, for: [], aisle: "other", packs: b.packs, packSize: b.packSize, buy, price: b.price, store: b.store, product: b.product || null, have: true, bought: true, left: buy, firstUsed: 7 });
+  }
+  return out;
+}
+
+/** A snapshot of the list as bought, for week.bought. */
+export function snapshotBought(list) {
+  const out = {};
+  for (const x of list) {
+    if (x.staple || x.covered) continue;
+    out[x.key] = { item: x.item, unit: x.unit, packs: x.packs || null, packSize: x.packSize || null, buy: x.buy ?? x.need ?? x.qty, price: x.price || null, store: x.store || null, product: x.product || null };
+  }
+  return out;
+}
+
+export const STRETCH = 1.5; // the most a recipe's amount of something is stretched to use up a pack
+const keepsDays = (p) => (!p ? 0 : !p.perishable ? 56 : Number(p.keeps_days) || 0);
+
+/**
+ * Spare that won't keep to next week (perishable, under two weeks): how much, what it's
+ * worth, and the factor to stretch this week's recipes by so the whole pack is used.
+ */
+export function wasteOf(shopping) {
+  const items = [];
+  let value = 0;
+  for (const x of shopping) {
+    if ((x.have && !x.bought) || x.staple || !x.left || !x.product || keepsDays(x.product) >= 14) continue;
+    const need = x.need ?? x.qty;
+    const v = x.price && x.buy ? (x.left / x.buy) * x.price : 0;
+    value += v;
+    items.push({ key: x.key, item: x.item, unit: x.unit, left: x.left, value: Math.round(v * 100) / 100, factor: need > 0 ? Math.min(STRETCH, x.buy / need) : 1, stretched: need > 0 && x.buy / need <= STRETCH });
+  }
+  return { items, value: Math.round(value * 100) / 100 };
+}
+
+/**
+ * Single meal swaps that waste less: each slot tried with every dish of the same meal type
+ * whose calories are within 15%, scored by the spare left over (in £). Best few returned.
+ */
+export function suggestSwaps({ plan, meals, recipes, cooksFor, listFor, base, max = 3 }) {
+  const byId = Object.fromEntries(recipes.map((r) => [r.id, r]));
+  const kcal = (id) => (byId[id] && byId[id].macros ? Number(byId[id].macros.kcal) || 0 : 0);
+  // batch pots (what other dishes take portions of) aren't meals on their own
+  const bases = new Set();
+  const byName = Object.fromEntries(recipes.map((r) => [norm(r.name), r.id]));
+  const byNameR = Object.fromEntries(recipes.map((r) => [norm(r.name), r]));
+  for (const r of recipes) for (const g of r.ingredients || []) if (g.unit === "portion" || PORTION.test(g.item || "")) { const b = byName[norm(String(g.item).replace(PORTION, ""))]; if (b) bases.add(b); }
+  const out = [];
+  // a dish cooked in a session has a set number of servings: one more of it isn't free
+  const cooked = new Set(cooksFor(meals).flatMap((c) => c.recipes));
+  for (const m of meals) {
+    if (m.off) continue;
+    for (const slot of ["breakfast", "lunch", "dinner"]) {
+      const cur = m[slot];
+      if (!cur || !byId[cur] || cooked.has(cur)) continue;
+      for (const r of recipes) {
+        if (r.id === cur || r.meal !== byId[cur].meal || bases.has(r.id) || cooked.has(r.id)) continue;
+        // don't leave a batch portion uneaten: the new dish needs every batch the old one did
+        const need = batchesOf(byId[cur], byNameR).map((b) => b.id), got = batchesOf(r, byNameR).map((b) => b.id);
+        if (need.some((id) => !got.includes(id))) continue;
+        const k0 = kcal(cur), k1 = kcal(r.id);
+        if (!k0 || !k1 || Math.abs(k1 - k0) / k0 > 0.15) continue;
+        const trial = meals.map((x) => (x.day === m.day ? { ...x, [slot]: r.id } : x));
+        const list = listFor(cooksFor(trial), trial);
+        const w = wasteOf(list), cost = list.reduce((a, x) => a + (x.have || x.staple ? 0 : x.price || 0), 0);
+        const save = base.value - w.value;
+        if (save >= 0.3 && cost <= base.cost + 0.5) out.push({ day: m.day, slot, from: cur, to: r.id, save: Math.round(save * 100) / 100, cost: Math.round((cost - base.cost) * 100) / 100, uses: base.items.filter((i) => !w.items.some((j) => j.key === i.key && j.left >= i.left)).map((i) => i.item) });
+      }
+    }
+  }
+  out.sort((a, b) => b.save - a.save);
+  // the same swap on several days is one suggestion, listing the days
+  const groups = [];
+  for (const s of out) {
+    const g = groups.find((x) => x.slot === s.slot && x.from === s.from && x.to === s.to && Math.abs(x.save - s.save) < 0.01);
+    if (g) { if (!g.days.includes(s.day)) g.days.push(s.day); } else groups.push({ ...s, days: [s.day] });
+  }
+  const seen = new Set(), best = [];
+  for (const g of groups) { const k = g.slot + g.days.join(); if (g.days.some((d) => seen.has(d + g.slot)) || best.some((b) => b.to === g.from || b.from === g.to)) continue; g.days.forEach((d) => seen.add(d + g.slot)); best.push(g); if (best.length >= max) break; }
+  return best;
+}
+
+/**
+ * What's left after the week, to come off the next week's list: the spare of every pack
+ * that keeps (not perishable, or keeps two weeks or more), plus older spare not used yet,
+ * dropped once it's past its keeping time.
+ */
+export function leftoversOf(shopping, carry = {}) {
+  const out = {};
+  const keeps = keepsDays;
+  for (const x of shopping) {
+    if ((x.have && !x.bought) || x.staple) continue;
+    const k = keeps(x.product);
+    if (k < 14) continue;
+    const old = carry[x.key];
+    const oldLeft = old ? Math.max(0, (Number(old.qty) || 0) - (x.fromCarry || 0)) : 0;
+    const left = (x.left || 0) + oldLeft;
+    const age = x.left ? 0 : (old ? old.age + 7 : 0);
+    if (left > 0 && age + 7 <= k) out[x.key] = { qty: left, age, item: x.item, unit: x.unit, keepsDays: k };
+  }
+  for (const [k, v] of Object.entries(carry)) {
+    if (out[k] || shopping.some((x) => x.key === k)) continue;
+    const p = v.keepsDays ?? 56;
+    if (v.age + 7 + 7 <= p) out[k] = { ...v, age: v.age + 7 };
+  }
+  return out;
 }
 
 // ---------- the whole week ----------
@@ -490,7 +675,30 @@ export function planWeek({ start, week, library, commitments, settings }) {
   const fromAt = from && week.startAt != null ? week.startAt : 0;
   const meals = weekMeals(fplan, week.meals);
   if (from) for (const m of meals) if (m.day < from) Object.assign(m, { breakfast: null, lunch: null, dinner: null, snacks: [], off: true });
-  const cooks = from ? startCooks(fplan, meals, recipes, from) : weekCooks(fplan, meals, recipes);
+  // meals missed before the shop just aren't bought; after it, their food is spare
+  const pre = week.bought ? week.skipBeforeShop || {} : week.skip || {};
+  const split = (want) => Object.fromEntries(Object.entries(week.skip || {}).filter(([k]) => want === (k in pre)));
+  const droppedPre = applySkips(meals, split(true));
+  const planned = meals.map((m) => ({ ...m, snacks: (m.snacks || []).slice(), skipped: m.skipped && { ...m.skipped }, missedIds: m.missedIds && { ...m.missedIds } }));
+  const droppedPost = week.bought ? applySkips(meals, split(false)) : [];
+  const dropped = droppedPre.concat(droppedPost);
+  // once bought, the cooks stay as shopped for; before, they follow what's eaten
+  const cookMeals = week.bought ? planned : meals;
+  const cooks = from ? startCooks(fplan, cookMeals, recipes, from) : weekCooks(fplan, cookMeals, recipes);
+  // what the missed meals would have eaten of each cook: made smaller, unless already bought
+  const missedUse = portionUse(droppedPre.map((x) => x.id), recipes);
+  if (!from) {
+    for (const c of cooks) {
+      for (const id of c.recipes) {
+        if (!missedUse[id]) continue;
+        const n = Math.max(1, Number(byId[id].servings) || 1), base = (c.mult && c.mult[id] != null ? c.mult[id] : 1) * n;
+        c.mult = { ...(c.mult || {}), [id]: Math.max(0, base - Math.round(missedUse[id] * 100) / 100) / n };
+      }
+      c.recipes = c.recipes.filter((id) => !c.mult || c.mult[id] == null || c.mult[id] > 0.01);
+    }
+  }
+  // after the shop, the missed meals' food is spare: batch portions to freeze or eat later
+  const spareDishes = droppedPost;
 
   // the big shop: the Saturday before, first thing (quiet, and fresh for the Sunday cook);
   // when the week starts late, on the start day, before that day's cook
@@ -499,8 +707,21 @@ export function planWeek({ start, week, library, commitments, settings }) {
   const shop = freeSlot(taken(), shopDay, settings.shopMinutes, shopFrom, 1260) || (from ? null : freeSlot(taken(), -1, settings.shopMinutes, settings.shopAt, settings.earliest));
   if (shop) events.push({ kind: "shop", ...shop, title: "Food shop" });
 
-  const shopping = shoppingList(cooks, meals, recipes, fplan.scale || 1, library.staples || [], library.products || null, from ? from + 3 : 4);
+  const carry = (week && week.ignoreCarry) ? {} : (arguments[0].carry || {});
+  let shopping = shoppingList(cooks.filter((c) => c.recipes.length), meals, recipes, fplan.scale || 1, library.staples || [], library.products || null, from ? from + 3 : 4, carry);
   for (const x of shopping) x.have = !!(week.have && week.have[x.key]);
+  if (week.bought) shopping = boughtList(shopping, week.bought);
+  // spare that won't keep: stretched into this week's recipes, and swaps that use it up
+  const waste = wasteOf(shopping);
+  const listFor = (cs, ms) => {
+    const l = shoppingList(cs, ms, recipes, fplan.scale || 1, library.staples || [], library.products || null, from ? from + 3 : 4, carry);
+    for (const x of l) x.have = !!(week.have && week.have[x.key]);
+    return l;
+  };
+  const cooksFor = (ms) => (from ? startCooks(fplan, ms, recipes, from) : weekCooks(fplan, ms, recipes));
+  const swaps = library.products && waste.value > 0.3 && !arguments[0].noSwaps && !week.bought
+    ? suggestSwaps({ meals, recipes, cooksFor, listFor, base: { ...waste, cost: shopping.reduce((a, x) => a + (x.have || x.staple ? 0 : x.price || 0), 0) } })
+    : [];
 
   for (const c of cooks) {
     const rs = c.recipes.map((id) => byId[id]);
@@ -590,7 +811,7 @@ export function planWeek({ start, week, library, commitments, settings }) {
   events.sort((a, b) => a.day - b.day || a.start - b.start);
   return {
     events, blocks: blocks.filter((b) => !b.hidden), meals, cooks, shopping, sleep, terms,
-    term, from, fromAt, water, laundry, bins, laundryWeek: isLaundryWeek(start, week, settings), presets, preset: fplan, presetAuto: auto, pack: fplan.pack || {},
+    term, from, fromAt, carry, waste, swaps, dropped, spareDishes, shopped: !!week.bought, leftovers: leftoversOf(shopping, carry), water, laundry, bins, laundryWeek: isLaundryWeek(start, week, settings), presets, preset: fplan, presetAuto: auto, pack: fplan.pack || {},
     scale: fplan.scale || 1, missedGym: sessions.length - gym.length, mode,
   };
 }

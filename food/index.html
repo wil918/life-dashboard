@@ -53,8 +53,18 @@
           <ol class="shop" id="shopList"></ol>
           <div class="actions">
             <button type="button" class="key orange" id="shopTask">Make shopping a task</button>
+            <button type="button" class="key" id="gotShop" title="Fix the list to what you bought: missed meals then leave spare food instead of changing the list">Got the shopping</button>
             <span class="status" id="shopStatus"></span>
           </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Phone</h2></div>
+          <p class="sub" id="phoneNote">The shopping list goes to Reminders and the week to a calendar, both through iCloud. The phone page is always up to date (see Library).</p>
+          <div class="actions">
+            <button type="button" class="key dark" id="phoneSend">Send to phone</button>
+            <label class="check"><input type="checkbox" id="phoneAuto"> Resend when the week changes</label>
+          </div>
+          <span class="status" id="phoneStatus"></span>
         </div>
         <div class="panel">
           <div class="panel-head"><h2>Timetable</h2></div>
@@ -125,6 +135,22 @@
         <div class="row"><input id="healthFolder" placeholder="~/Library/Mobile Documents/…/Health Auto Export"><button type="button" class="key" id="healthSave">Save</button></div>
         <p class="sub">Or load Cronometer's own export (Daily Nutrition CSV) or a Health Auto Export JSON: <input type="file" id="healthFile" accept=".csv,.json,text/csv,application/json" multiple></p>
         <p class="sub"><span id="healthNote"></span> <span class="status" id="healthStatus"></span></p>
+      </div>
+      <div class="panel" id="phoneSetup">
+        <div class="panel-head"><h2>Phone</h2></div>
+        <h3>Reminders and Calendar</h3>
+        <div class="grid2">
+          <label>Reminders list <span><input id="pList" maxlength="59" placeholder="Shopping"></span></label>
+          <label>Calendar <span><input id="pCal" maxlength="59" placeholder="Food &amp; gym"></span></label>
+          <label>Send the shopping list <span><input type="checkbox" id="pRem"></span></label>
+          <label>Send the week <span><input type="checkbox" id="pEv"></span></label>
+          <label>Include lessons <span><input type="checkbox" id="pLessons"></span></label>
+        </div>
+        <p class="sub">The first send asks for permission to use Reminders and Calendar: say OK. Only things this page made are replaced on each send (they carry "[dashboard food]" in the notes); the rest of your list and calendar is left alone. Put the calendar in iCloud so the phone sees it.</p>
+        <h3>Phone page</h3>
+        <p class="sub">Today, the week, meals and a tickable shopping list. Ticks come back here. It needs Tailscale (free) on the Mac and the iPhone, signed in to the same account. Then in Terminal on the Mac, once:</p>
+        <pre class="code">tailscale serve --bg 8787</pre>
+        <p class="sub">and open <b>https://&lt;your-mac&gt;.&lt;tailnet&gt;.ts.net/food/phone</b> on the phone (Terminal prints the address). Share › Add to Home Screen makes it an app. Only the phone page and its list are reachable that way; the rest of the dashboard stays on the Mac. The Mac and the dashboard must be on.</p>
       </div>
       <div class="panel">
         <div class="panel-head"><h2>Import from the Food project</h2></div>

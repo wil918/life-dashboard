@@ -3,10 +3,12 @@
 // task list through the dashboard's /api/fashion/* proxy.
 import {
   planWeek, weekStartOf, isoDate, addDays, hm, toMin, isoAt, importExport, importExtras, isExtras, detectTerms,
-  DAY_NAMES, MEAL_SLOTS, DEFAULT_SETTINGS, WORK, STORE_ORDER, listText, qtyText,
+  DAY_NAMES, MEAL_SLOTS, DEFAULT_SETTINGS, WORK, STORE_ORDER, listText, qtyText, packText,
 } from "./planner.js";
+import { snapshotBought } from "./planner.js";
 import { withExtras, PACK_TEXT } from "./presets.js";
 import { WATER_PRODUCTS, weekNo } from "./chores.js";
+import { phonePayload, phoneSnapshot } from "./phone.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -118,7 +120,7 @@ function render() {
     $("#meals").innerHTML = ""; $("#shopList").innerHTML = ""; $("#detail").hidden = true;
     return;
   }
-  plan = planWeek({ start, week: w, library: lib, commitments, settings: settings() });
+  plan = planWeek({ start, week: w, library: lib, commitments, settings: settings(), carry: carryInto(start) });
   drawTimetable();
   $("#laundryToggle").setAttribute("aria-checked", String(!!plan.laundryWeek));
   $("#laundryToggle").title = plan.laundryWeek ? (plan.laundry ? `Laundry ${DAY_NAMES[plan.laundry.day]}: ${plan.laundry.text}` : "Laundry week, but no time fits") : "Not a laundry week";
@@ -128,6 +130,8 @@ function render() {
   drawStatus();
   drawDetail();
   drawTonight();
+  drawPhone();
+  phoneSoon();
 }
 
 function drawTimetable() {
@@ -176,6 +180,14 @@ function alarmWhy(sl) {
 const gridLines = (rows) => Array.from({ length: rows }, (_, i) => `<i style="top:${(i / rows) * 100}%"></i>`).join("");
 const crowdWord = (c) => (c <= 30 ? "quiet" : c <= 50 ? "fairly quiet" : c <= 70 ? "busy" : "packed");
 
+// a dish that's cooked ahead (a batch portion, or a cooked recipe): the food exists once shopped and cooked
+function isMade(id) {
+  const r = allRecipes().find((x) => x.id === id);
+  if (!r) return false;
+  if ((r.ingredients || []).some((g) => g.unit === "portion" || /portion of batch recipe/i.test(g.item))) return true;
+  return plan.cooks.some((c) => c.recipes.includes(id));
+}
+
 function recipeSelect(day, slot, sel, overridden) {
   const lib = library(), groups = { breakfast: [], lunch: [], dinner: [], snack: [] };
   for (const r of allRecipes()) (groups[r.meal] || groups.dinner).push(r);
@@ -198,7 +210,15 @@ function drawMeals() {
     const pk = plan.pack[m.day] && !("lunch" in o) ? plan.pack[m.day] : null;
     for (const s of MEAL_SLOTS) {
       const tag = s === "lunch" && pk ? ` <i class="pack" title="${esc(PACK_TEXT[pk])}">${pk === "cold" ? "packed, cold" : "packed, reheat"}</i>` : "";
-      html += `<label class="slot"><span>${s}${tag}</span>${recipeSelect(m.day, s, m[s], s in o)}</label>`;
+      const sk = m.skipped && m.skipped[s];
+      if (sk) {
+        const wasId = m.missedIds && m.missedIds[s], key = `${m.day}:${s}`;
+        const later = plan.shopped && sk === "skip" && wasId && isMade(wasId) && !(w.skipBeforeShop && key in w.skipBeforeShop);
+        html += `<div class="slot missed"><span>${s}</span><div class="mrow"><s>${esc(wasId ? byId[wasId]?.name || "" : "")}</s>${sk === "push" ? "<em title=\"Moved to the next days; the last one is spare\">moved on</em>" : "<em>missed</em>"}<button type="button" class="x" data-unskip="${m.day}:${s}" title="Put it back">↺</button></div>${later ? `<button type="button" class="link" data-push="${m.day}:${s}">Eat it later in the week</button>` : ""}</div>`;
+        continue;
+      }
+      const moved = m.pushed && m.pushed[s] ? ` <i class="pack" title="Moved from an earlier missed meal">moved</i>` : "";
+      html += `<div class="slot"><span>${s}${tag}${moved}</span><div class="mrow">${recipeSelect(m.day, s, m[s], s in o)}${m[s] ? `<button type="button" class="x" data-skip="${m.day}:${s}" title="Didn't have it (ate out, or something else)">×</button>` : ""}</div></div>`;
     }
     html += `<div class="snacks">${(m.snacks || []).map((id) => esc(byId[id]?.name || "")).join(" · ")}</div>`;
     const a = ate[isoDate(addDays(start, m.day))], t = lib.targets || {};
@@ -222,6 +242,19 @@ function startControl() {
   const btn = here && target > 0 && from !== target ? `<button type="button" class="key" id="startToday" title="Shop and cook today (tomorrow if it is after 8 pm), with batches sized to Saturday">Start cooking today</button>` : "";
   const note = from ? `<span class="sub">Cooking from ${DAY_NAMES[from]}${plan.fromAt ? ` ${hm(plan.fromAt)}` : ""}: batches sized to the ${7 - from} days left. <button type="button" class="link" id="startReset">Whole week</button></span>` : "";
   return `<div class="start">${btn}<select id="startPick" title="Which day the week's cooking starts">${opts}</select>${note}</div>`;
+}
+
+// Spare from earlier weeks' packs (cheese, oats, frozen veg...) comes off this week's list:
+// follow the weeks you planned here, up to 8 back, each passing on what it didn't use.
+function carryInto(s0) {
+  let carry = {};
+  const lib = library();
+  for (let k = 8; k >= 1; k--) {
+    const s = addDays(s0, -7 * k), w = db.weeks[isoDate(s)];
+    if (!w || !(w.tasks && w.tasks.shop) && !Object.keys(w.have || {}).length && !w.sentAt) { carry = {}; continue; } // a week not shopped from here
+    carry = planWeek({ start: s, week: w, library: lib, commitments, settings: settings(), carry, noSwaps: true }).leftovers;
+  }
+  return carry;
 }
 
 function drawPresetPick() {
@@ -255,7 +288,7 @@ function drawShopping() {
     const items = list.filter((x) => (st ? x.store === st : true) && !x.staple);
     if (!items.length) continue;
     const total = items.filter((x) => !x.have).reduce((t, x) => t + (x.price || 0), 0);
-    if (st) html += `<li class="store"><b>${esc(st)}</b><span>${st === "Co-op" ? "Wed top-up" : DAY_NAMES[((plan.from ? plan.from : -1) + 7) % 7]}${total ? ` · ≈${gbp(total)}` : ""}</span></li>`;
+    if (st) html += `<li class="store"><b>${esc(st)}</b><span>${st === "Co-op" ? "Wed top-up" : DAY_NAMES[((plan.from ? plan.from : -1) + 7) % 7]}${total ? ` · ≈${gbp(total)}${st === "Lidl" ? "*" : ""}` : ""}</span></li>`;
     html += items.map(row).join("");
   }
   const wt = plan.water;
@@ -264,13 +297,39 @@ function drawShopping() {
     html += `<li class="store"><b>Water</b><span>${Math.round(wt.perWeek * 10) / 10} L this week${cost}</span></li>` +
       wt.buys.map((b) => `<li class="water"><span class="q">${b.packs} ×</span><span class="it">${esc(b.product)}<small>${DAY_NAMES[(b.day + 7) % 7]}${b.run ? ", water run" : b.store === "Co-op" ? ", with the top-up" : ", with the big shop"}${b.price != null ? ` · ${gbp(b.price)}` : ""}</small></span></li>`).join("");
   }
+  if (plan.shopped) {
+    const extra = list.filter((x) => x.extra && !x.staple);
+    const spare = list.filter((x) => x.bought && x.left > 0 && !x.extra);
+    html = (extra.length ? `<li class="store"><b>Still to get</b><span>the plan changed since</span></li>` + extra.map(row).join("") : "") +
+      `<li class="store"><b>Bought</b><span>${list.filter((x) => x.bought).length} items</span></li>` +
+      (spare.length ? spare.map((x) => `<li class="covered"><span class="q">${esc(qtyText({ ...x, qty: Math.round(x.left) }))}</span><span class="it">${esc(x.item)} spare<small>${plan.waste.items.some((i) => i.key === x.key && i.stretched) ? "use it all this week: bigger portions" : plan.leftovers[x.key] ? "keeps for next week" : "won't keep past this week"}</small></span></li>`).join("") : `<li class="covered"><span class="it">All of it gets used.</span></li>`);
+    if (plan.spareDishes.length) {
+      const byId = Object.fromEntries(allRecipes().map((r) => [r.id, r]));
+      html += `<li class="store"><b>Spare meals</b><span>from missed ones</span></li>` + plan.spareDishes.map((x) => `<li class="covered"><span class="it">${esc(byId[x.id]?.name || "")}<small>${x.fellOff ? "the last one after moving the rest along: freeze it if it freezes" : `missed ${DAY_NAMES[x.day]} ${x.slot}: freeze it, or use "Eat it later in the week"`}</small></span></li>`).join("");
+    }
+  }
+  const covered = plan.shopped ? [] : list.filter((x) => x.covered && !x.staple);
+  if (covered.length) html += `<li class="store"><b>Already in</b><span>left from earlier weeks</span></li>` + covered.map((x) => `<li class="covered"><span class="q">${esc(qtyText(x))}</span><span class="it">${esc(x.item)}</span></li>`).join("");
+  if (plan.swaps && plan.swaps.length) {
+    const byId = Object.fromEntries(allRecipes().map((r) => [r.id, r]));
+    html += `<li class="store"><b>Use it up</b><span>swaps that waste less</span></li>` + plan.swaps.map((sw, i) =>
+      `<li class="swap"><span class="it">${sw.days.map((d) => DAY_NAMES[d]).join(", ")} ${sw.slot}: <b>${esc(byId[sw.to]?.name || "")}</b> instead of ${esc(byId[sw.from]?.name || "")}<small>Less left over: ${esc(sw.uses.join(", ") || "packs")}${sw.cost < 0 ? `, ${gbp(-sw.cost)} cheaper` : ""}</small></span><button type="button" class="link" data-swap="${i}">Swap</button></li>`).join("");
+  }
   const staples = list.filter((x) => x.staple);
   if (staples.length) html += `<li class="store"><b>Check the cupboard</b></li>` + staples.map(row).join("");
   $("#shopList").innerHTML = html || `<li class="empty">Nothing to buy.</li>`;
 }
 function row(x) {
-  const packs = x.packs ? `<small>${x.packs} × ${x.packSize >= 1000 ? x.packSize / 1000 + (x.unit === "ml" ? " l" : " kg") : x.packSize + (x.unit || "")}</small>` : "";
-  return `<li class="${x.have ? "have" : ""}"><label title="For ${esc(x.for.join(", "))}"><input type="checkbox" data-have="${esc(x.key)}"${x.have ? " checked" : ""}><span class="q">${esc(qtyText(x))}</span><span class="it">${esc(x.item)}${packs}</span></label></li>`;
+  const amt = (q) => qtyText({ ...x, qty: Math.round(q) });
+  const w = plan.waste.items.find((i) => i.key === x.key);
+  const notes = [];
+  if (x.packs) {
+    notes.push(`need ${amt(x.need ?? x.qty)}${x.fromCarry ? `, ${amt(x.fromCarry)} already in` : ""}`);
+    if (x.left > 0) notes.push(w ? (w.stretched ? "use it all this week: bigger portions" : `${amt(w.left)} spare`) : `${amt(x.left)} kept for next week`);
+  } else if (x.fromCarry) notes.push(`${amt(x.fromCarry)} already in`);
+  const price = x.price ? `<em>${gbp(x.price)}${x.priceGuess ? "*" : ""}</em>` : "";
+  const q = x.packs ? `${x.packs} × ${packText(x)}` : qtyText(x);
+  return `<li class="${x.have ? "have" : ""}"><label title="For ${esc(x.for.join(", "))}${x.priceGuess ? ". *Sainsbury's price; Lidl's shelf price is usually the same or lower" : ""}"><input type="checkbox" data-have="${esc(x.key)}"${x.have ? " checked" : ""}><span class="q">${esc(q)}</span><span class="it">${esc(x.item)}${price}${notes.length ? `<small>${esc(notes.join(" · "))}</small>` : ""}</span></label></li>`;
 }
 
 // ---------- tonight: bedtime and tomorrow's alarm ----------
@@ -335,6 +394,9 @@ function drawStatus() {
   const has = w.tasks && Object.keys(w.tasks).length;
   $("#shopStatus").textContent = has ? "In your to-dos" : "";
   $("#shopTask").textContent = has ? "Update shopping tasks" : "Make shopping a task";
+  $("#shopTask").hidden = plan.shopped;
+  $("#gotShop").textContent = plan.shopped ? "Undo: not shopped yet" : "Got the shopping";
+  if (plan.shopped) $("#shopStatus").textContent = "Shopping done. Missed meals now leave spare food.";
 }
 
 function drawDetail() {
@@ -348,7 +410,15 @@ function drawDetail() {
   } else if (e.kind === "cook") {
     body = `<p class="sub">${hm(e.start)}–${hm(e.end)}. Quantities ×${plan.scale}.</p>` + e.recipes.map((id) => {
       const r = byId[id];
-      return `<details><summary>${esc(r.name)} <span>${r.minutes} min · ${r.servings} portions</span></summary><p>${esc(r.method).replace(/ (\d+)\. /g, "<br>$1. ")}</p></details>`;
+      const m = e.mult && e.mult[id] != null ? e.mult[id] : 1;
+      const ings = (r.ingredients || []).filter((g) => g.unit !== "portion" && !/portion of batch recipe/i.test(g.item)).map((g) => {
+        const key = g.item.toLowerCase().replace(/\([^)]*\)/g, "").replace(/\s+/g, " ").trim() + "|" + (g.unit || "");
+        const w = plan.waste.items.find((i) => i.key === key && i.stretched);
+        const q = (Number(g.qty) || 0) * plan.scale * m * (w ? w.factor : 1);
+        return `<li>${esc(qtyText({ item: g.item, unit: g.unit, qty: g.unit === "g" || g.unit === "ml" ? Math.round(q / 5) * 5 : Math.round(q * 10) / 10 }))} ${esc(g.item)}${w ? " <i>(all you bought)</i>" : ""}</li>`;
+      }).join("");
+      const portions = Math.round(r.servings * m * 10) / 10;
+      return `<details><summary>${esc(r.name)} <span>${r.minutes} min · ${portions} portion${portions === 1 ? "" : "s"}</span></summary><ul class="ings">${ings}</ul><p>${esc(r.method).replace(/ (\d+)\. /g, "<br>$1. ")}</p></details>`;
     }).join("");
   } else if (e.kind === "shop") {
     const st = e.store === "Co-op" ? ["Co-op"] : ["Lidl", "Sainsbury's", undefined];
@@ -465,6 +535,89 @@ $("#healthFile").onchange = async (e) => {
   loadAte();
 };
 
+// ---------- phone: Reminders + Calendar (fitness/phonesync.py), and the phone page's snapshot ----------
+const phoneCfg = () => ({ list: "Shopping", cal: "Food & gym", reminders: true, events: true, lessons: true, auto: false, sig: {}, ...(db.phone || {}) });
+const setPhone = (o) => { db.phone = { ...phoneCfg(), ...o }; save(); };
+const thisWeek = () => weekStartOf(new Date());
+const planFor = (s0) => isoDate(s0) === isoDate(start) && plan ? plan
+  : planWeek({ start: s0, week: db.weeks[isoDate(s0)] || { busy: false, meals: {}, have: {} }, library: library(), commitments, settings: settings(), carry: carryInto(s0) });
+// weeks the phone can use: this one and the next two
+const phoneWeeks = () => {
+  const t = thisWeek(), out = [t];
+  if (start > t && start <= addDays(t, 14)) out.push(start);
+  else if (new Date().getDay() === 6) out.push(addDays(t, 7)); // Saturday: next week's list is the one to shop
+  return out;
+};
+function payloadFor(s0, p) {
+  const c = phoneCfg();
+  return phonePayload(p, s0, allRecipes(), settings(), STORE_ORDER, { listName: c.list, calendarName: c.cal, reminders: c.reminders, calendar: c.events, lessons: c.lessons });
+}
+async function sendPhone(s0, quiet) {
+  const p = planFor(s0), body = payloadFor(s0, p);
+  if (!quiet) $("#phoneStatus").textContent = "Sending to Reminders and Calendar…";
+  const r = await fetch("/api/phone/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+  const j = r ? await r.json().catch(() => ({})) : {};
+  if (!r || !r.ok) { $("#phoneStatus").textContent = r ? (j.error || "That didn't work.") : "The dashboard server isn't answering."; return false; }
+  const sig = { ...phoneCfg().sig, [body.week]: JSON.stringify(body) };
+  for (const k of Object.keys(sig)) if (k < isoDate(addDays(thisWeek(), -7))) delete sig[k];
+  setPhone({ sig, sentAt: Date.now() });
+  $("#phoneStatus").textContent = `Sent ${fmtDay(s0)} week: ${j.reminders ?? 0} to buy, ${j.events ?? 0} calendar entries.`;
+  if (j.errors && j.errors.length) $("#phoneStatus").textContent += " " + j.errors.join(" ");
+  return true;
+}
+let phoneTimer = null, phoneBusy = false;
+function phoneSoon() {
+  clearTimeout(phoneTimer);
+  phoneTimer = setTimeout(phonePush, 2500);
+}
+async function phonePush() {
+  if (!library() || phoneBusy) return;
+  phoneBusy = true;
+  try {
+    for (const s0 of phoneWeeks()) {
+      const p = planFor(s0);
+      await fetch("/api/phone/snapshot", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(phoneSnapshot(p, s0, allRecipes(), settings(), STORE_ORDER)) }).catch(() => null);
+      const c = phoneCfg();
+      // auto-resend only when what would go out has changed, and only once a week has been sent by hand
+      if (c.auto && c.sig[isoDate(s0)] && c.sig[isoDate(s0)] !== JSON.stringify(payloadFor(s0, p))) await sendPhone(s0, true);
+    }
+  } finally { phoneBusy = false; }
+}
+// ticks made on the phone come back into the week's list
+async function pullTicks() {
+  let changed = false;
+  for (const s0 of phoneWeeks()) {
+    const r = await fetch(`/api/phone/ticks?week=${isoDate(s0)}`).catch(() => null);
+    if (!r || !r.ok) continue;
+    const { ticks } = await r.json().catch(() => ({ ticks: {} }));
+    const w = db.weeks[isoDate(s0)] ||= { busy: false, meals: {}, have: {} };
+    w.have ||= {};
+    for (const [k, v] of Object.entries(ticks || {})) {
+      if (k.startsWith("water:")) continue;
+      if (!!w.have[k] !== !!v) { changed = true; if (v) w.have[k] = true; else delete w.have[k]; }
+    }
+  }
+  if (changed) { save(); render(); }
+}
+setInterval(pullTicks, 60 * 1000);
+addEventListener("focus", pullTicks);
+function drawPhone() {
+  const c = phoneCfg();
+  $("#phoneAuto").checked = !!c.auto;
+  const sent = c.sig[isoDate(start)];
+  if (!$("#phoneStatus").textContent && sent) $("#phoneStatus").textContent = `Sent ${new Date(c.sentAt).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}.`;
+}
+function drawPhoneSetup() {
+  const c = phoneCfg();
+  $("#pList").value = c.list; $("#pCal").value = c.cal;
+  $("#pRem").checked = c.reminders; $("#pEv").checked = c.events; $("#pLessons").checked = c.lessons;
+}
+$("#phoneSend").onclick = async () => { if (plan) await sendPhone(start); };
+$("#phoneAuto").onchange = (e) => { setPhone({ auto: e.target.checked }); };
+$("#phoneSetup").addEventListener("change", () => {
+  setPhone({ list: $("#pList").value.trim() || "Shopping", cal: $("#pCal").value.trim() || "Food & gym", reminders: $("#pRem").checked, events: $("#pEv").checked, lessons: $("#pLessons").checked });
+});
+
 // ---------- library ----------
 function drawPresets() {
   const lib = library();
@@ -478,6 +631,7 @@ function drawLibrary() {
   drawPresets();
   drawGymLink();
   drawHealthLink();
+  drawPhoneSetup();
   const lib = library();
   $("#recipeCount").textContent = lib ? `${lib.recipes.length}` : "";
   $("#libEmpty").hidden = !!lib;
@@ -529,9 +683,19 @@ $("#meals").addEventListener("change", (e) => {
   const w = wk();
   w.meals ||= {};
   w.meals[s.dataset.day] = { ...(w.meals[s.dataset.day] || {}), [s.dataset.slot]: s.value || null };
+  if (w.skip) delete w.skip[`${s.dataset.day}:${s.dataset.slot}`];
   save(); render();
 });
 $("#meals").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-skip],[data-unskip],[data-push]");
+  if (b) {
+    const w = wk();
+    w.skip ||= {};
+    if (b.dataset.skip) w.skip[b.dataset.skip] = "skip";
+    if (b.dataset.push) w.skip[b.dataset.push] = "push";
+    if (b.dataset.unskip) delete w.skip[b.dataset.unskip];
+    save(); render(); return;
+  }
   if (e.target.id === "resetMeals") { wk().meals = {}; save(); render(); }
   if (e.target.id === "startToday") {
     const now = new Date(), w = wk(), at = Math.ceil((now.getHours() * 60 + now.getMinutes() + 15) / 15) * 15;
@@ -542,12 +706,27 @@ $("#meals").addEventListener("click", (e) => {
   }
   if (e.target.id === "startReset") { const w = wk(); delete w.startDay; delete w.startAt; save(); render(); }
 });
+$("#gotShop").onclick = () => {
+  const w = wk();
+  if (w.bought) { delete w.bought; delete w.skipBeforeShop; }
+  else { w.bought = snapshotBought(plan.shopping.filter((x) => !x.have)); w.skipBeforeShop = { ...(w.skip || {}) }; }
+  save(); render();
+};
+$("#shopList").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-swap]");
+  if (!b) return;
+  const sw = plan.swaps[+b.dataset.swap], w = wk();
+  w.meals ||= {};
+  for (const d of sw.days) w.meals[d] = { ...(w.meals[d] || {}), [sw.slot]: sw.to };
+  save(); render();
+});
 $("#shopList").addEventListener("change", (e) => {
   const k = e.target.dataset.have;
   if (!k) return;
   const w = wk();
   w.have ||= {};
   if (e.target.checked) w.have[k] = true; else delete w.have[k];
+  fetch("/api/phone/have", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ week: isoDate(start), key: k, have: e.target.checked }) }).catch(() => null);
   save(); render();
 });
 $("#timetable").addEventListener("click", (e) => {
@@ -736,4 +915,4 @@ $("#homeLink").onclick = (e) => {
 
 showTab();
 render();
-autoImport().then(() => { showTab(); render(); loadTimetable(); loadGym(); loadAte(); });
+autoImport().then(() => { showTab(); render(); loadTimetable(); loadGym(); loadAte(); pullTicks(); });

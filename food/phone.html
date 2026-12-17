@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Food">
+<meta name="theme-color" content="#efede8">
+<title>Food &amp; gym</title>
+<style>
+  :root { --bg: #efede8; --card: #f7f6f3; --fg: #1f1e1c; --muted: #8a877f; --line: #dedbd3; --orange: #e0561f; --green: #4c7a55; --char: #2b2a28; --blue: #3f6f8f; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.35 -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; -webkit-text-size-adjust: 100%; }
+  header { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: calc(env(safe-area-inset-top) + 10px) 16px 0; border-bottom: 1px solid var(--line); }
+  .top { display: flex; align-items: baseline; gap: 8px; }
+  .top h1 { font-size: 17px; font-weight: 600; margin: 0; }
+  .top h1 i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--green); margin-right: 7px; vertical-align: 2px; }
+  .top .sub { margin-left: auto; font-size: 12px; color: var(--muted); }
+  nav { display: flex; margin-top: 10px; }
+  nav button { flex: 1; border: 0; background: none; font: inherit; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); padding: 10px 0 11px; border-bottom: 2px solid transparent; }
+  nav button[aria-pressed="true"] { color: var(--fg); border-bottom-color: var(--fg); }
+  main { padding: 12px 16px calc(env(safe-area-inset-bottom) + 30px); }
+  .note { color: var(--muted); font-size: 13px; padding: 30px 6px; text-align: center; }
+  h2 { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin: 18px 2px 7px; display: flex; justify-content: space-between; }
+  h2:first-child { margin-top: 4px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 3px; }
+  .meal { display: grid; grid-template-columns: 82px 1fr; padding: 9px 12px; border-top: 1px solid var(--line); }
+  .meal:first-child { border-top: 0; }
+  .meal span { font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); padding-top: 2px; }
+  .meal small { display: block; color: var(--orange); font-size: 11px; }
+  .meal s { color: var(--muted); }
+  .ev { display: grid; grid-template-columns: 52px 1fr; gap: 10px; padding: 9px 12px; border-top: 1px solid var(--line); }
+  .ev:first-child { border-top: 0; }
+  .ev time { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); padding-top: 1px; }
+  .ev b { font-weight: 600; display: block; }
+  .ev .k { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: #b9b6ae; }
+  .ev.gym .k { background: var(--orange); } .ev.cook .k { background: var(--char); } .ev.shop .k { background: var(--green); } .ev.water .k { background: var(--blue); }
+  details { margin-top: 4px; } summary { font-size: 12px; color: var(--muted); }
+  pre { white-space: pre-wrap; font: inherit; font-size: 13px; margin: 6px 0 0; color: #3d3c39; }
+  .days { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 8px; scrollbar-width: none; }
+  .days button { flex: none; border: 1px solid var(--line); background: var(--card); font: inherit; font-size: 13px; padding: 7px 11px; border-radius: 3px; }
+  .days button[aria-pressed="true"] { background: var(--fg); color: #fff; border-color: var(--fg); }
+  .days button.today { border-color: var(--orange); }
+  .shop label { display: grid; grid-template-columns: 26px 1fr auto; gap: 8px; align-items: start; padding: 10px 12px; border-top: 1px solid var(--line); }
+  .shop label:first-of-type { border-top: 0; }
+  .shop input { width: 20px; height: 20px; margin: 0; accent-color: var(--fg); }
+  .shop em { font-style: normal; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+  .shop small { display: block; color: var(--muted); font-size: 12px; }
+  .shop .done { color: #a3a098; text-decoration: line-through; }
+  .alarm { padding: 10px 12px; font-size: 14px; }
+  .stale { background: #f4e3d9; color: #7a3a19; font-size: 12px; padding: 7px 12px; border-radius: 3px; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><h1><i></i>Food &amp; gym</h1><span class="sub" id="sub"></span></div>
+  <nav><button data-tab="today" aria-pressed="true">Today</button><button data-tab="week">Week</button><button data-tab="shop">Shopping</button></nav>
+</header>
+<main id="main"><p class="note">Loading…</p></main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const KEY = "food.phone.snap";
+let snap = null, shop = null, tab = "today", pick = null, offline = false;
+const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
+async function load() {
+  try {
+    const r = await fetch("/api/phone/snapshot", { cache: "no-store" });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    snap = j; offline = false;
+    localStorage.setItem(KEY, JSON.stringify(j));
+    // on Saturday the list to shop is next week's
+    const next = (j.weeks || []).find((w) => w > j.week);
+    if (shop && shop.week !== j.week) await loadShop(shop.week);
+    else if (!shop && next && new Date().getDay() === 6) await loadShop(next);
+    else shop = null;
+  } catch (e) {
+    const c = localStorage.getItem(KEY);
+    if (c) { snap = JSON.parse(c); offline = true; }
+    else { $("#main").innerHTML = `<p class="note">${esc(e.message || "Can't reach the Mac.")}<br>The dashboard needs to be running on the Mac.</p>`; return; }
+  }
+  draw();
+}
+
+async function loadShop(week) {
+  if (!week || week === snap.week) { shop = null; return; }
+  try { const r = await fetch(`/api/phone/snapshot?week=${encodeURIComponent(week)}`, { cache: "no-store" }); if (r.ok) shop = await r.json(); } catch { /* keep what we had */ }
+}
+const S = () => shop || snap;
+function staleNote() {
+  if (offline) return `<div class="stale">Offline: showing what was last loaded. Ticks are kept on this phone until it reconnects.</div>`;
+  return "";
+}
+
+function mealsCard(m) {
+  if (!m || m.off) return `<div class="card"><div class="meal"><span>Meals</span><div>Off the plan</div></div></div>`;
+  const row = (slot, name, extra = "") => `<div class="meal"><span>${slot}</span><div>${m.missed.includes(slot) ? "<s>missed</s>" : esc(name || "—")}${extra}</div></div>`;
+  return `<div class="card">${row("breakfast", m.breakfast)}${row("lunch", m.lunch, m.pack ? `<small>${m.pack === "cold" ? "packed, eat cold" : "packed, reheat until steaming hot"}</small>` : "")}${row("dinner", m.dinner)}${m.snacks.length ? `<div class="meal"><span>snacks</span><div>${esc(m.snacks.join(", "))}</div></div>` : ""}</div>`;
+}
+function eventsCard(evs) {
+  if (!evs.length) return `<div class="card"><div class="ev"><time></time><div>Nothing planned</div></div></div>`;
+  return `<div class="card">${evs.map((e) => `<div class="ev ${esc(e.kind)}"><time>${esc(e.from)}</time><div><b><i class="k"></i>${esc(e.title)}</b><span style="color:var(--muted);font-size:12px">until ${esc(e.to)}</span>${e.notes ? `<details><summary>${e.kind === "cook" ? "Recipes and amounts" : "Details"}</summary><pre>${esc(e.notes)}</pre></details>` : ""}</div></div>`).join("")}</div>`;
+}
+function dayView(d) {
+  const next = snap.days.find((x) => x.day === d.day + 1);
+  return `<h2><span>${esc(d.label)}</span><span>${d.alarm ? `⏰ ${esc(d.alarm)}` : ""}</span></h2>${mealsCard(d.meals)}<h2>Plan</h2>${eventsCard(d.events)}${next && next.alarm ? `<h2>Tomorrow</h2><div class="card alarm">Alarm ${esc(next.alarm)} · ${esc(next.meals && next.meals.breakfast ? "breakfast: " + next.meals.breakfast : "")}</div>` : ""}`;
+}
+
+function draw() {
+  document.querySelectorAll("nav button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tab === tab)));
+  $("#sub").textContent = snap.preset ? `${snap.preset} · week of ${new Date(snap.week + "T12:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : "";
+  const t = todayIso(), today = snap.days.find((d) => d.date === t);
+  let html = staleNote();
+  if (tab === "today") {
+    html += today ? dayView(today) : `<p class="note">Today isn't in the week the Mac sent (${esc(snap.week)}). Open the planner on the Mac to send this week.</p>`;
+  } else if (tab === "week") {
+    const sel = pick ?? (today ? today.day : 0);
+    html += `<div class="days">${snap.days.map((d) => `<button data-day="${d.day}" aria-pressed="${d.day === sel}" class="${d.date === t ? "today" : ""}">${esc(d.label)}</button>`).join("")}</div>`;
+    html += dayView(snap.days[sel]);
+  } else {
+    const sh = S();
+    const wks = (snap.weeks || []).filter((w) => w >= snap.week).slice(0, 2);
+    if (wks.length > 1) html += `<div class="days">${wks.map((w, i) => `<button data-week="${esc(w)}" aria-pressed="${w === sh.week}">${i ? "Next week" : "This week"}</button>`).join("")}</div>`;
+    const groups = [];
+    for (const x of sh.shopping) { let g = groups.find((y) => y.store === x.store); if (!g) groups.push(g = { store: x.store, items: [] }); g.items.push(x); }
+    const left = sh.shopping.filter((x) => !x.have).length;
+    html += `<h2 style="margin-top:4px"><span>${left} to get${sh.shopDay ? ` · shop ${esc(sh.shopDay)}` : ""}</span><span>${sh.shopped ? "shopped" : ""}</span></h2>`;
+    if (!sh.shopping.length) html += `<p class="note">Nothing to buy.</p>`;
+    for (const g of groups) {
+      const total = g.items.filter((x) => !x.have && x.price).reduce((a, x) => a + x.price, 0);
+      html += `<h2><span>${esc(g.store)}</span><span>${total ? "≈£" + total.toFixed(2) : ""}</span></h2><div class="card shop">${g.items.map((x) => `<label><input type="checkbox" data-key="${esc(x.key)}"${x.have ? " checked" : ""}><span class="${x.have ? "done" : ""}">${esc(x.text)}${x.need ? `<small>need ${esc(x.need)}</small>` : ""}</span><em>${x.price ? "£" + x.price.toFixed(2) : ""}</em></label>`).join("")}</div>`;
+    }
+  }
+  $("#main").innerHTML = html;
+}
+
+document.querySelector("nav").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; pick = null; draw(); window.scrollTo(0, 0); } });
+$("#main").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-day]");
+  if (b) { pick = +b.dataset.day; draw(); return; }
+  const w = e.target.closest("[data-week]");
+  if (w) { await loadShop(w.dataset.week); draw(); }
+});
+
+// ticks: shown at once, sent to the Mac; kept here and retried if the phone is offline
+const PEND = "food.phone.pending";
+async function flush() {
+  const p = JSON.parse(localStorage.getItem(PEND) || "[]");
+  const left = [];
+  for (const t of p) {
+    try { const r = await fetch("/api/phone/have", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(t) }); if (!r.ok) throw 0; }
+    catch { left.push(t); }
+  }
+  localStorage.setItem(PEND, JSON.stringify(left));
+}
+$("#main").addEventListener("change", (e) => {
+  const k = e.target.dataset.key;
+  if (!k) return;
+  const sh = S(), x = sh.shopping.find((y) => y.key === k);
+  x.have = e.target.checked;
+  if (sh === snap) localStorage.setItem(KEY, JSON.stringify(snap));
+  const p = JSON.parse(localStorage.getItem(PEND) || "[]");
+  p.push({ week: sh.week, key: k, have: x.have });
+  localStorage.setItem(PEND, JSON.stringify(p));
+  draw();
+  flush();
+});
+
+document.addEventListener("visibilitychange", () => { if (!document.hidden) flush().then(load); });
+load();
+</script>
+</body>
+</html>
