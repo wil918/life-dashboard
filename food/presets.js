@@ -115,6 +115,34 @@ const RECIPE_TWEAKS = {
     };
   },
   "overnight oats (from jar)": (r) => ({ ...r, macros: { ...OATS_JAR } }),
+  // user, 2026-12-17: "i don't like baby potatoes swap them for something else". Sweet potato,
+  // already bought for the week (the 1.25 kg bag usually has some spare); 245 g has the same
+  // calories as the 400 g of baby potatoes (label values: 108 against 66 kcal per 100 g).
+  "salmon, potato and broccoli traybake": (r) => {
+    if (!(r.ingredients || []).some((g) => /baby potato/i.test(g.item))) return r;
+    return {
+      ...r,
+      ingredients: r.ingredients.map((g) => (/baby potato/i.test(g.item) ? { ...g, item: "sweet potato", qty: 245 } : g)),
+      method: "1. Cut the sweet potato into 3cm chunks (skin on is fine), toss in oil, roast at 200°C for 15 minutes. 2. Add broccoli florets and the salmon, skin down, with lemon. Roast 12 to 15 minutes more. 3. Eat one portion now. The second keeps 1 day in the fridge and is good cold with salad.",
+      macros: { kcal: 512, protein: 35.6, carbs: 33.4, fat: 24.3, fibre: 7.6 },
+      tweaked: "Sweet potato instead of baby potatoes, at the same calories.",
+    };
+  },
+  // user, 2026-12-17: "add a bit of sweetness to the banana porridge too". Same swap: 10 g
+  // honey in, 8 g oats out, so it stays at 391 kcal.
+  "banana porridge": (r) => {
+    if ((r.ingredients || []).some((g) => /honey/i.test(g.item))) return r;
+    return {
+      ...r,
+      ingredients: [
+        ...r.ingredients.map((g) => (/oats/i.test(g.item) && g.unit === "g" ? { ...g, qty: 42 } : g)),
+        { item: "runny honey", qty: 10, unit: "g", aisle: "dry" },
+      ],
+      method: "1. Microwave the oats and milk 2 to 3 minutes, stirring halfway. 2. Stir in the honey (2 tsp) and a pinch of cinnamon if you have it, then slice the banana over. Mashing half the banana into the porridge makes it sweeter still.",
+      macros: { kcal: 391, protein: 14.7, carbs: 64.7, fat: 7.6, fibre: 5.5 },
+      tweaked: "Honey added; oats cut from 50 g to 42 g so the calories stay the same.",
+    };
+  },
 };
 
 /** Products the changes above need that the extras file doesn't have. */
