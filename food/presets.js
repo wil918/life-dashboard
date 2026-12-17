@@ -149,10 +149,22 @@ const RECIPE_TWEAKS = {
 export const EXTRA_PRODUCTS = [
   { name: "Runny honey", perishable: false, keeps_days: 730, sainsburys: { pack_g_or_ml: 340, price_gbp: 1.2 }, coop: null, lidl: "stocked, about the same" },
 ];
+/**
+ * Corrections to the extras file's products from what the user has seen in store.
+ * 2026-12-17: Lidl has 2% turkey mince and 2% chicken mince, both in 500 g packs. Lidl's
+ * prices aren't online, so the pack is priced as Sainsbury's own 500 g 2% turkey mince
+ * (£5.00, trolley.co.uk), and the list marks it * like every Lidl price.
+ */
+const PRODUCT_TWEAKS = {
+  "2% fat turkey breast mince": (p) => ({ ...p, lidl: "stocked, 500 g pack (user, 2026-12-17)", sainsburys: { product: "Sainsbury's 2% Fat Fresh British Turkey Mince 500g", price_gbp: 5.0, pack_g_or_ml: 500 } }),
+};
+EXTRA_PRODUCTS.push({ name: "2% fat chicken breast mince", perishable: true, keeps_days: 4, sainsburys: null, coop: null, lidl: "stocked, 500 g pack (user, 2026-12-17)" });
+
 export function withExtraProducts(products) {
   if (!products) return products;
-  const have = new Set(products.map((p) => norm(p.name)));
-  return products.concat(EXTRA_PRODUCTS.filter((p) => !have.has(norm(p.name))));
+  const own = products.map((p) => (PRODUCT_TWEAKS[norm(p.name)] ? PRODUCT_TWEAKS[norm(p.name)](p) : p));
+  const have = new Set(own.map((p) => norm(p.name)));
+  return own.concat(EXTRA_PRODUCTS.filter((p) => !have.has(norm(p.name))));
 }
 
 /** The library's recipes, with the tweaks above, plus the extra ones the presets need (once). */

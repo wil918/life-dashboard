@@ -427,7 +427,8 @@ export function assignStores(list, topupFrom = 4) {
     else if (pack && !(x.unit === "g" || x.unit === "ml")) pack = 0;
     const need = x.need ?? x.qty;
     if (pack && need > 0) {
-      x.packs = Math.max(1, Math.ceil(need / pack - 0.08)); // a few % short of a pack is fine
+      // a few % short is fine: up to 8% of a pack, or 5% of what the week needs
+      x.packs = Math.max(1, Math.ceil(Math.min(need / pack - 0.08, (need * 0.95) / pack) - 1e-9));
       const price = Number(src.price_gbp) || Number((String(src.price || "").match(/£([\d.]+)/) || [])[1]);
       if (price) x.price = Math.round(price * x.packs * 100) / 100;
       x.priceGuess = x.store === "Lidl"; // Lidl's own shelf price isn't in the data
