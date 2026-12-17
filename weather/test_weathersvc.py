@@ -53,6 +53,11 @@ class Summarise(unittest.TestCase):
         self.assertEqual(d["later"]["feels_min"], 0)  # -0.5; the 11th hour is past the window
         self.assertEqual(d["layers"]["count"], 4)
 
+    def test_quick_uses_only_now(self):
+        d = weathersvc.summarise(raw(7.4, 3.6, hourly_feels=[3.6, 3, 2, 1.2, 1, 0.5, 0.4, 0, -0.2, -0.5, -1]), "London")
+        self.assertEqual(d["layers"]["count"], 4)  # freezing later tonight
+        self.assertEqual(d["quick"]["count"], 3)   # a few minutes out now
+
     def test_rain_chance_counts_as_wet(self):
         d = weathersvc.summarise(raw(10, 8, rain=[10, 20, 70] + [0] * 8), "London")
         self.assertEqual(d["later"]["rain_chance"], 70)
