@@ -431,4 +431,29 @@ assert.equal(crowd({ ...DEFAULT_SETTINGS, busyness: own }, 1, 840, 900), crowd(D
   assert.ok(meal.some((e) => e.meal === "breakfast" && /Porridge/.test(e.title)), "porridge's 6 minutes count");
   assert.ok(!meal.some((e) => /Chilli with rice/.test(e.title)), "a reheat doesn't take a slot");
 }
+
+// ---------- what only the method mentions still reaches the list ----------
+{
+  const { withExtras, withExtraProducts } = await import("./presets.js");
+  const rs = withExtras([
+    { id: "tb", name: "Salmon tray", servings: 2, ingredients: [g("salmon fillets", 240, "g", "fish")], method: "1. Roast the salmon with lemon." },
+    { id: "tp", name: "Tuna pasta", servings: 2, ingredients: [g("penne", 160, "g", "dry")], method: "1. Mix with yogurt, lemon and black pepper." },
+    { id: "ch", name: "Chilli", servings: 6, ingredients: [g("beef mince", 1000, "g", "meat")], method: "1. Add 2 tsp each of cumin and smoked paprika, 1 tsp chilli." },
+    { id: "own", name: "Lemon rice", servings: 1, ingredients: [g("lemons", 1, "lemon", "veg")], method: "1. Add the lemon." },
+    { id: "wrap", name: "Wrap", servings: 1, ingredients: [g("wraps", 64, "g", "dry")], method: "1. Fill with hot chilli." },
+  ]);
+  const of = (id) => rs.find((r) => r.id === id).ingredients.map((x) => x.item);
+  assert.deepEqual(of("ch"), ["beef mince", "ground cumin", "smoked paprika", "chilli powder"]);
+  assert.deepEqual(of("own"), ["lemons"], "already listed: not added twice");
+  assert.deepEqual(of("wrap"), ["wraps"], "a portion of chilli isn't chilli powder");
+  assert.deepEqual(withExtras(rs).map((r) => r.ingredients.length), rs.map((r) => r.ingredients.length), "added once");
+  // lemons are on the user's always-have list, but still have to be bought
+  for (const products of [null, withExtraProducts([])]) {
+    const list = shoppingList([{ day: 0, recipes: ["tp", "ch"] }, { day: 5, recipes: ["tb"] }], [], rs, 1.4, ["lemons", "ground cumin"], products);
+    const lemon = list.find((x) => x.item === "lemon");
+    assert.ok(lemon && !lemon.staple && !lemon.covered, "on the list to buy");
+    assert.equal(qtyText(lemon), "2", "half a lemon each, x1.4, in whole lemons");
+    assert.ok(list.filter((x) => /cumin|paprika|chilli powder/.test(x.item)).every((x) => x.staple), "spices are only a cupboard check");
+  }
+}
 console.log("ok");

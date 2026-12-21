@@ -355,7 +355,7 @@ export function shoppingList(cooks, meals, recipes, scale = 1, staples = [], pro
       if (!item) continue;
       const unit = g.unit || "";
       const key = norm(item) + "|" + unit;
-      const cur = map.get(key) || { key, item, unit, qty: 0, aisle: (g.aisle || "other").toLowerCase(), for: new Set(), firstUsed: 7 };
+      const cur = map.get(key) || { key, item, unit, qty: 0, aisle: (g.aisle || "other").toLowerCase(), for: new Set(), firstUsed: 7, cupboard: !!g.cupboard };
       cur.qty += (Number(g.qty) || 0) * mult * scale;
       cur.firstUsed = Math.min(cur.firstUsed, day);
       cur.for.add(r.name);
@@ -376,7 +376,7 @@ export function shoppingList(cooks, meals, recipes, scale = 1, staples = [], pro
   const order = ["veg", "fruit", "meat", "fish", "dairy", "bakery", "dry", "tins", "frozen", "other"];
   const list = [...map.values()].map((x) => {
     const product = products ? findProduct(x.item, products) : null;
-    const staple = product ? !!product.cupboard_staple : isStaple(x.item);
+    const staple = x.cupboard ? true : product ? !!product.cupboard_staple : isStaple(x.item);
     return { ...x, qty: roundQty(x.qty, x.unit), for: [...x.for], staple, product };
   });
   // what's left from earlier weeks' packs comes off first

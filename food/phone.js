@@ -36,7 +36,7 @@ export function cookNotes(e, plan, recipes) {
     const ings = (r.ingredients || []).filter((g) => g.unit !== "portion" && !/portion of batch recipe/i.test(g.item))
       .map((g) => {
         const q = (Number(g.qty) || 0) * plan.scale * m;
-        return `- ${qtyText({ item: g.item, unit: g.unit, qty: g.unit === "g" || g.unit === "ml" ? Math.round(q / 5) * 5 : Math.round(q * 10) / 10 })} ${g.item}`;
+        return `- ${qtyText({ item: g.item, unit: g.unit, qty: g.unit === "g" || g.unit === "ml" ? Math.round(q / 5) * 5 : Math.round(q * 10) / 10 })} ${g.item}`.replace(/^- +/, "- ");
       }).join("\n");
     const portions = Math.round(r.servings * m * 10) / 10;
     return [`${r.name} (${portions} portions)`, ings, steps(r.method).map((x, i) => `${i + 1}. ${x}`).join("\n")].filter(Boolean).join("\n");
@@ -48,7 +48,7 @@ export function amountsText(r, scale = 1) {
   return (r && r.ingredients || []).filter((g) => g.unit !== "portion")
     .map((g) => {
       const q = (Number(g.qty) || 0) * scale;
-      return `${qtyText({ item: g.item, unit: g.unit, qty: g.unit === "g" || g.unit === "ml" ? Math.round(q / 5) * 5 : Math.round(q * 10) / 10 })} ${g.item}`;
+      return `${qtyText({ item: g.item, unit: g.unit, qty: g.unit === "g" || g.unit === "ml" ? Math.round(q / 5) * 5 : Math.round(q * 10) / 10 })} ${g.item}`.trim();
     }).join(", ");
 }
 
@@ -160,7 +160,7 @@ export function recipeInfo(r, plan, recipes) {
       parts.push({ id: b ? b.id : null, name, qty: Number(g.qty) || 1 });
       continue;
     }
-    ings.push(`${qtyText({ item: g.item, unit: g.unit, qty: round(g, (Number(g.qty) || 0) * per) })} ${g.item}`);
+    ings.push(`${qtyText({ item: g.item, unit: g.unit, qty: round(g, (Number(g.qty) || 0) * per) })} ${g.item}`.trim());
   }
   const portions = Math.round((Number(r.servings) || 1) * mult * 10) / 10;
   const ev = plan.events.find((e) => e.kind === "meal" && e.recipes && e.recipes[0] === r.id);
