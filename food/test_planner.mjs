@@ -5,7 +5,7 @@ import {
   detectTerms, inTerm, addDays, planWeek, shoppingList, leftoversOf, wasteOf, snapshotBought, weekStartOf, isoDate, hm, importExport, importExtras, isExtras, crowd, parsePlanText,
   findProduct, qtyText, shortSession, DEFAULT_SETTINGS, WORK,
 } from "./planner.js";
-import { phonePayload, phoneSnapshot, shoppingLines } from "./phone.js";
+import { phonePayload, phoneSnapshot, shoppingLines, steps } from "./phone.js";
 
 const g = (item, qty, unit, aisle) => ({ item, qty, unit, aisle });
 const portion = (name, qty = 1) => g(`${name} (portion of batch recipe)`, qty, "portion", "other");
@@ -378,6 +378,17 @@ assert.equal(crowd({ ...DEFAULT_SETTINGS, busyness: own }, 1, 840, 900), crowd(D
   assert.deepEqual(snap.days[1].meals.missed, ["lunch"], "a missed meal shows on the phone");
   assert.ok(snap.days.some((d) => d.events.some((e) => e.kind === "gym" && /^\d\d:\d\d$/.test(e.from))));
   assert.ok(JSON.stringify(snap).length < 200000);
+  assert.deepEqual(steps("1. Boil 11 minutes, peas for the last 3. 2. Drain. 3. Mix."), ["Boil 11 minutes, peas for the last 3.", "Drain.", "Mix."]);
+  assert.deepEqual(steps("1. Peas for the last 2. Drain. 2. Mix, cut into 3."), ["Peas for the last 2. Drain.", "Mix, cut into 3."]);
+  assert.deepEqual(steps("Just eat it."), ["Just eat it."]); assert.deepEqual(steps(undefined), []);
+  // the whole library goes along, also what this week doesn't cook
+  assert.deepEqual(snap.library, library.recipes.map((r) => r.id));
+  assert.ok(snap.library.every((id) => snap.recipes[id] && snap.recipes[id].name));
+  const rec = (name) => Object.values(snap.recipes).find((r) => r.name === name);
+  assert.equal(rec("Dal").made, "Not in this week's plan. Takes 35 min, makes 6 portions.");
+  assert.deepEqual(rec("Dal").days, []);
+  assert.match(rec("Big pot chilli").made, /^Batch cooked Sun/);
+  assert.ok(rec("Chilli with rice").days.length > 0 && !/Not in/.test(rec("Chilli with rice").made));
 }
 
 // ---------- honey in the overnight oats, snack amounts ----------

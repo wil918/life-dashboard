@@ -39,7 +39,7 @@ export function cookNotes(e, plan, recipes) {
         return `- ${qtyText({ item: g.item, unit: g.unit, qty: g.unit === "g" || g.unit === "ml" ? Math.round(q / 5) * 5 : Math.round(q * 10) / 10 })} ${g.item}`;
       }).join("\n");
     const portions = Math.round(r.servings * m * 10) / 10;
-    return [`${r.name} (${portions} portions)`, ings, (r.method || "").replace(/ (\d+)\. /g, "\n$1. ")].filter(Boolean).join("\n");
+    return [`${r.name} (${portions} portions)`, ings, steps(r.method).map((x, i) => `${i + 1}. ${x}`).join("\n")].filter(Boolean).join("\n");
   }).filter(Boolean).join("\n\n");
 }
 
@@ -50,6 +50,17 @@ export function amountsText(r, scale = 1) {
       const q = (Number(g.qty) || 0) * scale;
       return `${qtyText({ item: g.item, unit: g.unit, qty: g.unit === "g" || g.unit === "ml" ? Math.round(q / 5) * 5 : Math.round(q * 10) / 10 })} ${g.item}`;
     }).join(", ");
+}
+
+/** "1. Boil. 2. Drain." as steps. Only the next number, after a full stop, starts one: "for the last 2. Drain" is one step. */
+export function steps(text) {
+  const out = [""];
+  let next = 1, prev = "";
+  for (const w of String(text || "").split(/\s+/)) {
+    if (w === `${next}.` && (!prev || /[.!?)]$/.test(prev))) { out.push(""); next++; } else out[out.length - 1] += `${w} `;
+    prev = w;
+  }
+  return out.map((x) => x.trim()).filter(Boolean);
 }
 
 /** Each day's meals: [{day, date, label, breakfast, lunch, dinner, snacks, pack, missed}]. */
@@ -123,7 +134,7 @@ export function phoneSnapshot(plan, start, recipes, settings, storeOrder, extra 
     week: isoDate(start), savedAt: Date.now(), preset: plan.preset ? plan.preset.name : "",
     shopDay: shopEv ? `${DAY_NAMES[(shopEv.day + 7) % 7]} ${hm(shopEv.start)}` : "",
     shopping: shoppingLines(plan, storeOrder), shopped: !!plan.shopped,
-    days, recipes: weekRecipes(plan, recipes), ...extra,
+    days, recipes: libraryRecipes(plan, recipes), library: recipes.map((r) => r.id), ...extra,
   };
 }
 
@@ -154,11 +165,6 @@ export function recipeInfo(r, plan, recipes) {
   const portions = Math.round((Number(r.servings) || 1) * mult * 10) / 10;
   const ev = plan.events.find((e) => e.kind === "meal" && e.recipes && e.recipes[0] === r.id);
   const mins = Number(r.minutes) || 0;
-  let made;
-  if (cook) made = `Batch cooked ${DAY_NAMES[cook.day]}: ${portions} portion${portions === 1 ? "" : "s"}, about ${mins} min.`;
-  else if (freshCook) made = `Made in ${DAY_NAMES[freshCook.day]}'s cook for the packed lunches (${mins} min), boxed and kept in the fridge.${ev ? ` Made fresh when it's eaten at home.` : ""}`;
-  else if (ev) made = `Made fresh: ${mins} min.`;
-  else made = mins ? `Put together or reheated: ${mins} min.` : "Nothing to make.";
   const days = [];
   for (const m of plan.meals) {
     for (const slot of ["breakfast", "lunch", "dinner"]) {
@@ -175,17 +181,19 @@ export function recipeInfo(r, plan, recipes) {
       }
     }
   }
+  let made;
+  if (cook) made = `Batch cooked ${DAY_NAMES[cook.day]}: ${portions} portion${portions === 1 ? "" : "s"}, about ${mins} min.`;
+  else if (freshCook) made = `Made in ${DAY_NAMES[freshCook.day]}'s cook for the packed lunches (${mins} min), boxed and kept in the fridge.${ev ? ` Made fresh when it's eaten at home.` : ""}`;
+  else if (ev) made = `Made fresh: ${mins} min.`;
+  else if (!days.length) made = `Not in this week's plan. ${mins ? `Takes ${mins} min` : "Nothing to make"}${batch ? `, makes ${portions} portions` : ""}.`;
+  else made = mins ? `Put together or reheated: ${mins} min.` : "Nothing to make.";
   const mac = r.macros || {};
   const macros = Object.fromEntries(["kcal", "protein", "carbs", "fat", "fibre"].filter((k) => mac[k] != null).map((k) => [k, Math.round(Number(mac[k]) * scale * (k === "kcal" ? 1 : 10)) / (k === "kcal" ? 1 : 10)]));
-  const method = String(r.method || "").split(/\s*(?:^|\s)\d+\.\s+/).map((x) => x.trim()).filter(Boolean);
+  const method = steps(r.method);
   return { id: r.id, name: r.name, meal: r.meal, minutes: mins, batch, portions, made, amountsFor: batch ? "the whole batch" : "one portion", ings, parts, method, macros, scale, days, estimate: !!r.estimate, tweaked: r.tweaked || "" };
 }
 
-/** recipeInfo for every recipe the week uses, and the batches they're made from. */
-export function weekRecipes(plan, recipes) {
-  const byId = Object.fromEntries(recipes.map((r) => [r.id, r]));
-  const ids = new Set([...plan.meals.flatMap((m) => [m.breakfast, m.lunch, m.dinner, ...(m.snacks || [])]), ...plan.cooks.flatMap((c) => c.recipes)].filter(Boolean));
-  const out = {};
-  for (const id of ids) if (byId[id]) out[id] = recipeInfo(byId[id], plan, recipes);
-  return out;
+/** recipeInfo for the whole library by id: the week's recipes and the ones it doesn't use. */
+export function libraryRecipes(plan, recipes) {
+  return Object.fromEntries(recipes.map((r) => [r.id, recipeInfo(r, plan, recipes)]));
 }
