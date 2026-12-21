@@ -210,7 +210,7 @@ Under the meals, "Start cooking today" (or the From day picker) starts the week'
 ### On the phone
 
 - **Reminders and Calendar.** "Send to phone" on the planner puts the shopping list in a Reminders list (default "Shopping") and the week in a calendar (default "Food & gym"): gym, cooks with their recipes and amounts, shops, chores, lessons, and an all-day entry with each day's meals. Both sync to the iPhone through iCloud. A resend replaces only what the planner made (tagged "[dashboard food]"). The first send asks macOS for permission to use Reminders and Calendar. `fitness/phonesync.py`, `POST /api/phone/send`.
-- **Phone page.** `food/phone.html`: today, the week, and a shopping list you can tick; ticks come back to the Mac page. The Mac page keeps a snapshot in `fitness/phone-snapshot.json` (git-ignored). To reach it, install Tailscale on the Mac and the iPhone, run `tailscale serve --bg 8787` on the Mac once, and open `https://<mac>.<tailnet>.ts.net/food/phone`. Requests that come through Tailscale reach only that page, `GET /api/phone/snapshot` and `POST /api/phone/have`; everything else answers 404 (`server.py`, `_phone_gate`).
+- **Phone page.** `food/phone.html`: today, the week, a shopping list you can tick, and the whole recipe library, searchable by name or ingredient; ticks come back to the Mac page. The Mac page keeps a snapshot in `fitness/phone-snapshot.json` (git-ignored). To reach it, install Tailscale on the Mac and the iPhone, run `tailscale serve --bg 8787` on the Mac once, and open `https://<mac>.<tailnet>.ts.net/food/phone`. Requests that come through Tailscale reach only that page, `GET /api/phone/snapshot` and `POST /api/phone/have`; everything else answers 404 (`server.py`, `_phone_gate`).
 
 ## Sleep mode
 
