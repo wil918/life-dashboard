@@ -53,4 +53,11 @@ const old = { ...st, ticked: { wallet: true }, tickedAt: 1 };
 assert.deepEqual(expireTicks(old, 4 * 3600e3).ticked, {});
 assert.deepEqual(expireTicks(old, 3600e3).ticked, { wallet: true });
 
+// the phone is on every list, and older saves get it once
+assert.deepEqual(normalise(undefined).always, ["Phone"]);
+assert.deepEqual(normalise({ always: [] }).always, ["Phone"]);
+assert.deepEqual(normalise({ always: ["phone", "Keys"] }).always, ["phone", "Keys"]);
+assert.deepEqual(normalise({ v: 2, always: [] }).always, []);  // removed on purpose stays removed
+assert.deepEqual(merge(A, ["gym"], normalise(undefined).always).map((i) => i.text), ["Phone", "Straps", "Water bottle", "Earphones"]);
+
 console.log("leave lists ok");

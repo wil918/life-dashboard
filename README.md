@@ -294,5 +294,5 @@ lists share shows once, with a coloured dot for each trip that needs it. An eith
 written like `Wallet / keycard` drops out when another list already brings one of them. The
 Wear card uses `/api/weather`: trips of 15 minutes or less get clothes for how it feels right
 now (`quick`), longer ones for the coldest part of the next hours. Lists, colours and minutes
-out are edited on the page ("Edit lists") and kept in localStorage `dash.leave`; ticks clear
+out are edited on the page ("Edit lists"; the phone is on the "Every time" list) and kept in localStorage `dash.leave`; ticks clear
 themselves 3 hours after the last one. Tests: `node leave/test_lists.mjs`.
