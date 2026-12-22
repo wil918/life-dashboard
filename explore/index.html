@@ -8,44 +8,42 @@
 </head>
 <body>
 <header class="top">
-  <h1><a id="homeLink" href="../index.html" target="_top" title="Back to the window">Explore</a></h1>
-  <div class="modes" role="radiogroup" aria-label="Operating mode">
-    <button type="button" class="mode" data-mode="break" role="radio" title="Development: longer sessions, learning pathways, new interests">Break</button>
-    <button type="button" class="mode" data-mode="term" role="radio" title="Maintenance: one or two light practices; ambitious projects rest">Term</button>
-    <button type="button" class="mode" data-mode="custom" role="radio" title="Set the level yourself">Custom</button>
-  </div>
-  <div class="session-bar" id="sessionBar" hidden></div>
-  <div class="top-actions">
-    <button type="button" class="key" id="captureBtn" title="Capture an idea (N)"><span aria-hidden="true">+</span> Idea</button>
-    <button type="button" class="key dark" id="companionBtn" title="Explore companion (local model)">Companion</button>
-    <a class="back" id="back" href="../index.html" target="_top">Window</a>
-  </div>
-</header>
-
-<div class="shell">
-  <nav class="side" id="nav" aria-label="Explore">
-    <a href="#overview" data-route="overview">Overview</a>
-    <a href="#interests" data-route="interests">Interests &amp; Ideas</a>
+  <span class="name">Explore</span>
+  <nav id="nav" aria-label="Explore">
     <a href="#projects" data-route="projects">Projects</a>
-    <a href="#learning" data-route="learning">Learning &amp; Skills</a>
-    <a href="#practice" data-route="practice">Practice</a>
+    <a href="#interests" data-route="interests">Interests</a>
+    <a href="#ideas" data-route="ideas">Ideas</a>
+    <a href="#learning" data-route="learning">Learning</a>
     <a href="#library" data-route="library">Library</a>
     <a href="#history" data-route="history">History</a>
   </nav>
-  <main id="view" tabindex="-1"><p class="loading">Loading…</p></main>
-</div>
+  <div class="end">
+    <button type="button" id="captureBtn" title="Write down an idea (N)">Add idea</button>
+    <button type="button" id="companionBtn" title="Explore companion (local model)">Companion</button>
+    <a id="back" href="../index.html" target="_top" title="Back to the window">Window</a>
+  </div>
+</header>
+<div id="sub" hidden></div>
+<main id="view" tabindex="-1"><p class="soft">Loading your projects…</p></main>
+<footer class="bottom">
+  <span id="clock" class="num"></span>
+  <span class="modes" id="modes" role="radiogroup" aria-label="Mode"><span class="soft">Mode</span>
+    <button type="button" data-mode="break" role="radio" title="Longer sessions, learning pathways, new interests">Break</button>
+    <button type="button" data-mode="term" role="radio" title="Ambitious projects rest and keep their place">Term</button>
+    <button type="button" data-mode="custom" role="radio" title="Choose for yourself">Custom</button>
+  </span>
+  <span id="run" hidden></span>
+  <span id="free" class="soft end"></span>
+</footer>
 
 <aside class="companion" id="companion" hidden aria-label="Explore companion"></aside>
 
 <div class="capture" id="capture" hidden>
   <form id="captureForm">
-    <label for="captureText" class="lbl">A thought, as it comes</label>
-    <textarea id="captureText" rows="3" placeholder="I want to make a leather bag with an unusual electroplated clasp…"></textarea>
-    <div class="capture-row">
-      <select id="captureInterest" aria-label="Interest (optional)"><option value="">No interest yet</option></select>
-      <span class="hint">Enter saves · Shift+Enter new line</span>
-      <button type="submit" class="key dark">Save idea</button>
-    </div>
+    <textarea id="captureText" rows="2" aria-label="Idea" placeholder="A thought, as it comes"></textarea>
+    <select id="captureInterest" aria-label="Interest (optional)"></select>
+    <button type="submit" class="key">Save</button>
+    <button type="button" class="key" id="captureX">Close</button>
   </form>
 </div>
 

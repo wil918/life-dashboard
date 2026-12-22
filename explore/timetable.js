@@ -15,7 +15,7 @@ export function timetable() {
         cache.error = null;
       })
       .catch((e) => { cache.error = e.message; })
-      .finally(() => { cache.at = Date.now(); cache.pending = null; for (const f of store.listeners) f(); });
+      .finally(() => { cache.at = Date.now(); cache.pending = null; document.dispatchEvent(new Event("explore:timetable")); });
   }
   return cache;
 }

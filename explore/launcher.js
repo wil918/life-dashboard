@@ -7,7 +7,7 @@
     if (box) return;
     box = document.createElement("div");
     box.className = "explore-overlay";
-    box.style.cssText = "position:fixed;inset:0;z-index:60;background:#ecebe6";
+    box.style.cssText = "position:fixed;inset:0;z-index:60;background:#fff";
     const f = document.createElement("iframe");
     f.src = "explore/index.html" + (hash || "");
     f.title = "Explore";
