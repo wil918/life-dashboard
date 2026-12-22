@@ -25,6 +25,11 @@ const memory = () => { const m = {}; return { getItem: (k) => m[k] ?? null, setI
   assert.equal(f.unit, "ml"); near(f.kcal * 100, 43.02, 0.01); near(f.units * 440, 2.2);
   assert.equal(parseProduct("2", { product_name: "Tea", quantity: "80 bags, 250g", nutriments: { "energy-kcal_100g": 1 } }).food.unit, "g");
 }
+{ // the English name, without a company's legal name
+  const name = (p) => parseProduct("4", p).name;
+  assert.equal(name({ product_name: "Glace", product_name_en: "Ice cream", brands: "Twix" }), "Twix Ice cream");
+  assert.equal(name({ product_name: "Coca-Cola Original", brands: "COCA-COLA SERVICES SA/NV" }), "Coca-Cola Original");
+}
 { // no calories, or impossible ones: only the name is used
   assert.deepEqual(parseProduct("3", { product_name: "Mystery", nutriments: {} }), { name: "Mystery" });
   assert.equal(parseProduct("3", { product_name: "Typo", nutriments: { "energy-kcal_100g": 2100 } }).food, undefined);

@@ -26,8 +26,9 @@ export function food({ code, name, unit = "g", per100, serving = null, pack = nu
 /** Open Food Facts' product: { food } when it has calories, else { name } to fill in by hand. */
 export function parseProduct(code, p) {
   const n = (p && p.nutriments) || {}, v = (k) => pos(n[`${k}_100g`]);
-  const title = String((p && (p.product_name || p.product_name_en)) || "").trim();
-  const brand = String((p && p.brands) || "").split(",")[0].trim();
+  const title = String((p && (p.product_name_en || p.product_name)) || "").trim();
+  let brand = String((p && p.brands) || "").split(",")[0].trim();
+  if (/\b(ltd|limited|plc|company|gmbh|inc|sa|nv|srl)\b/i.test(brand)) brand = ""; // the maker's legal name, not what's on the pack
   const name = brand && !title.toLowerCase().includes(brand.toLowerCase()) ? `${brand} ${title}`.trim() : title;
   const kj = v("energy-kj") ?? v("energy");
   const kcal = v("energy-kcal") ?? (kj == null ? null : kj / 4.184);
