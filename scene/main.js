@@ -60,14 +60,14 @@ document.addEventListener("dash:sleep", (e) => {
 });
 
 // ---------- idle fly-through ----------
-// After 30 s with no input the clock and date glide to the top right, the holograms fade,
+// After 3 minutes with no input on the homepage the clock and date glide to the top right, the holograms fade,
 // and the camera leaves through the window to glide over the clouds (scene/flight.js).
 // A click on the scene or any key fades back to the room; the top-right buttons still work.
 const flight = createFlight({ scene, camera, city, clouds, sky });
 const qs = new URLSearchParams(location.search);
 const idle = {
   enabled: localStorage.getItem("dash.flight") !== "off",
-  delay: (Number(qs.get("idle")) || 30) * 1000,
+  delay: (Number(qs.get("idle")) || 180) * 1000,
   last: performance.now(), lastCheck: 0, leaving: false,
 };
 document.getElementById("flightLabel").textContent = idle.enabled ? "on" : "off";
@@ -136,6 +136,9 @@ function poke(e) {
 }
 for (const ev of ["pointerdown", "keydown", "wheel", "touchstart"]) addEventListener(ev, poke, { capture: true, passive: false });
 addEventListener("pointermove", poke, { capture: true, passive: true });
+// Time away from the homepage (another tab or window) isn't idle time: start counting on return.
+document.addEventListener("visibilitychange", () => { idle.last = performance.now(); });
+addEventListener("focus", () => { idle.last = performance.now(); });
 function checkIdle() {
   const now = performance.now();
   if (now - idle.lastCheck < 1000) return;
@@ -516,7 +519,7 @@ document.getElementById("menu").addEventListener("click", (e) => {
     idle.enabled = !idle.enabled;
     localStorage.setItem("dash.flight", idle.enabled ? "on" : "off");
     document.getElementById("flightLabel").textContent = idle.enabled ? "on" : "off";
-    toast(idle.enabled ? "Fly-through after 30 s idle: on" : "Fly-through: off");
+    toast(idle.enabled ? "Fly-through after 3 minutes idle: on" : "Fly-through: off");
   }
   else if (a === "quality") {
     quality = QUALITY[(QUALITY.indexOf(quality) + 1) % QUALITY.length];
@@ -541,6 +544,8 @@ let running = true;
 document.addEventListener("dash:viewer", (e) => {
   css.inert = e.detail.open;
   running = !e.detail.open;
+  // Input inside a section's frame never reaches this page, so the count starts again on return.
+  idle.last = performance.now();
   if (running) { clock.update(); requestAnimationFrame(frame); }
 });
 
