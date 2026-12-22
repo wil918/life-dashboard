@@ -6,6 +6,8 @@ import { createViewport, isTyping } from "./viewport.js";
 import { createStore } from "./store.js";
 import { createNodes, SIZE } from "./nodes.js";
 import { createPalette } from "./palette.js";
+import { planChanges } from "./plan.js";
+import { imageOf, textOf, refKind, sourceOf } from "./archive.js";
 
 const TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const MAX_BYTES = 12e6; // what the server takes
@@ -24,7 +26,7 @@ export function closeCanvas() { const c = current; current = null; c?.destroy();
 
 function build(id) {
   const surface = h("div"), status = h("p.canvas-status", { role: "status" });
-  const hint = h("div.canvas-hint", { hidden: true }, h("p", {}, "Nothing here yet. Drop or paste images, or press Add for text, shapes and this project's tasks and resources."),
+  const hint = h("div.canvas-hint", { hidden: true }, h("p", {}, "Nothing here yet. Drop or paste images, or press Add for text, shapes, this project's plan or references from the fashion archive."),
     h("p.small", {}, "Drag to pan · scroll to zoom · Shift-drag to select several · ⌘Z to undo"));
   const root = h("div.canvas-root", {}, surface, hint, status);
   const title = h("h1"), tabs = h("div");
@@ -78,6 +80,36 @@ function build(id) {
         ...s.ideas.filter((i) => i.status !== "archived" && (q || i.id === p.idea_id) && hit(i.title, i.text)).map((i) => card("idea", i, ideaTitle(i).slice(0, 80), "Idea")),
       ],
     };
+  }
+
+  // ---------- the plan ----------
+  /** True once the plan is on the canvas and in view. */
+  async function addPlan() {
+    const mine = (x) => x.project_id === id, tasks = data.s.tasks.filter(mine);
+    if (!tasks.length) { say("This project has no tasks yet. Add some on the Plan tab first."); return false; }
+    const { add, link, unlink, move, cards } = planChanges({ stages: data.s.milestones.filter(mine), tasks, ...nodes.items(), card: SIZE.card });
+    const ids = await nodes.addGroup({ add, link, unlink, move, style: { arrowhead: "target", shape: "curved", plan: true } });
+    if (gone || !ids) return false;
+    viewport.fit(nodes.bounds([...cards.map((c) => ids[c] || c), ...Object.values(ids)]));
+    if (!add.length && !link.length && !unlink.length) say("The plan is already here, in order.");
+    return true;
+  }
+
+  // ---------- references from the fashion archive ----------
+  async function addReference(ref, at) {
+    try {
+      if (refKind(ref) === "text") return await nodes.addNode({ kind: "text", content: await textOf(ref), h: 200, ...at });
+      let m = data.s.media.find((x) => x.project_id === id && x.url === sourceOf(ref));
+      if (!m) {
+        say(`Copying ${ref.title}…`);
+        const picture = await imageOf(ref, { types: TYPES, maxBytes: MAX_BYTES });
+        m = await api("POST", "media", { data_url: await readFile(picture), project_id: id, kind: "inspiration", caption: (ref.title || "").slice(0, 1000), url: sourceOf(ref) });
+        await refresh();
+        if (gone) return null;
+        say("");
+      }
+      return await addNode({ kind: "image", media_id: m.id, ...at });
+    } catch (e) { say(`${ref.title} wasn't added: ${e.message}`); return null; }
   }
 
   // ---------- images from files and the clipboard ----------
@@ -148,7 +180,7 @@ function build(id) {
     nodes = createNodes({ viewport, store, draw, open, onStatus: say, onCount: (n) => { hint.hidden = n > 0; } });
     nodes.load({ nodes: saved.nodes.filter(exists), edges: saved.edges });
     viewport.fit(nodes.bounds());
-    palette = createPalette({ root, viewport, nodes: { ...nodes, addNode }, items, pickFiles });
+    palette = createPalette({ root, viewport, nodes: { ...nodes, addNode }, items, pickFiles, addPlan, addReference });
   });
 
   return {

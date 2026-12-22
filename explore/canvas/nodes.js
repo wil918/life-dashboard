@@ -30,6 +30,8 @@ function exitPoint(n, to) {
   return { x: c.x + dx * k, y: c.y + dy * k };
 }
 const endsOf = (a, b) => [exitPoint(a, centreOf(b)), exitPoint(b, centreOf(a))];
+/** The plan's line to a card further right (the next stage) goes side to side, so it doesn't run under the cards between. */
+const planEnds = (a, b) => (b.x - a.x - a.w < 40 ? endsOf(a, b) : [{ x: a.x + a.w, y: a.y + a.h / 2, across: true }, { x: b.x, y: b.y + b.h / 2 }]);
 function insertPlain(text) {
   const sel = getSelection();
   if (!sel.rangeCount) return;
@@ -63,8 +65,9 @@ export function createNodes({ viewport, store, draw, open, onStatus, onCount }) 
   const place = (en) => { en.el.style.transform = `translate(${en.node.x}px, ${en.node.y}px)`; };
   const size = (en) => { en.el.style.width = en.node.w + "px"; en.el.style.height = en.node.h + "px"; };
   const edgesOf = (id) => edges.all().filter((e) => e.source_id === id || e.target_id === id);
+  const lineOf = (e) => (e.style?.plan ? planEnds : endsOf)(entries.get(e.source_id).node, entries.get(e.target_id).node);
   function moveEdges(id) {
-    for (const e of edgesOf(id)) edges.move(e.id, ...endsOf(entries.get(e.source_id).node, entries.get(e.target_id).node));
+    for (const e of edgesOf(id)) edges.move(e.id, ...lineOf(e));
   }
   const boxOf = ({ node: { x, y, w, h: hh } }) => ({ x, y, w, h: hh });
   function setBox(en, box) { Object.assign(en.node, box); place(en); size(en); moveEdges(en.node.id); placePanels(); }
@@ -72,7 +75,7 @@ export function createNodes({ viewport, store, draw, open, onStatus, onCount }) 
   // ---------- selection ----------
   function placePanels() {
     if (selectedEdge) {
-      const e = edges.get(selectedEdge), [a, b] = endsOf(entries.get(e.source_id).node, entries.get(e.target_id).node);
+      const e = edges.get(selectedEdge), [a, b] = lineOf(e);
       linePanel.place(viewport.toScreen((a.x + b.x) / 2, (a.y + b.y) / 2));
     }
     const en = onlyShape();
@@ -148,7 +151,7 @@ export function createNodes({ viewport, store, draw, open, onStatus, onCount }) 
   }
   function mount(node) {
     const en = { node, el: null, body: h("div.canvas-body"), text: null, lockBtn: null };
-    en.el = h("div.canvas-node.canvas-" + node.kind, { "data-id": node.id }, en.body, chrome(en));
+    en.el = h("div.canvas-node.canvas-" + node.kind + (node.config?.stage ? ".is-stage" : ""), { "data-id": node.id }, en.body, chrome(en));
     en.el.style.zIndex = String(node.z_index + 1);
     if (node.kind === "text") en.body.append(textBody(en));
     else if (node.kind === "shape") paintShape(en);
@@ -163,7 +166,7 @@ export function createNodes({ viewport, store, draw, open, onStatus, onCount }) 
     topZ = Math.max(topZ, node.z_index);
     return en;
   }
-  const mountEdge = (e) => edges.add(e, ...endsOf(entries.get(e.source_id).node, entries.get(e.target_id).node));
+  const mountEdge = (e) => edges.add(e, ...lineOf(e));
 
   // ---------- gestures ----------
   function begin(e, g, captureEl) {
@@ -267,10 +270,11 @@ export function createNodes({ viewport, store, draw, open, onStatus, onCount }) 
 
   // ---------- adding, removing, undo ----------
   // record: false is undo putting something back, which must not become an undo step itself.
-  async function addNode(fields, { record = true } = {}) {
+  async function addNode(fields, { record = true, select = true } = {}) {
     try {
       const en = mount(await store.addNode({ ...SIZE[fields.kind], z_index: ++topZ, ...fields }));
-      setSelection([en.node.id]); onCount(entries.size);
+      if (select) setSelection([en.node.id]);
+      onCount(entries.size);
       if (record) pushUndo({ type: "add", id: en.node.id });
       return en.node;
     } catch (e) { onStatus(e.message); return null; }
@@ -302,8 +306,43 @@ export function createNodes({ viewport, store, draw, open, onStatus, onCount }) 
     if (record) pushUndo({ type: "delete", nodes: [], edges: [e] });
     await store.deleteEdge(id).catch((x) => onStatus(x.message));
   }
+  /** Several additions, moves and connections as one undo step. link and the returned map use the keys in add. */
+  async function addGroup({ add, link, unlink = [], move: moves = [], style }) {
+    if (undoing) return null;
+    undoing = true; // no undo halfway through
+    const ids = {}, lines = [];
+    const from = moves.map(({ id }) => ({ id, box: boxOf(entries.get(id)) }));
+    let whole = true;
+    try {
+      for (const e of unlink) await removeEdge(e.id, { record: false });
+      for (const { id, box } of moves) moveTo(id, box);
+      for (const { key, fields } of add) {
+        const n = await addNode(fields, { record: false, select: false });
+        if (n) ids[key] = n.id; else { whole = false; break; }
+      }
+      for (const [a, b] of link) {
+        const s = ids[a] || a, t = ids[b] || b;
+        if (!entries.has(s) || !entries.has(t)) continue;
+        const id = await connect(s, t, { record: false, style });
+        if (id) lines.push(id);
+      }
+    } finally {
+      undoing = false;
+      if (unlink.length || moves.length || lines.length || Object.keys(ids).length) pushUndo({ type: "group", nodes: Object.values(ids), edges: lines, lost: unlink, items: from });
+    }
+    return whole ? ids : null;
+  }
   // Something put back gets a new id; earlier undo steps have to follow it.
   function rename(from, to) { undoStack = JSON.parse(JSON.stringify(undoStack).replaceAll(`"${from}"`, `"${to}"`)); }
+  function moveTo(id, box) { const en = entries.get(id); if (en) { setBox(en, box); store.saveNode(id, box); } }
+  async function restoreEdges(lost, ids = {}) {
+    for (const e of lost) {
+      const s = ids[e.source_id] || e.source_id, t = ids[e.target_id] || e.target_id;
+      if (!entries.has(s) || !entries.has(t)) continue;
+      const id = await connect(s, t, { record: false, style: e.style });
+      if (id) rename(e.id, id);
+    }
+  }
   let undoing = false;
   async function undo() {
     const a = undoing ? null : undoStack.pop();
@@ -312,17 +351,17 @@ export function createNodes({ viewport, store, draw, open, onStatus, onCount }) 
     try {
       if (a.type === "add") await removeNodes([a.id], { record: false });
       else if (a.type === "connect") await removeEdge(a.id, { record: false });
-      else if (a.type === "box") {
-        for (const { id, box } of a.items) { const en = entries.get(id); if (en) { setBox(en, box); store.saveNode(id, box); } }
+      else if (a.type === "group") {
+        for (const id of a.edges) await removeEdge(id, { record: false });
+        await removeNodes(a.nodes, { record: false });
+        for (const { id, box } of a.items) moveTo(id, box);
+        await restoreEdges(a.lost);
+      } else if (a.type === "box") {
+        for (const { id, box } of a.items) moveTo(id, box);
       } else {
         const ids = {};
         for (const n of a.nodes) { const back = await addNode(n, { record: false }); if (back) { ids[n.id] = back.id; rename(n.id, back.id); } }
-        for (const e of a.edges) {
-          const s = ids[e.source_id] || e.source_id, t = ids[e.target_id] || e.target_id;
-          if (!entries.has(s) || !entries.has(t)) continue;
-          const id = await connect(s, t, { record: false, style: e.style });
-          if (id) rename(e.id, id);
-        }
+        await restoreEdges(a.edges, ids);
         setSelection(Object.values(ids));
       }
     } finally { undoing = false; }
@@ -348,7 +387,8 @@ export function createNodes({ viewport, store, draw, open, onStatus, onCount }) 
 
   return {
     load({ nodes, edges: lines }) { nodes.forEach(mount); lines.filter((e) => entries.has(e.source_id) && entries.has(e.target_id)).forEach(mountEdge); onCount(entries.size); },
-    addNode, undo, setTool,
+    addNode, addGroup, undo, setTool,
+    items: () => ({ nodes: [...entries.values()].map((en) => en.node), edges: edges.all() }),
     onTool(f) { toolListeners.add(f); },
     count: () => entries.size,
     /** Explore's data changed elsewhere: redraw images and cards, drop what no longer exists. */
@@ -357,9 +397,10 @@ export function createNodes({ viewport, store, draw, open, onStatus, onCount }) 
       if (gone.length) { setSelection([...selected].filter((id) => !gone.includes(id))); gone.forEach(unmount); onCount(entries.size); }
       for (const en of entries.values()) if (en.node.kind === "card") en.body.replaceChildren(draw(en.node));
     },
-    bounds() {
-      if (!entries.size) return null;
-      const all = [...entries.values()].map((en) => en.node);
+    /** The box round everything, or round the items with these ids. */
+    bounds(ids) {
+      const all = [...entries.values()].map((en) => en.node).filter((n) => !ids || ids.includes(n.id));
+      if (!all.length) return null;
       const x = Math.min(...all.map((n) => n.x)), y = Math.min(...all.map((n) => n.y));
       return { x, y, w: Math.max(...all.map((n) => n.x + n.w)) - x, h: Math.max(...all.map((n) => n.y + n.h)) - y };
     },

@@ -262,6 +262,12 @@ class CanvasTest(Base):
         self.assertEqual(svc.rows("SELECT * FROM canvas_nodes"), [])
         self.assertEqual(call("GET", f"projects/{p['id']}/canvas")[0], 404)
 
+    def test_image_keeps_where_it_was_copied_from(self):
+        p = self.project()
+        m = ok("POST", "media", {"data_url": self.PNG, "project_id": p["id"], "caption": "Coat", "url": "fashion:abc"})
+        self.assertEqual((m["url"], m["caption"], bool(m["file"])), ("fashion:abc", "Coat", True))
+        self.assertEqual(call("POST", "media", {"project_id": p["id"], "url": "fashion:abc"})[0], 400)   # not an image by itself
+
     def test_refuses_what_does_not_belong(self):
         p, q = self.project(), self.project(title="Other")
         theirs = ok("POST", "tasks", {"project_id": q["id"], "title": "Theirs"})
