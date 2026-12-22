@@ -49,11 +49,19 @@ export function projectPage(id) {
         h("button.key.dark", { type: "button", onclick: () => openCompanion({ role: "project", entity_type: "project", entity_id: id }) }, "Companion"),
         h("button.key", { type: "button", title: "Delete this project", onclick: () => deleteProject(p) }, "Delete"))),
     whereYouAre(p),
-    h("div.seg", { role: "tablist" }, [["plan", "Plan"], ["journal", "Journal"], ["details", "Details"]].map(([k, l]) =>
-      h("button", { type: "button", class: tab === k ? "on" : "", onclick: () => { tab = k; rerender(); } }, l))),
+    projectTabs(id, tab),
     tab === "plan" ? plan(p) : tab === "journal" ? journal(p) : details(p),
   ];
 }
+
+/** Plan, Journal and Details are tabs of the project page; the canvas needs the whole space, so it's a page of its own. */
+export function projectTabs(id, on) {
+  const go = (k) => { if (k === "canvas") { location.hash = "#canvas/" + id; return; } tab = k; if (on === "canvas") location.hash = "#project/" + id; else rerender(); };
+  return h("div.seg", { role: "tablist" }, [["plan", "Plan"], ["journal", "Journal"], ["canvas", "Canvas"], ["details", "Details"]].map(([k, l]) =>
+    h("button", { type: "button", role: "tab", "aria-selected": String(on === k), class: on === k ? "on" : "", onclick: () => go(k) }, l)));
+}
+/** Have a task open on the Plan tab the next time its project is shown. */
+export function showTask(id) { openTasks.add(id); tab = "plan"; }
 
 function whereYouAre(p) {
   const sm = p.summary;
@@ -296,7 +304,7 @@ function figure(m) {
   return h("figure", {}, h("a", { href: mediaSrc(m), target: "_blank", rel: "noopener" }, h("img", { src: mediaSrc(m), alt: m.caption || LABEL.media[m.kind], loading: "lazy" })),
     h("figcaption", {}, inlineText(m.caption, (v) => act("PUT", "media/" + m.id, { caption: v }), { placeholder: "Caption" }),
       h("span.small.muted", {}, fmtDate(m.created_at)),
-      h("button.link.small", { type: "button", onclick: async () => { if (await confirmDialog("Remove this image?", "Remove")) act("DELETE", "media/" + m.id); } }, "Remove")));
+      h("button.link.small", { type: "button", onclick: async () => { if (await confirmDialog("Remove this image? If it's on the canvas, it goes from there too.", "Remove")) act("DELETE", "media/" + m.id); } }, "Remove")));
 }
 
 // ---------- details ----------

@@ -233,6 +233,55 @@ def fake_model(script):
     return model
 
 
+class CanvasTest(Base):
+    PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+
+    def add(self, pid, **kw):
+        return ok("POST", f"projects/{pid}/canvas-nodes", kw)
+
+    def test_nodes_edges_and_cascades(self):
+        p = self.project()
+        m = ok("POST", "media", {"data_url": self.PNG, "project_id": p["id"]})
+        t = ok("POST", "tasks", {"project_id": p["id"], "title": "Cut"})
+        a = self.add(p["id"], kind="image", media_id=m["id"], x=-20.5, y=3)
+        b = self.add(p["id"], kind="card", entity_type="task", entity_id=t["id"])
+        c = self.add(p["id"], kind="text", content="100% wool")
+        e = ok("POST", f"projects/{p['id']}/canvas-edges", {"source_id": a["id"], "target_id": c["id"], "style": {"shape": "curved"}})
+        self.assertEqual(ok("PUT", "canvas-edges/" + e["id"], {"style": {"colour": "#ff0000"}})["style"], {"colour": "#ff0000"})
+        moved = ok("PUT", "canvas-nodes/" + c["id"], {"x": 9, "locked": True, "kind": "shape", "project_id": "x"})
+        self.assertEqual((moved["x"], moved["locked"], moved["kind"], moved["content"]), (9, True, "text", "100% wool"))
+        got = ok("GET", f"projects/{p['id']}/canvas")
+        self.assertEqual((len(got["nodes"]), len(got["edges"])), (3, 1))
+        ok("DELETE", "tasks/" + t["id"])   # what a card or image shows takes it off the canvas
+        ok("DELETE", "media/" + m["id"])
+        got = ok("GET", f"projects/{p['id']}/canvas")
+        self.assertEqual([n["id"] for n in got["nodes"]], [c["id"]])
+        self.assertEqual(got["edges"], [])
+        self.assertEqual(call("PUT", "canvas-nodes/" + b["id"], {"x": 1})[0], 404)
+        ok("DELETE", "projects/" + p["id"])
+        self.assertEqual(svc.rows("SELECT * FROM canvas_nodes"), [])
+        self.assertEqual(call("GET", f"projects/{p['id']}/canvas")[0], 404)
+
+    def test_refuses_what_does_not_belong(self):
+        p, q = self.project(), self.project(title="Other")
+        theirs = ok("POST", "tasks", {"project_id": q["id"], "title": "Theirs"})
+        mine, other = self.add(p["id"], kind="text"), self.add(q["id"], kind="text")
+        nodes, edges = f"projects/{p['id']}/canvas-nodes", f"projects/{p['id']}/canvas-edges"
+        for body in ({"kind": "widget"}, {"kind": "image", "media_id": "no"}, {"kind": "text", "x": "left"}, {"kind": "text", "w": float("nan")},
+                     {"kind": "card", "entity_type": "task", "entity_id": theirs["id"]}, {"kind": "shape", "config": {"fill": "x" * 3000}}, []):
+            self.assertEqual(call("POST", nodes, body)[0], 400, body)
+        for a, b in ((mine, other), (mine, mine)):
+            self.assertEqual(call("POST", edges, {"source_id": a["id"], "target_id": b["id"]})[0], 400)
+
+    def test_older_database_gains_the_canvas(self):
+        p = self.project()
+        c = svc.db()
+        c.executescript("DROP TABLE canvas_edges; DROP TABLE canvas_nodes; PRAGMA user_version = 2;")
+        svc.reset_for_tests(self.tmp.name)
+        self.assertEqual(ok("GET", f"projects/{p['id']}/canvas"), {"nodes": [], "edges": []})
+        self.assertEqual(ok("GET", "projects/" + p["id"])["title"], "Cardholder")
+
+
 class CompanionTest(Base):
     def test_unblock_conversation_proposes_and_links_exercise(self):
         p = self.project()
