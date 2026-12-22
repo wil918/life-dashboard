@@ -83,4 +83,16 @@ const doc = (n, slot, x) => ({ [`${D(n)}:${slot}`]: { id: `${D(n)}:${slot}`, dat
   const q = importExtras({ products: { items: [] }, fast_food: { chain: "Chain", items: [{ name: "Burger", kcal: 500, protein: 25 }] }, drinks: { items: [{ name: "Pint", kcal: 182, units: 2.3 }] } }).quick;
   assert.deepEqual(q.map((x) => [x.group, x.name, x.kcal, x.units]), [["Chain", "Burger", 500, undefined], ["Drinks", "Pint", 182, 2.3]]);
 }
+{ // fast food: every order adds up, and the picks follow the meal they replace
+  const { fastFoodItems, fastFoodOrders } = await import("./fast-food.js");
+  const { fitOrders } = await import("./log.js");
+  for (const x of fastFoodItems()) near(x.protein * 4 + x.carbs * 4 + x.fat * 9 + x.fibre * 2, x.kcal, x.kcal * 0.1 + 6); // no typos in the macros
+  const o = fastFoodOrders();
+  const t = o.find((x) => /3 × Soft Taco/.test(x.name) && /Crunchy/.test(x.name));
+  near(t.kcal, 805); near(t.protein, 61);
+  assert.ok(o.every((x) => x.protein * 4 / x.kcal >= 0.2), "all high in protein");
+  const big = fitOrders(o, { kcal: 800, protein: 60 }), small = fitOrders(o, { kcal: 550, protein: 45 });
+  assert.equal(big.length, 6);
+  assert.ok(small[0].kcal < big[0].kcal);
+}
 console.log("ok");

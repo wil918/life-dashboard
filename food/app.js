@@ -7,6 +7,7 @@ import {
 } from "./planner.js";
 import { snapshotBought } from "./planner.js";
 import { withExtras, PACK_TEXT } from "./presets.js";
+import { fastFoodItems, fastFoodOrders } from "./fast-food.js";
 import { WATER_PRODUCTS, weekNo } from "./chores.js";
 import { dayTotals, mealInfo, cookDoc, SLOTS as LOG_SLOTS } from "./log.js";
 import { createLogUI, createStore, itemsText } from "./log-ui.js";
@@ -255,7 +256,7 @@ function drawMeals() {
 let snapNow = null; // this week as the phone gets it: the log's sums work from that
 const log = createStore("dash.food.log", () => { if (!applyLog() && plan) drawMeals(); });
 const makeSnap = (p, s0) => phoneSnapshot(p, s0, allRecipes(), settings(), STORE_ORDER, {
-  targets: library().targets || null, quick: quickFoods(p), past: pastGaps(s0),
+  targets: library().targets || null, quick: quickFoods(p), orders: fastFoodOrders(), past: pastGaps(s0),
 });
 const logCtx = () => ({ ...(snapNow ||= makeSnap(plan, start)), log: log.docs });
 /** Fast food and drinks from the extras file, and single ingredients by weight. */
@@ -264,7 +265,8 @@ function quickFoods(p) {
     name: `${x.name}${/^cooked/i.test(x.label_basis || "") ? ", cooked weight" : ""}`, group: "Ingredients", unit: "g",
     ...Object.fromEntries([["kcal", "kcal_kcal"], ["protein", "pro_g"], ["carbs", "carb_g"], ["fat", "fat_g"], ["fibre", "fib_g"]].map(([k, f]) => [k, (Number(x.per_100[f]) || 0) / 100])),
   }));
-  return [...(library().quick || []), ...ings];
+  const own = fastFoodItems(), chains = new Set(own.map((x) => x.group)); // these win over an imported copy
+  return [...own, ...(library().quick || []).filter((x) => !chains.has(x.group)), ...ings];
 }
 /** How far each day of the week before was from its plan, so the gap runs over Sundays. */
 function pastGaps(s0) {

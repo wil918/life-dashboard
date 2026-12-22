@@ -189,6 +189,13 @@ export function suggest(ctx, date, nowMin = 0) {
   };
 }
 
+/** Fast food orders nearest to a meal's calories without falling short of its protein, the best `per` of each chain. */
+export function fitOrders(orders, meal, per = 2) {
+  const miss = (o) => Math.abs(o.kcal - num(meal.kcal)) / 150 + Math.max(0, num(meal.protein) - o.protein) / 10;
+  const left = {};
+  return (orders || []).slice().sort((a, b) => miss(a) - miss(b)).filter((o) => (left[o.group] = (left[o.group] || 0) + 1) <= per);
+}
+
 /** Things to log quickly when nobody knows the numbers. Typical UK portions, my estimates. */
 const est = (name, kcal, protein, carbs, fat, fibre) => ({ name, kcal, protein, carbs, fat, fibre, est: true });
 export const ESTIMATES = [

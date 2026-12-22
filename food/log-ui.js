@@ -1,6 +1,6 @@
 // The sheets for logging what was really eaten and cooked. The planner and the phone page
 // both use them: each gives a box to draw in and the week's snapshot (phone.js).
-import { SLOTS, ESTIMATES, num, zero, plus, cookId, cookDoc, macrosOf, cookedMacros, itemMacros, mealInfo, snackInfo, dayTotals, suggest, onPlan } from "./log.js";
+import { SLOTS, ESTIMATES, num, zero, plus, cookId, cookDoc, macrosOf, cookedMacros, itemMacros, mealInfo, snackInfo, dayTotals, suggest, onPlan, fitOrders } from "./log.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const r0 = (n) => Math.round(num(n)).toLocaleString("en-GB");
@@ -110,18 +110,23 @@ export function createLogUI(o) {
       seen.add(it.name); recent.push(it);
     }
     const rec = Object.values(ctx.recipes).filter((r) => r.macros && r.macros.kcal != null).map((r) => ({ r: r.id, name: r.name, ...plus(zero(), r.macros) }));
-    const g = [["Had before", recent.slice(0, 8)], ["Typical portions, estimated", ESTIMATES], ["Your recipes, one portion", rec]];
+    // lunch or dinner out: the orders nearest to the meal they replace
+    const meal = view.slot === "lunch" || view.slot === "dinner" ? mealInfo(ctx, dayOf(view.date), view.slot).planned : null;
+    const chain = (x) => ({ ...x, name: `${x.group.replace(/ UK$/, "")}: ${x.name}` });
+    const fit = meal ? fitOrders(ctx.orders, meal.kcal ? meal : { kcal: 800, protein: 55 }).map(chain) : [];
+    const g = [["Had before", recent.slice(0, 8)], [FIT, fit], ["Typical portions, estimated", ESTIMATES], ["Your recipes, one portion", rec]];
     for (const q of ctx.quick || []) { let x = g.find((y) => y[0] === q.group); if (!x) g.push(x = [q.group, []]); x[1].push(q); }
     return g;
   }
+  const FIT = "Fast food nearest to this meal";
   let shown = []; // what the visible rows stand for
   function rowsHtml() {
     const ctx = o.ctx(), words = plain(view.find).split(/\s+/).filter(Boolean);
     shown = [];
     const html = quickList(ctx).map(([label, list]) => {
       let hits = list.filter((x) => words.every((w) => plain(`${x.name} ${label}`).includes(w)));
-      if (!words.length) { if (label !== "Had before" && !label.startsWith("Typical")) return ""; }
-      hits = hits.slice(0, words.length ? 12 : 24);
+      if (!words.length) { if (label !== "Had before" && label !== FIT && !label.startsWith("Typical")) return ""; }
+      hits = hits.slice(0, words.length ? 40 : 24);
       if (!hits.length) return "";
       return `<h4>${esc(label)}</h4>${hits.map((x) => {
         shown.push(x);
@@ -211,8 +216,9 @@ export function createLogUI(o) {
   }
   const setItems = (items) => putSlot(view.slot === "snack" ? { items } : { state: "else", items });
   const addItem = (x) => {
-    const { group: _, ...it } = x;
-    setItems([...(cur().items || []), { ...it, n: x.n ?? (x.unit === "g" ? 100 : 1) }]);
+    // an order goes in as its items, so each can be changed
+    const add = (x.of || [x]).map(({ group: _, ...it }) => ({ ...it, n: it.n ?? (it.unit === "g" ? 100 : 1) }));
+    setItems([...(cur().items || []), ...add]);
     view.find = ""; view.own = false; draw();
   };
 
