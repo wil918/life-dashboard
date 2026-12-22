@@ -7,6 +7,7 @@ import {
 } from "./planner.js";
 import { snapshotBought } from "./planner.js";
 import { withExtras, PACK_TEXT } from "./presets.js";
+import { fastFoodItems, fastFoodOrders } from "./fast-food.js";
 import { WATER_PRODUCTS, weekNo } from "./chores.js";
 import { dayTotals, mealInfo, cookDoc, SLOTS as LOG_SLOTS } from "./log.js";
 import { createLogUI, createStore, itemsText } from "./log-ui.js";
@@ -255,7 +256,7 @@ function drawMeals() {
 let snapNow = null; // this week as the phone gets it: the log's sums work from that
 const log = createStore("dash.food.log", () => { if (!applyLog() && plan) drawMeals(); });
 const makeSnap = (p, s0) => phoneSnapshot(p, s0, allRecipes(), settings(), STORE_ORDER, {
-  targets: library().targets || null, quick: quickFoods(p), past: pastGaps(s0),
+  targets: library().targets || null, quick: quickFoods(p), orders: fastFoodOrders(), past: pastGaps(s0),
 });
 const logCtx = () => ({ ...(snapNow ||= makeSnap(plan, start)), log: log.docs });
 /** Fast food and drinks from the extras file, and single ingredients by weight. */
@@ -264,7 +265,8 @@ function quickFoods(p) {
     name: `${x.name}${/^cooked/i.test(x.label_basis || "") ? ", cooked weight" : ""}`, group: "Ingredients", unit: "g",
     ...Object.fromEntries([["kcal", "kcal_kcal"], ["protein", "pro_g"], ["carbs", "carb_g"], ["fat", "fat_g"], ["fibre", "fib_g"]].map(([k, f]) => [k, (Number(x.per_100[f]) || 0) / 100])),
   }));
-  return [...(library().quick || []), ...ings];
+  const own = fastFoodItems(), chains = new Set(own.map((x) => x.group)); // these win over an imported copy
+  return [...own, ...(library().quick || []).filter((x) => !chains.has(x.group)), ...ings];
 }
 /** How far each day of the week before was from its plan, so the gap runs over Sundays. */
 function pastGaps(s0) {
@@ -652,11 +654,11 @@ const setPhone = (o) => { db.phone = { ...phoneCfg(), ...o }; save(); };
 const thisWeek = () => weekStartOf(new Date());
 const planFor = (s0) => isoDate(s0) === isoDate(start) && plan ? plan
   : planWeek({ start: s0, week: db.weeks[isoDate(s0)] || { busy: false, meals: {}, have: {} }, library: library(), commitments, settings: settings(), carry: carryInto(s0) });
-// weeks the phone can use: this one and the next two
+// weeks the phone keeps: this one and the next, so it has a plan after days without the Mac,
+// and the one on screen when that's a week later
 const phoneWeeks = () => {
-  const t = thisWeek(), out = [t];
-  if (start > t && start <= addDays(t, 14)) out.push(start);
-  else if (new Date().getDay() === 6) out.push(addDays(t, 7)); // Saturday: next week's list is the one to shop
+  const t = thisWeek(), out = [t, addDays(t, 7)];
+  if (isoDate(start) === isoDate(addDays(t, 14))) out.push(start);
   return out;
 };
 function payloadFor(s0, p) {
@@ -701,9 +703,10 @@ async function pullTicks() {
     const r = await fetch(`/api/phone/ticks?week=${isoDate(s0)}`).catch(() => null);
     if (!r || !r.ok) continue;
     const { ticks } = await r.json().catch(() => ({ ticks: {} }));
+    if (!Object.keys(ticks || {}).length) continue;
     const w = db.weeks[isoDate(s0)] ||= { busy: false, meals: {}, have: {} };
     w.have ||= {};
-    for (const [k, v] of Object.entries(ticks || {})) {
+    for (const [k, v] of Object.entries(ticks)) {
       if (k.startsWith("water:")) continue;
       if (!!w.have[k] !== !!v) { changed = true; if (v) w.have[k] = true; else delete w.have[k]; }
     }

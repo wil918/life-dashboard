@@ -6,6 +6,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Food">
 <meta name="theme-color" content="#efede8">
+<link rel="manifest" href="phone.webmanifest">
+<link rel="apple-touch-icon" href="phone-icon-180.png">
 <title>Food &amp; gym</title>
 <link rel="stylesheet" href="log.css">
 <style>
@@ -77,6 +79,42 @@
   .rec:first-child { border-top: 0; }
   .rec span { flex: 1; } .rec small { display: block; color: var(--muted); font-size: 12px; } .rec small b { color: var(--green); font-weight: 600; }
   .rec::after { content: "›"; color: #b9b6ae; }
+  #status { margin: 0; padding: 8px 18px 0; font-size: 12px; color: var(--muted); } #status:empty { display: none; }
+  main { padding-bottom: calc(env(safe-area-inset-bottom) + 90px); }
+  .dnav { display: flex; align-items: center; justify-content: space-between; margin: -4px 0 8px; text-align: center; }
+  .dnav b { display: block; font-size: 16px; font-weight: 600; } .dnav span { font-size: 12px; color: var(--muted); }
+  .dnav button { border: 0; background: none; font: inherit; font-size: 28px; line-height: 1; color: var(--fg); width: 48px; height: 44px; } .dnav button:disabled { color: #cfccc4; }
+  .sum { padding: 14px; margin-bottom: 10px; font-variant-numeric: tabular-nums; }
+  .sum p { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+  .kc { display: flex; justify-content: space-between; margin-bottom: 9px; } .kc div + div { text-align: right; }
+  .kc b { display: block; font-size: 30px; line-height: 1.05; font-weight: 600; letter-spacing: -.01em; } .kc span { font-size: 12.5px; color: var(--muted); }
+  .sum i { display: flex; height: 5px; background: #dcd9d2; } .sum .kc + i { height: 9px; }
+  .sum u, .sum s { display: block; height: 100%; background: var(--fg); } .sum s { background: #a29e95; } .sum .kc + i u { background: var(--orange); } .sum .kc + i s { background: #ecb49d; }
+  .mac4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 14px; }
+  .mac4 span { display: block; font-size: 12px; color: var(--muted); } .mac4 b { font-size: 16px; font-weight: 600; } .mac4 small { font-size: 11px; color: var(--muted); margin-left: 3px; white-space: nowrap; } .mac4 i { margin-top: 4px; }
+  .grp { margin-bottom: 10px; }
+  .grp header { position: static; display: flex; align-items: center; gap: 8px; padding: 2px 2px 2px 14px; border: 0; background: none; }
+  .grp h3 { margin: 0; font-size: 15px; font-weight: 600; text-transform: capitalize; } .grp header small { flex: 1; text-align: right; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .plus { border: 0; background: none; font: inherit; font-size: 24px; line-height: 1; color: var(--orange); width: 44px; height: 44px; }
+  .fr { display: flex; align-items: center; border-top: 1px solid var(--line); }
+  .tick, .dot { flex: none; width: 46px; height: 46px; border: 0; background: none; padding: 0; display: grid; place-items: center; }
+  .tick::before { content: ""; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid #a29e95; box-sizing: border-box; }
+  .tick[aria-checked="true"]::before { content: "✓"; background: var(--green); border-color: var(--green); color: #fff; font-size: 13px; line-height: 17px; text-align: center; }
+  .dot::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+  .fn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; border: 0; background: none; font: inherit; color: inherit; text-align: left; padding: 11px 14px 11px 0; } .fn span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .fn small { display: block; font-size: 12px; color: var(--muted); }
+  .fn b { font-weight: 500; font-variant-numeric: tabular-nums; } .todo .fn b, .todo .fn span { color: #6d6a63; } .out .fn span { text-decoration: line-through; color: var(--muted); } .out .fn small { display: inline-block; margin-left: 8px; }
+  .addbar { position: fixed; z-index: 3; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; padding: 10px 16px calc(env(safe-area-inset-bottom) + 10px); background: var(--bg); border-top: 1px solid var(--line); } .addbar[hidden] { display: none; }
+  .addbar button { flex: 1; border: 1px solid var(--fg); background: var(--fg); color: #fff; font: inherit; font-size: 16px; font-weight: 500; padding: 13px 8px; border-radius: 3px; display: flex; align-items: center; justify-content: center; gap: 10px; } .addbar button + button { background: none; color: var(--fg); }
+  .addbar i { width: 22px; height: 15px; background: repeating-linear-gradient(90deg, #fff 0 2px, transparent 2px 4px, #fff 4px 5px, transparent 5px 8px); }
+  .scan { position: fixed; inset: 0; z-index: 9; background: #141312; color: #fff; }
+  .scan video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .scan-frame { position: absolute; left: 9%; right: 9%; top: 38%; height: 20%; border: 2px solid #fff; border-radius: 6px; box-shadow: 0 0 0 100vmax rgba(20,19,18,.45); }
+  .scan-top, .scan-foot { position: absolute; left: 0; right: 0; padding: 14px 18px; }
+  .scan-top { top: env(safe-area-inset-top); display: flex; justify-content: space-between; align-items: center; }
+  .scan-foot { bottom: env(safe-area-inset-bottom); text-align: center; } .scan-foot p { margin: 0 0 14px; font-size: 15px; }
+  .scan button, .scan-photo { border: 1px solid rgba(255,255,255,.6); background: rgba(20,19,18,.6); color: #fff; font: inherit; font-size: 15px; padding: 10px 14px; border-radius: 3px; }
+  .scan form { display: flex; gap: 8px; margin-bottom: 10px; } .scan form input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 10px 12px; border: 0; border-radius: 3px; color: var(--fg); background: #fbfaf8; }
+  .scan-photo { display: block; } .scan-photo input { position: absolute; width: 1px; height: 1px; opacity: 0; }
   .stale { background: #f4e3d9; color: #7a3a19; font-size: 12px; padding: 7px 12px; border-radius: 3px; margin-bottom: 8px; }
 </style>
 </head>
@@ -85,54 +123,91 @@
   <div class="top"><h1><i></i>Food &amp; gym</h1><span class="sub" id="sub"></span></div>
   <nav><button data-tab="today" aria-pressed="true">Today</button><button data-tab="week">Week</button><button data-tab="shop">Shopping</button><button data-tab="recipes">Recipes</button></nav>
 </header>
+<p id="status" role="status"></p>
 <main id="main"><p class="note">Loading…</p></main>
+<div class="addbar" id="addbar" hidden><button type="button" data-add="" data-scan="1"><i></i>Scan barcode</button><button type="button" data-add="">Add food</button></div>
 <div class="sheet" id="sheet" hidden><div id="sheetIn"></div></div>
 <script type="module">
-import { mealInfo, snackInfo, cookDoc } from "./log.js";
+import { mealInfo, snackInfo, cookDoc, dayTotals, plusDays } from "./log.js";
 import { createLogUI, createStore, itemsText } from "./log-ui.js";
+import { diaryHtml } from "./diary.js";
+import { createProducts } from "./products.js";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const KEY = "food.phone.snap";
-let snap = null, shop = null, tab = "today", pick = null, offline = false, find = "";
-const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const WEEKS = "food.phone.weeks", MET = "food.phone.met", PEND = "food.phone.pending";
+const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const keep = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full: it still shows until the page closes */ } };
+const isoOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const todayIso = () => isoOf(new Date());
 
-async function load() {
+// Everything shown comes from this phone: the weeks the Mac sent, the log, and what's still to
+// send. The Mac is asked in the background, so the page opens the same without it.
+let weeks = read(WEEKS, {}), snap = null, tab = "today", pick = null, find = "";
+let shopWeek = null; // picked by hand; null: this week's list, on Saturday next week's
+let met = read(MET, 0), reached = null, trouble = ""; // when the Mac last answered, and if it does now
+
+let viewed = null; // the day in the diary; null: today
+/** The stored week with today in it (or the day the diary is on), else the nearest one. */
+function choose() {
+  const t = (tab === "today" && viewed) || todayIso(), ks = Object.keys(weeks).sort();
+  snap = weeks[ks.filter((k) => k <= t).at(-1) || ks[0]] || null;
+}
+const nextWeek = () => Object.keys(weeks).sort().find((k) => k > snap.week);
+const S = () => weeks[shopWeek] || (new Date().getDay() === 6 && weeks[nextWeek()]) || snap;
+
+async function ask(path) {
+  const r = await fetch(path, { cache: "no-store", signal: AbortSignal.timeout(10000) });
+  let j; // a proxy's error page isn't the Mac answering
+  try { j = await r.json(); } catch { throw new Error("no answer"); }
+  if (!r.ok) throw Object.assign(new Error(j.error || r.status), { answered: true });
+  return j;
+}
+let syncing = false;
+async function sync() {
+  if (syncing) return;
+  syncing = true;
+  const before = JSON.stringify(weeks), was = reached;
   try {
-    const r = await fetch("/api/phone/snapshot", { cache: "no-store" });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error || r.status);
-    snap = j; offline = false;
-    localStorage.setItem(KEY, JSON.stringify(j));
-    // on Saturday the list to shop is next week's
-    const next = (j.weeks || []).find((w) => w > j.week);
-    if (shop && shop.week !== j.week) await loadShop(shop.week);
-    else if (!shop && next && new Date().getDay() === 6) await loadShop(next);
-    else shop = null;
+    await flush(); // before asking, so the lists come back with the ticks in them
+    const first = await ask("/api/phone/snapshot"); // the week with today in it
+    reached = true; trouble = "";
+    const got = { [first.week]: first };
+    // the ones after it, and the one before for the last days' gap
+    for (const w of first.weeks || []) if (w !== first.week && w >= plusDays(first.week, -7)) got[w] = await ask(`/api/phone/snapshot?week=${encodeURIComponent(w)}`);
+    for (const t of read(PEND, [])) { const x = got[t.week] && got[t.week].shopping.find((y) => y.key === t.key); if (x) x.have = t.have; }
+    weeks = got; met = Date.now();
+    keep(WEEKS, weeks); keep(MET, met);
+    await log.load();
   } catch (e) {
-    const c = localStorage.getItem(KEY);
-    if (c) { snap = JSON.parse(c); offline = true; }
-    else { $("#main").innerHTML = `<p class="note">${esc(e.message || "Can't reach the Mac.")}<br>The dashboard needs to be running on the Mac.</p>`; return; }
-  }
-  draw();
-  log.load();
+    if (e.answered) { reached = true; trouble = e.message; } else reached = false;
+  } finally { syncing = false; }
+  if (was !== reached || !snap || JSON.stringify(weeks) !== before) draw(); else status();
 }
 
 // ---------- what was really eaten and cooked (log.js, log-ui.js) ----------
-const log = createStore("food.phone.log", () => { if (snap) draw(); });
-const ctx = () => ({ ...snap, recipes: snap.recipes || {}, log: log.docs });
+const log = createStore("food.phone.log", () => { if (snap) draw(); }, () => status());
+/** The week and the log. How far last week was off comes from the log here, which may be newer than the Mac's. */
+function ctx() {
+  const last = weeks[plusDays(snap.week, -7)], c = { ...snap, recipes: snap.recipes || {}, log: log.docs };
+  if (last) c.past = last.days.map((d) => dayTotals({ ...last, recipes: last.recipes || {}, log: log.docs }, d)).filter((t) => t.counts).map((t) => ({ date: t.date, kcal: t.total.kcal - t.planned.kcal, protein: t.total.protein - t.planned.protein }));
+  return c;
+}
+// loaded with the first scan: the reader is 1 MB
+const products = { ...createProducts("food.phone.products", localStorage), scan: () => import("./scan.js").then((m) => m.scan()) };
 const ui = createLogUI({
-  box: $("#sheetIn"), ctx, put: (d) => log.put(d), today: todayIso, openRecipe,
+  box: $("#sheetIn"), ctx, put: (d) => log.put(d), today: todayIso, openRecipe, products,
   show: () => { $("#sheet").hidden = false; }, close: () => { $("#sheet").hidden = true; },
 });
 
-async function loadShop(week) {
-  if (!week || week === snap.week) { shop = null; return; }
-  try { const r = await fetch(`/api/phone/snapshot?week=${encodeURIComponent(week)}`, { cache: "no-store" }); if (r.ok) shop = await r.json(); } catch { /* keep what we had */ }
-}
-const S = () => shop || snap;
-function staleNote() {
-  if (offline) return `<div class="stale">Offline: showing what was last loaded. Ticks are kept on this phone until it reconnects.</div>`;
-  return "";
+const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+const when = (ms) => new Date(ms).toLocaleString("en-GB", { ...(isoOf(new Date(ms)) === todayIso() ? {} : { weekday: "short", day: "numeric", month: "short" }), hour: "2-digit", minute: "2-digit" });
+/** One line on where this copy stands with the Mac. */
+function status() {
+  const el = $("#status"), n = log.waiting + read(PEND, []).length, wait = n ? `${n} change${n === 1 ? "" : "s"} to send` : "";
+  if (!snap) { el.textContent = ""; return; }
+  if (reached === false) el.textContent = [`Not connected. Plan from ${met ? when(met) : "earlier"}`, wait].filter(Boolean).join(" · ");
+  else if (reached) el.textContent = [`Synced ${when(met || Date.now())}`, wait].filter(Boolean).join(" · ");
+  else el.textContent = wait;
 }
 
 function mealsCard(d) {
@@ -163,6 +238,14 @@ function eventsCard(evs, date) {
   if (!evs.length) return `<div class="card"><div class="ev"><time></time><div>Nothing planned</div></div></div>`;
   return `<div class="card">${evs.map((e) => `<div class="ev ${esc(e.kind)}"${e.r ? ` data-r="${esc(e.r)}" data-date="${esc(date)}"` : ""}><time>${esc(e.from)}</time><div><b><i class="k"></i>${esc(e.title)}</b><span style="color:var(--muted);font-size:12px">until ${esc(e.to)}</span>${e.notes ? `<details><summary>${e.kind === "cook" ? "Recipes and amounts" : "Details"}</summary><pre>${esc(e.notes)}</pre></details>` : ""}${cooks(e).length ? `<div class="cookbtns">${cooks(e).map((id) => `<button type="button" data-r="${esc(id)}" data-date="${esc(date)}">${esc(snap.recipes[id].name)}</button>`).join("")}</div>` : ""}</div></div>`).join("")}</div>`;
 }
+const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+/** The Today tab: the food diary, then what to have next and the day's plan. */
+function diary(d) {
+  const t = todayIso(), first = Object.keys(weeks).sort()[0];
+  const label = d.date === t ? "Today" : d.date === plusDays(t, -1) ? "Yesterday" : new Date(d.date + "T12:00").toLocaleDateString("en-GB", { weekday: "long" });
+  const nav = `<div class="dnav"><button type="button" data-go="-1" aria-label="Day before"${d.date <= first ? " disabled" : ""}>‹</button><div><b>${label}</b><span>${new Date(d.date + "T12:00").toLocaleDateString("en-GB", { day: "numeric", month: "long" })}</span></div><button type="button" data-go="1" aria-label="Day after"${d.date >= t ? " disabled" : ""}>›</button></div>`;
+  return `${nav}${diaryHtml(ctx(), { ...d, meals: d.meals || {} }, { today: t, now: nowMin() })}${ui.suggestCard(d.date)}<h2><span>Plan</span><span>${d.alarm ? `⏰ ${esc(d.alarm)}` : ""}</span></h2>${eventsCard(d.events, d.date)}`;
+}
 function dayView(d) {
   const next = snap.days.find((x) => x.day === d.day + 1);
   return `<h2><span>${esc(d.label)}</span><span>${d.alarm ? `⏰ ${esc(d.alarm)}` : ""}</span></h2>${mealsCard(d)}${d.date <= todayIso() ? ui.dayCard(d.date) : ""}<h2>Plan</h2>${eventsCard(d.events, d.date)}${next && next.alarm ? `<h2>Tomorrow</h2><div class="card alarm">Alarm ${esc(next.alarm)} · ${esc(next.meals && next.meals.breakfast ? "breakfast: " + next.meals.breakfast : "")}</div>` : ""}`;
@@ -190,23 +273,27 @@ function recipeList() {
 }
 
 function draw() {
+  choose(); status();
+  if (!snap) { $("#addbar").hidden = true; $("#main").innerHTML = `<p class="note">${reached == null ? "Loading…" : `${esc(trouble || "Can't reach the Mac.")}<br>${reached ? "" : "The first time, this needs Tailscale on and the dashboard running on the Mac. After that it opens without them."}`}</p>`; return; }
   document.querySelectorAll("nav button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tab === tab)));
   $("#sub").textContent = snap.preset ? `${snap.preset} · week of ${new Date(snap.week + "T12:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : "";
   const t = todayIso(), today = snap.days.find((d) => d.date === t);
-  let html = staleNote();
+  let html = standalone || tab !== "today" ? "" : `<div class="stale">To use this without the Mac: Share, then Add to Home Screen, and open it from there once while connected.</div>`;
   if (tab === "today") {
-    html += today ? dayView(today) : `<p class="note">Today isn't in the week the Mac sent (${esc(snap.week)}). Open the planner on the Mac to send this week.</p>`;
+    const day = snap.days.find((d) => d.date === (viewed || t));
+    html += day ? diary(day) : `<p class="note">This phone has no plan for today yet. Open the planner on the Mac, then this page while connected.</p>`;
   } else if (tab === "week") {
     const sel = pick ?? (today ? today.day : 0);
     html += `<div class="days">${snap.days.map((d) => `<button data-day="${d.day}" aria-pressed="${d.day === sel}" class="${d.date === t ? "today" : ""}">${esc(d.label)}</button>`).join("")}</div>`;
     html += dayView(snap.days[sel]);
   } else if (tab === "recipes") {
     // a refresh while you're typing only redraws the list, so the keyboard stays up
+    $("#addbar").hidden = true;
     if (document.activeElement?.id === "find") { $("#recs").innerHTML = recipeList(); return; }
     html += `${snap.library ? "" : `<div class="stale">Only this week's recipes so far. Open the planner on the Mac to send the whole library.</div>`}<input class="find" id="find" type="search" placeholder="Search name or ingredient" aria-label="Search recipes" autocomplete="off" autocorrect="off" enterkeyhint="search" value="${esc(find)}"><div id="recs">${recipeList()}</div>`;
   } else {
     const sh = S();
-    const wks = (snap.weeks || []).filter((w) => w >= snap.week).slice(0, 2);
+    const wks = Object.keys(weeks).sort().filter((w) => w >= snap.week).slice(0, 2);
     if (wks.length > 1) html += `<div class="days">${wks.map((w, i) => `<button data-week="${esc(w)}" aria-pressed="${w === sh.week}">${i ? "Next week" : "This week"}</button>`).join("")}</div>`;
     const groups = [];
     for (const x of sh.shopping) { let g = groups.find((y) => y.store === x.store); if (!g) groups.push(g = { store: x.store, items: [] }); g.items.push(x); }
@@ -219,9 +306,10 @@ function draw() {
     }
   }
   $("#main").innerHTML = html;
+  $("#addbar").hidden = tab !== "today" || !snap.days.some((d) => d.date === (viewed || t));
 }
 
-document.querySelector("nav").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; pick = null; draw(); window.scrollTo(0, 0); } });
+document.querySelector("nav").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; pick = null; viewed = null; draw(); window.scrollTo(0, 0); } });
 function openRecipe(id, date = todayIso()) {
   ui.closed();
   if (date > todayIso()) date = todayIso();
@@ -245,48 +333,69 @@ $("#sheet").addEventListener("click", (e) => {
   if (w) { ui.openCook(w.dataset.weigh, w.dataset.date); return; }
   if (e.target.id === "sheet" || e.target.id === "sheetClose") { ui.closed(); $("#sheet").hidden = true; }
 });
-$("#main").addEventListener("click", async (e) => {
+$("#main").addEventListener("click", (e) => {
   const tk = e.target.closest("[data-lg=take]");
   if (tk) { ui.take(+tk.dataset.i, tk.dataset.date); return; }
+  const go = e.target.closest("[data-go]");
+  if (go) { const d = plusDays(viewed || todayIso(), +go.dataset.go); viewed = d >= todayIso() ? null : d; draw(); return; }
+  const tick = e.target.closest("[data-tick]");
+  if (tick) { ui.tick(viewed || todayIso(), tick.dataset.tick, tick.dataset.id, tick.getAttribute("aria-checked") !== "true"); return; }
+  const add = e.target.closest("[data-add]");
+  if (add) { ui.openAdd(viewed || todayIso(), add.dataset.add); return; }
   const lg = e.target.closest("[data-log]");
-  if (lg) { ui.openMeal(lg.dataset.date, lg.dataset.log); return; }
+  if (lg) { ui.openMeal(lg.dataset.date || viewed || todayIso(), lg.dataset.log); return; }
   const r = e.target.closest("[data-r]");
   if (r) { openRecipe(r.dataset.r, r.dataset.date); return; }
   const b = e.target.closest("[data-day]");
   if (b) { pick = +b.dataset.day; draw(); return; }
   const w = e.target.closest("[data-week]");
-  if (w) { await loadShop(w.dataset.week); draw(); }
+  if (w) { shopWeek = w.dataset.week; draw(); }
 });
 
+$("#addbar").addEventListener("click", (e) => { const b = e.target.closest("[data-add]"); if (b) ui.openAdd(viewed || todayIso(), "", !!b.dataset.scan); });
 $("#main").addEventListener("input", (e) => { if (e.target.id === "find") { find = e.target.value; $("#recs").innerHTML = recipeList(); } });
 $("#main").addEventListener("keydown", (e) => { if (e.target.id === "find" && e.key === "Enter") e.target.blur(); }); // puts the keyboard away
 
 // ticks: shown at once, sent to the Mac; kept here and retried if the phone is offline
-const PEND = "food.phone.pending";
+/** Sends the ticks. Ones made meanwhile stay in the list for the next time. */
 async function flush() {
-  const p = JSON.parse(localStorage.getItem(PEND) || "[]");
-  const left = [];
-  for (const t of p) {
-    try { const r = await fetch("/api/phone/have", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(t) }); if (!r.ok) throw 0; }
-    catch { left.push(t); }
+  for (const t of read(PEND, [])) {
+    const r = await fetch("/api/phone/have", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(t), signal: AbortSignal.timeout(10000) });
+    if (!r.ok && r.status !== 400) throw new Error("no answer"); // 400: never going to be taken
+    keep(PEND, read(PEND, []).filter((x) => JSON.stringify(x) !== JSON.stringify(t)));
   }
-  localStorage.setItem(PEND, JSON.stringify(left));
 }
 $("#main").addEventListener("change", (e) => {
   const k = e.target.dataset.key;
   if (!k) return;
   const sh = S(), x = sh.shopping.find((y) => y.key === k);
   x.have = e.target.checked;
-  if (sh === snap) localStorage.setItem(KEY, JSON.stringify(snap));
-  const p = JSON.parse(localStorage.getItem(PEND) || "[]");
-  p.push({ week: sh.week, key: k, have: x.have });
-  localStorage.setItem(PEND, JSON.stringify(p));
+  keep(WEEKS, weeks);
+  keep(PEND, [...read(PEND, []).filter((t) => t.week !== sh.week || t.key !== k), { week: sh.week, key: k, have: x.have, at: Date.now() }]);
   draw();
-  flush();
+  flush().then(status, () => { if (reached) { reached = false; status(); } });
 });
 
-document.addEventListener("visibilitychange", () => { if (!document.hidden) flush().then(load); });
-load();
+// back on screen: ask the Mac again, and start over on newer files when nothing is open
+let newer = false;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  if (newer && $("#sheet").hidden && !find) { location.reload(); return; }
+  draw(); sync();
+});
+addEventListener("online", sync);
+// still something to send, or no answer yet: a try a minute while it's on screen
+setInterval(() => { if (!document.hidden && (!reached || log.waiting || read(PEND, []).length)) sync(); }, 60 * 1000);
+
+if ("serviceWorker" in navigator) {
+  const first = !navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { newer = !first || newer; });
+  // the scope is this page alone, so the planner next to it always comes from the server
+  navigator.serviceWorker.register("phone-sw.js", { scope: "/food/phone" }).catch(() => { /* works online only */ });
+}
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+draw();
+sync();
 </script>
 </body>
 </html>

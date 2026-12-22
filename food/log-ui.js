@@ -1,22 +1,24 @@
 // The sheets for logging what was really eaten and cooked. The planner and the phone page
 // both use them: each gives a box to draw in and the week's snapshot (phone.js).
-import { SLOTS, ESTIMATES, num, zero, plus, cookId, cookDoc, macrosOf, cookedMacros, itemMacros, mealInfo, snackInfo, dayTotals, suggest, onPlan } from "./log.js";
+import { SLOTS, ESTIMATES, num, zero, plus, cookId, cookDoc, macrosOf, cookedMacros, itemMacros, mealInfo, snackInfo, dayTotals, suggest, onPlan, fitOrders } from "./log.js";
+import { food, looksOff } from "./products.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const r0 = (n) => Math.round(num(n)).toLocaleString("en-GB");
 const plain = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
+const byWeight = (it) => it.unit === "g" || it.unit === "ml"; // counted per gram or ml, shown per 100
 const trim = (n) => String(Math.round(num(n) * 100) / 100);
 
 /** The log's copy in this browser: written here at once, sent to the Mac, retried when it was offline. */
-export function createStore(key, onChange) {
+export function createStore(key, onChange, onSent = () => {}) {
   const read = (k) => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
   let docs = read(key), pend = read(key + ".pending"), last = 0;
   const keep = () => { localStorage.setItem(key, JSON.stringify(docs)); localStorage.setItem(key + ".pending", JSON.stringify(pend)); };
   async function flush() {
     for (const doc of Object.values(pend)) {
       try {
-        const r = await fetch("/api/phone/log", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ doc }) });
+        const r = await fetch("/api/phone/log", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ doc }), signal: AbortSignal.timeout(10000) });
         if (!r.ok && r.status >= 500) continue;
         if (r.ok || r.status === 400 || r.status === 413) { if (pend[doc.id] === doc) delete pend[doc.id]; }
       } catch { return; } // offline: stays for the next time
@@ -30,13 +32,13 @@ export function createStore(key, onChange) {
       last = Math.max(Date.now(), last + 1);
       const d = { ...doc, at: last };
       docs = { ...docs, [d.id]: d }; pend[d.id] = d;
-      keep(); onChange(); flush();
+      keep(); onChange(); flush().then(onSent);
       return d;
     },
     async load() {
       await flush();
       try {
-        const r = await fetch("/api/phone/log", { cache: "no-store" });
+        const r = await fetch("/api/phone/log", { cache: "no-store", signal: AbortSignal.timeout(10000) });
         if (!r.ok) return;
         const next = { ...(await r.json()).docs };
         for (const d of Object.values(pend)) if (!next[d.id] || next[d.id].at < d.at) next[d.id] = d;
@@ -55,14 +57,15 @@ export function gapText(g) {
   if (Math.abs(g.protein) >= 5) bits.push(`${r0(Math.abs(g.protein))} g protein ${g.protein < 0 ? "under" : "over"}`);
   return bits.join(", ") || "level";
 }
-const itemText = (it) => `${it.unit === "g" ? `${trim(it.n)} g ` : num(it.n ?? 1) !== 1 ? `${trim(it.n)} × ` : ""}${it.name}`;
+export const itemText = (it) => `${byWeight(it) ? `${trim(it.n)} ${it.unit} ` : num(it.n ?? 1) !== 1 ? `${trim(it.n)} × ` : ""}${it.name}`;
 export const itemsText = (items) => items.map(itemText).join(", ");
 
 /**
- * o: { box: element the sheet draws in, show(), close(), ctx(): snapshot + {log}, put(doc), today(): iso, openRecipe(id, date) }
+ * o: { box: element the sheet draws in, show(), close(), ctx(): snapshot + {log}, put(doc), today(): iso, openRecipe(id, date),
+ *      products?: {scan(): number or null, lookup(code), save(food)} for scanning barcodes (products.js) }
  */
 export function createLogUI(o) {
-  let view = null; // {kind: "meal"|"snack"|"cook", date, slot, r, find, own}
+  let view = null; // {kind: "meal"|"snack"|"cook"|"add", date, slot, r, find, own}
   const now = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
   const dayOf = (date) => o.ctx().days.find((d) => d.date === date);
   const nice = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
@@ -99,7 +102,7 @@ export function createLogUI(o) {
     const it = (id) => ({ r: id, name: ctx.recipes[id].name, n: 1, ...macrosOf(ctx, id, date) });
     if (x.swap) { o.put({ id: `${date}:${x.slot}`, date, slot: x.slot, state: "else", items: [it(x.swap)] }); return; }
     const old = ctx.log[`${date}:snack`] || {};
-    o.put({ id: `${date}:snack`, date, slot: "snack", items: [...(old.items || []), ...x.add.map(it)], out: [...(old.out || []), ...x.drop] });
+    o.put({ ...old, id: `${date}:snack`, date, slot: "snack", items: [...(old.items || []), ...x.add.map(it)], out: [...(old.out || []), ...x.drop] });
   }
 
   // ---------- picking what was eaten ----------
@@ -110,34 +113,77 @@ export function createLogUI(o) {
       seen.add(it.name); recent.push(it);
     }
     const rec = Object.values(ctx.recipes).filter((r) => r.macros && r.macros.kcal != null).map((r) => ({ r: r.id, name: r.name, ...plus(zero(), r.macros) }));
-    const g = [["Had before", recent.slice(0, 8)], ["Typical portions, estimated", ESTIMATES], ["Your recipes, one portion", rec]];
+    // lunch or dinner out: the orders nearest to the meal they replace
+    const meal = view.slot === "lunch" || view.slot === "dinner" ? mealInfo(ctx, dayOf(view.date), view.slot).planned : null;
+    const chain = (x) => ({ ...x, name: `${x.group.replace(/ UK$/, "")}: ${x.name}` });
+    const fit = meal ? fitOrders(ctx.orders, meal.kcal ? meal : { kcal: 800, protein: 55 }).map(chain) : [];
+    const g = [["Had before", recent.slice(0, 8)], [FIT, fit], ["Typical portions, estimated", ESTIMATES], ["Your recipes, one portion", rec]];
     for (const q of ctx.quick || []) { let x = g.find((y) => y[0] === q.group); if (!x) g.push(x = [q.group, []]); x[1].push(q); }
     return g;
   }
+  const FIT = "Fast food nearest to this meal";
   let shown = []; // what the visible rows stand for
   function rowsHtml() {
     const ctx = o.ctx(), words = plain(view.find).split(/\s+/).filter(Boolean);
     shown = [];
     const html = quickList(ctx).map(([label, list]) => {
       let hits = list.filter((x) => words.every((w) => plain(`${x.name} ${label}`).includes(w)));
-      if (!words.length) { if (label !== "Had before" && !label.startsWith("Typical")) return ""; }
-      hits = hits.slice(0, words.length ? 12 : 24);
+      if (!words.length) { if (label !== "Had before" && label !== FIT && !label.startsWith("Typical")) return ""; }
+      hits = hits.slice(0, words.length ? 40 : 24);
       if (!hits.length) return "";
       return `<h4>${esc(label)}</h4>${hits.map((x) => {
         shown.push(x);
-        const g = x.unit === "g", f = g ? 100 : 1;
-        return `<button type="button" class="lg-row" data-lg="add" data-i="${shown.length - 1}"><span>${esc(x.name)}</span><small>${x.est ? "about " : ""}${r0(x.kcal * f)} kcal · ${r0(x.protein * f)} g${g ? " per 100 g" : ""}</small></button>`;
+        const g = byWeight(x), f = g ? 100 : 1;
+        return `<button type="button" class="lg-row" data-lg="add" data-i="${shown.length - 1}"><span>${esc(x.name)}</span><small>${x.est ? "about " : ""}${r0(x.kcal * f)} kcal · ${r0(x.protein * f)} g${g ? ` per 100 ${x.unit}` : ""}</small></button>`;
       }).join("")}`;
     }).join("");
     return html || `<p class="lg-small">Nothing with that name. Add it with its numbers above.</p>`;
   }
   function picker() {
-    return `<input class="lg-in lg-find" data-lg-in="find" type="search" placeholder="Search food, drinks, ingredients" aria-label="Search food" autocomplete="off" autocorrect="off" value="${esc(view.find || "")}">
+    return `${o.products ? `<button type="button" class="lg-scan" data-lg="scan"><i></i>Scan a barcode</button>` : ""}<input class="lg-in lg-find" data-lg-in="find" type="search" placeholder="Search food, drinks, ingredients" aria-label="Search food" autocomplete="off" autocorrect="off" value="${esc(view.find || "")}">
       <button type="button" class="lg-link" data-lg="own">${view.own ? "Close" : "Not in the list? Enter it yourself"}</button>
       ${view.own ? `<form class="lg-own" data-lg-form="own"><label>What<input class="lg-in" name="name" maxlength="80" required value="${esc(view.find || "")}"></label><div><label>kcal<input class="lg-in" name="kcal" inputmode="decimal" required></label><label>Protein g<input class="lg-in" name="protein" inputmode="decimal"></label><label>Carbs g<input class="lg-in" name="carbs" inputmode="decimal"></label><label>Fat g<input class="lg-in" name="fat" inputmode="decimal"></label></div><p class="lg-small" data-lg-msg></p><button class="lg-btn">Add</button></form>` : ""}
       <div class="lg-rows">${rowsHtml()}</div>`;
   }
-  const itemRows = (ctx, items, date) => items.map((it, i) => { const m = itemMacros(ctx, it, date); return `<div class="lg-item"><div><b>${esc(it.name)}</b><small>${r0(m.kcal)} kcal · ${r0(m.protein)} g protein</small></div><label><input class="lg-in" data-lg-in="n" data-i="${i}" inputmode="decimal" value="${trim(it.n ?? 1)}" aria-label="How much ${esc(it.name)}">${it.unit === "g" ? "g" : "×"}</label><button type="button" class="lg-x" data-lg="del" data-i="${i}" aria-label="Remove ${esc(it.name)}">×</button></div>`; }).join("");
+
+  // ---------- a scanned product: how much of it, or its numbers when nobody has them ----------
+  async function lookUp(code) {
+    const v = view;
+    v.food = { code, state: "wait" }; draw();
+    const r = await o.products.lookup(code);
+    if (view !== v || !v.food || v.food.code !== code) return; // closed meanwhile
+    v.food = { code, ...r }; draw();
+  }
+  async function startScan() {
+    const v = view, code = await o.products.scan();
+    if (code && view === v) lookUp(code);
+  }
+  /** Amounts to tap: [n, label], the first label of each amount kept. */
+  function amounts(f) {
+    const all = [[f.serving, "One serving"], ...(f.pack <= 2500 ? [[f.pack && f.pack / 2, "Half the pack"], [f.pack, "Whole pack"]] : []), [100, ""]];
+    return all.filter(([n], i) => n && all.findIndex((x) => x[0] === n) === i);
+  }
+  function foodHtml() {
+    const x = view.food, f = x.food, back = `<div class="lg-head"><div><h3>${esc(f ? f.name : x.state === "wait" ? "Looking it up…" : x.name || "New product")}</h3><p>Barcode ${esc(x.code)}</p></div><button type="button" class="lg-link" data-lg="unscan">Back</button></div>`;
+    if (x.state === "wait") return back;
+    if (f && !x.edit) {
+      const n = x.n ?? (f.serving || 100), p = (k) => r0(f[k] * 100);
+      return `${back}<p class="lg-small">Per 100 ${f.unit}: ${p("kcal")} kcal · ${p("protein")} g protein · ${p("carbs")} g carbs · ${p("fat")} g fat. ${f.own ? "Your numbers." : "From Open Food Facts."}</p>
+        ${!f.own && looksOff(f) ? `<p class="lg-warn">The calories don't add up from the rest, so check them against the pack.</p>` : ""}
+        <button type="button" class="lg-link" data-lg="fix">Different on the pack? Change it</button>
+        <h4>How much did you have?</h4><div class="lg-chips">${amounts(f).map(([v, t]) => `<button type="button" data-lg="much" data-n="${v}" aria-pressed="${v === n}">${t ? `${t}, ` : ""}${trim(v)} ${f.unit}</button>`).join("")}</div>
+        <form class="lg-much" data-lg-form="much"><label><input class="lg-in" name="n" data-lg-in="much" inputmode="decimal" value="${trim(n)}" aria-label="Amount">${f.unit}</label><span data-lg-sum>${sumText(f, n)}</span><button class="lg-btn">Add</button></form>`;
+    }
+    const why = { missing: "Open Food Facts doesn't have its numbers.", offline: "No internet, so it can't be looked up.", busy: "Open Food Facts isn't answering right now." }[x.state] || "";
+    const v = (k) => (f ? trim(f[k] * 100) : ""), box = (k, label) => `<label>${label}<input class="lg-in" name="${k}" inputmode="decimal" value="${v(k)}"${k === "kcal" ? " required" : ""}></label>`;
+    return `${back}<p class="lg-small">${why} ${why ? "Copy them from the pack once and this phone remembers them." : "Copy the numbers from the pack."}</p>${x.state === "offline" || x.state === "busy" ? `<button type="button" class="lg-link" data-lg="retry">Try again</button>` : ""}
+      <form class="lg-own" data-lg-form="product"><label>What<input class="lg-in" name="name" maxlength="80" required value="${esc(f ? f.name : x.name || "")}"></label>
+      <h4>Per 100 <select class="lg-unit" name="unit" aria-label="Unit">${["g", "ml"].map((u) => `<option${f && f.unit === u ? " selected" : ""}>${u}</option>`).join("")}</select></h4><div>${box("kcal", "kcal")}${box("protein", "Protein g")}${box("carbs", "Carbs g")}${box("fat", "Fat g")}</div><p class="lg-small" data-lg-msg></p><button class="lg-btn">Save</button></form>`;
+  }
+  const sumText = (f, n) => (n > 0 ? `${r0(f.kcal * n)} kcal · ${r0(f.protein * n)} g protein` : "");
+  const typed = (el) => Number(el.value.trim().replace(",", ".") || 0);
+
+  const itemRows = (ctx, items, date) => items.map((it, i) => { const m = itemMacros(ctx, it, date); return `<div class="lg-item"><div><b>${esc(it.name)}</b><small>${r0(m.kcal)} kcal · ${r0(m.protein)} g protein</small></div><label><input class="lg-in" data-lg-in="n" data-i="${i}" inputmode="decimal" value="${trim(it.n ?? 1)}" aria-label="How much ${esc(it.name)}">${byWeight(it) ? it.unit : "×"}</label><button type="button" class="lg-x" data-lg="del" data-i="${i}" aria-label="Remove ${esc(it.name)}">×</button></div>`; }).join("");
   const head = (title, sub) => `<div class="lg-head"><div><h3>${esc(title)}</h3>${sub ? `<p>${esc(sub)}</p>` : ""}</div><button type="button" class="lg-link" data-lg="close">Done</button></div>`;
 
   // ---------- one meal ----------
@@ -148,7 +194,7 @@ export function createLogUI(o) {
     let body = "";
     if (mode === "planned" && r) {
       const x = plus(zero(), m.actual);
-      body = `<h4>How much of it</h4><div class="lg-chips">${[0.5, 0.75, 1, 1.25, 1.5, 2].map((n) => `<button type="button" data-lg="portions" data-n="${n}" aria-pressed="${m.portions === n}">${n === 1 ? "All of it" : `${n}×`}</button>`).join("")}</div><p class="lg-small">${r0(x.kcal)} kcal · ${r0(x.protein)} g protein</p><button type="button" class="lg-link" data-lg="recipe" data-r="${esc(m.id)}">Open the recipe</button>`;
+      body = `<h4>How much of it</h4><div class="lg-chips">${[0.5, 0.75, 1, 1.25, 1.5, 2].map((n) => `<button type="button" data-lg="portions" data-n="${n}" aria-pressed="${m.portions === n}">${n === 1 ? "All of it" : `${n}×`}</button>`).join("")}</div><p class="lg-small">${r0(x.kcal)} kcal · ${r0(x.protein)} g protein</p><button type="button" class="lg-link" data-lg="recipe" data-r="${esc(m.id)}">Open the recipe</button>${m.items.length ? `<h4>And with it</h4><div class="lg-list">${itemRows(ctx, m.items, view.date)}</div>` : ""}<div><button type="button" class="lg-link" data-lg="more">Add something you had with it</button></div>`;
     } else if (mode === "else") {
       const none = !m.items.length;
       body = `${none ? "" : `<h4>You had</h4><div class="lg-list">${itemRows(ctx, m.items, view.date)}</div><p class="lg-small">${r0(m.actual.kcal)} kcal · ${r0(m.actual.protein)} g protein, planned was ${r0(m.planned.kcal)} · ${r0(m.planned.protein)} g</p>${dayCard(view.date)}`}<h4>${none ? "What did you have?" : "Anything else with it?"}</h4>${picker()}`;
@@ -159,6 +205,21 @@ export function createLogUI(o) {
     const ctx = o.ctx(), s = snackInfo(ctx, dayOf(view.date));
     const own = s.ids.map((id) => ctx.recipes[id]).filter(Boolean);
     return `${head(`Snacks, ${nice(view.date)}`)}${own.length ? `<h4>Planned</h4><div class="lg-list">${own.map((r) => { const m = macrosOf(ctx, r.id, view.date); return `<label class="lg-check"><input type="checkbox" data-lg-in="had" data-r="${esc(r.id)}"${s.out.includes(r.id) ? "" : " checked"}><span>${esc(r.name)}<small>${r0(m.kcal)} kcal · ${r0(m.protein)} g protein</small></span></label>`; }).join("")}</div>` : ""}${s.items.length ? `<h4>Extra</h4><div class="lg-list">${itemRows(ctx, s.items, view.date)}</div>` : ""}${dayCard(view.date)}<h4>Add a snack or drink</h4>${picker()}`;
+  }
+
+  // ---------- adding food to a day, straight from the diary ----------
+  /** The meal it's most likely for: by the clock today, unless that one is logged already. */
+  function slotNow(date) {
+    const t = now(), slot = date !== o.today() ? "snack" : t < 660 ? "breakfast" : t < 960 ? "lunch" : t >= 1050 && t < 1320 ? "dinner" : "snack";
+    return slot !== "snack" && o.ctx().log[`${date}:${slot}`] ? "snack" : slot;
+  }
+  /** The planned meal that what's added could replace, or null. */
+  const planned = () => { if (view.slot === "snack") return null; const ctx = o.ctx(), m = mealInfo(ctx, dayOf(view.date), view.slot); return m.state === "planned" && ctx.recipes[m.id] ? { name: ctx.recipes[m.id].name, logged: m.logged } : null; };
+  const beside = () => { const p = planned(); return !!p && (view.beside ?? p.logged); };
+  function addHtml() {
+    const p = planned(), b = beside();
+    const slots = [...SLOTS, "snack"].map((s) => `<button type="button" data-lg="slot" data-k="${s}" aria-pressed="${view.slot === s}">${cap(s)}</button>`).join("");
+    return `${head("Add food", nice(view.date))}<div class="lg-seg">${slots}</div>${p ? `<div class="lg-chips lg-or"><button type="button" data-lg="beside" data-k="" aria-pressed="${!b}">Instead of ${esc(p.name)}</button><button type="button" data-lg="beside" data-k="1" aria-pressed="${b}">As well as it</button></div>` : ""}${picker()}`;
   }
 
   // ---------- real amounts while cooking ----------
@@ -199,20 +260,24 @@ export function createLogUI(o) {
   function draw(keep) {
     if (!view) return;
     const top = o.box.scrollTop;
-    o.box.innerHTML = `<div class="lg">${view.kind === "cook" ? cookHtml() : view.slot === "snack" ? snackHtml() : mealHtml()}</div>`;
+    o.box.innerHTML = `<div class="lg">${view.food ? foodHtml() : view.kind === "add" ? addHtml() : view.kind === "cook" ? cookHtml() : view.slot === "snack" ? snackHtml() : mealHtml()}</div>`;
     o.box.scrollTop = keep ? top : 0;
     o.show();
   }
   const cur = () => { const ctx = o.ctx(); return ctx.log[`${view.date}:${view.slot}`] || {}; };
   function putSlot(x) {
     const base = { id: `${view.date}:${view.slot}`, date: view.date, slot: view.slot };
-    if (view.slot === "snack") o.put({ ...base, items: cur().items || [], out: cur().out || [], ...x });
+    if (view.slot === "snack") o.put({ ...base, items: cur().items || [], out: cur().out || [], had: cur().had || [], ...x });
     else o.put({ ...base, ...x });
   }
-  const setItems = (items) => putSlot(view.slot === "snack" ? { items } : { state: "else", items });
+  // food added next to the planned meal, not instead of it
+  const asPlanned = () => (view.kind === "add" ? beside() : view.mode !== "else" && cur().state === "planned");
+  const setItems = (items) => putSlot(view.slot === "snack" ? { items } : asPlanned() ? { state: "planned", portions: cur().portions ?? 1, items } : { state: "else", items });
   const addItem = (x) => {
-    const { group: _, ...it } = x;
-    setItems([...(cur().items || []), { ...it, n: x.n ?? (x.unit === "g" ? 100 : 1) }]);
+    // an order goes in as its items, so each can be changed
+    const add = (x.of || [x]).map(({ group: _, ...it }) => ({ ...it, n: it.n ?? (byWeight(it) ? 100 : 1) }));
+    setItems([...(cur().items || []), ...add]);
+    if (view.kind === "add") { view = null; o.close(); return; }
     view.find = ""; view.own = false; draw();
   };
 
@@ -229,11 +294,20 @@ export function createLogUI(o) {
     if (k === "state") {
       view.mode = b.dataset.k;
       // "something else" is only saved once there's something in it
-      if (view.mode !== "else") putSlot({ state: view.mode });
+      if (view.mode === "planned") putSlot({ state: "planned", portions: 1, items: cur().state === "planned" ? cur().items || [] : [] });
+      else if (view.mode !== "else") putSlot({ state: view.mode });
       else if (cur().state === "missed") putSlot({ state: "else", items: [] });
     }
-    if (k === "portions") putSlot({ state: "planned", portions: +b.dataset.n });
+    if (k === "portions") putSlot({ state: "planned", portions: +b.dataset.n, items: cur().state === "planned" ? cur().items || [] : [] });
+    if (k === "slot") { view.slot = b.dataset.k; view.beside = undefined; }
+    if (k === "beside") view.beside = !!b.dataset.k;
+    if (k === "more") { view = { kind: "add", date: view.date, slot: view.slot, beside: true }; draw(); return; }
     if (k === "add") { addItem(shown[+b.dataset.i]); return; }
+    if (k === "scan") { startScan(); return; }
+    if (k === "retry") { lookUp(view.food.code); return; }
+    if (k === "unscan") { if (view.food.edit) view.food.edit = false; else view.food = null; draw(); return; }
+    if (k === "fix") { view.food.edit = true; draw(); return; }
+    if (k === "much") view.food.n = +b.dataset.n;
     if (k === "del") setItems((cur().items || []).filter((_, i) => i !== +b.dataset.i));
     if (k === "own") view.own = !view.own;
     if (k === "reset") o.put({ id: cookId(view.date, view.r), date: view.date, r: view.r, gone: true });
@@ -242,6 +316,23 @@ export function createLogUI(o) {
   o.box.addEventListener("submit", (e) => {
     if (!e.target.dataset.lgForm || !view) return;
     e.preventDefault();
+    if (e.target.dataset.lgForm === "much") {
+      const n = typed(e.target.elements.n), { serving: _s, pack: _p, at: _a, own: _o, ...it } = view.food.food;
+      if (!(n > 0 && n < 10000)) { e.target.elements.n.classList.add("bad"); return; }
+      view.food = null;
+      addItem({ ...it, n });
+      return;
+    }
+    if (e.target.dataset.lgForm === "product") {
+      const x = view.food, f = e.target.elements, per100 = Object.fromEntries(["kcal", "protein", "carbs", "fat"].map((k) => [k, typed(f[k])]));
+      const bad = !Object.values(per100).every((n) => n >= 0) || per100.kcal > 950 || per100.protein + per100.carbs + per100.fat > 105;
+      if (!f.name.value.trim() || bad) { e.target.querySelector("[data-lg-msg]").textContent = "Those can't be per 100. Use the per 100 column on the pack."; return; }
+      const old = x.food || {};
+      const made = food({ code: x.code, name: f.name.value, unit: f.unit.value, per100: { ...per100, fibre: (old.fibre || 0) * 100, alcohol: (old.units || 0) * 1000 }, serving: old.serving, pack: old.pack, own: true });
+      view.food = { code: x.code, state: "found", food: o.products.save(made) };
+      draw();
+      return;
+    }
     const f = e.target.elements, v = (k) => Number(f[k].value.trim().replace(",", ".") || 0);
     if (!f.name.value.trim() || !["kcal", "protein", "carbs", "fat"].every((k) => v(k) >= 0) || !(v("kcal") < 10000)) { e.target.querySelector("[data-lg-msg]").textContent = "Numbers only, please."; return; }
     addItem({ name: f.name.value.trim(), kcal: v("kcal"), protein: v("protein"), carbs: v("carbs"), fat: v("fat"), fibre: 0 });
@@ -251,6 +342,7 @@ export function createLogUI(o) {
     const k = e.target.dataset.lgIn;
     if (!view || !k) return;
     if (k === "find") { view.find = e.target.value; o.box.querySelector(".lg-rows").innerHTML = rowsHtml(); }
+    if (k === "much") { view.food.n = typed(e.target); o.box.querySelector("[data-lg-sum]").textContent = sumText(view.food.food, view.food.n); }
     if (k === "amt" || k === "made") { clearTimeout(timer); timer = setTimeout(() => { if (view && view.kind === "cook") saveCook(); }, 400); }
   });
   o.box.addEventListener("change", (e) => {
@@ -273,7 +365,7 @@ export function createLogUI(o) {
     if (k === "had") {
       const out = new Set(cur().out || []);
       if (e.target.checked) out.delete(e.target.dataset.r); else out.add(e.target.dataset.r);
-      putSlot({ out: [...out] }); draw(true);
+      putSlot({ out: [...out], had: (cur().had || []).filter((id) => !out.has(id)) }); draw(true);
     }
   });
   // leaving mid-word: what's typed is still saved
@@ -283,6 +375,15 @@ export function createLogUI(o) {
     openMeal(date, slot) { leave(); view = { kind: "meal", date, slot }; draw(); },
     openCook(r, date) { leave(); view = { kind: "cook", r, date: date > o.today() ? o.today() : date }; draw(); },
     closed: leave,
+    openAdd(date, slot, scanning) { leave(); view = { kind: "add", date, slot: slot || slotNow(date) }; draw(); if (scanning) startScan(); },
+    /** The tick in the diary: eaten, or not. */
+    tick(date, slot, id, on) {
+      const key = `${date}:${slot}`, old = o.ctx().log[key] || {}, base = { ...old, id: key, date, slot };
+      if (slot !== "snack") { o.put(on ? { ...base, state: "planned", portions: old.portions ?? 1, items: old.state === "planned" ? old.items || [] : [] } : { id: key, date, slot, state: "missed" }); return; }
+      const but = (list) => (list || []).filter((x) => x !== id);
+      o.put({ ...base, items: old.items || [], out: on ? but(old.out) : [...but(old.out), id], had: on ? [...but(old.had), id] : but(old.had) });
+    },
+    suggestCard(date) { const day = dayOf(date), h = day && day.meals && !day.meals.off && date === o.today() ? suggestHtml(o.ctx(), date) : ""; return h ? `<div class="lg-day">${h}</div>` : ""; },
     dayCard, take,
     get open() { return !!view; },
   };

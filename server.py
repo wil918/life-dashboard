@@ -10,6 +10,7 @@ browser page cannot see by itself, so the homepage knows which sites to open
 in a new tab instead of in the embedded viewer.
 Only listens on 127.0.0.1, so nothing outside this computer can reach it.
 """
+import hashlib
 import json
 import os
 import re
@@ -238,9 +239,29 @@ class Handler(SimpleHTTPRequestHandler):
     # `tailscale serve` hands requests from your own devices to this server with a *.ts.net
     # Host. Those reach only the food planner's phone page, its files and its routes; everything
     # else (mail, markets, the rest of the dashboard) answers 404 to them.
-    PHONE_PATHS = {("GET", "/food/phone.html"), ("GET", "/api/phone/snapshot"), ("POST", "/api/phone/have"),
-                   ("GET", "/food/log.js"), ("GET", "/food/log-ui.js"), ("GET", "/food/log.css"),
-                   ("GET", "/api/phone/log"), ("POST", "/api/phone/log")}
+    # The phone keeps PHONE_FILES to open offline (food/phone-sw.js): a file the page needs goes here.
+    PHONE_FILES = ("/food/phone.html", "/food/log.js", "/food/log-ui.js", "/food/log.css", "/food/diary.js", "/food/products.js",
+                   "/food/scan.js", "/food/phone.webmanifest", "/food/phone-icon-180.png", "/food/phone-icon-512.png",
+                   "/vendor/zxing-wasm/es/reader/index.js", "/vendor/zxing-wasm/es/share.js",
+                   "/vendor/zxing-wasm/reader/zxing_reader.wasm")
+    PHONE_PATHS = {("GET", p) for p in PHONE_FILES} | {
+        ("GET", "/food/phone-sw.js"), ("GET", "/api/phone/snapshot"), ("POST", "/api/phone/have"),
+        ("GET", "/api/phone/log"), ("POST", "/api/phone/log")}
+
+    def _phone_worker(self):
+        """food/phone-sw.js with the files it keeps, and a version that changes when any of them does."""
+        h = hashlib.sha256()
+        for p in self.PHONE_FILES:
+            with open(os.path.join(ROOT, *p.split("/")), "rb") as f:
+                h.update(hashlib.sha256(f.read()).digest())
+        with open(os.path.join(ROOT, "food", "phone-sw.js"), encoding="utf-8") as f:
+            js = f.read().replace("__FILES__", json.dumps(self.PHONE_FILES), 1).replace("__VERSION__", h.hexdigest()[:16], 1)
+        body = js.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/javascript; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def _phone_host(self):
         for h in ("Host", "X-Forwarded-Host"):
@@ -459,6 +480,9 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         if self._phone_gate("GET"):
+            return
+        if urllib.parse.urlparse(self.path).path == "/food/phone-sw.js":
+            self._phone_worker()
             return
         if self._explore("GET"):
             return

@@ -160,10 +160,31 @@ class PhoneGate(unittest.TestCase):
         finally:
             foodlog.STORE = old
 
+    def test_everything_the_page_needs_offline(self):
+        import re
+        import server
+        files = server.Handler.PHONE_FILES
+        for f in files:
+            self.assertEqual(self.req("GET", f, self.TS)[0], 200, f)
+        # every file the page and its scripts name is on the list, or it wouldn't open offline
+        for f in files:
+            if not f.startswith("/food/") or f.endswith(".png"):
+                continue
+            with open(os.path.join(server.ROOT, f[1:]), encoding="utf-8") as h:
+                text = h.read()
+            for ref in re.findall(r"""(?:from |import\(|new URL\()"(\.[^"]+)"|(?:href|src)=?:? ?"([\w.-]+)\"""", text):
+                path = os.path.normpath(os.path.join("/food", ref[0] or ref[1]))
+                self.assertIn(path, files, f"{f} uses it")
+        st, _, js = self.req("GET", "/food/phone-sw.js", self.TS)
+        self.assertEqual(st, 200)
+        self.assertNotIn(b"__FILES__", js)
+        self.assertRegex(js.decode(), r'food-phone-[0-9a-f]{16}"')
+        self.assertIn(json.dumps(files).encode(), js)
+
     def test_rest_of_dashboard_is_closed(self):
         for method, path in [("GET", "/"), ("GET", "/index.html"), ("GET", "/food/"), ("GET", "/api/mail/digest"),
                              ("GET", "/api/phone/ticks?week=2026-12-13"), ("POST", "/api/phone/send"), ("POST", "/api/phone/snapshot"),
-                             ("GET", "/food/../server.py"), ("HEAD", "/"), ("DELETE", "/api/fashion/tasks/1"), ("GET", "/api/gymgroup/status")]:
+                             ("GET", "/food/../server.py"), ("GET", "/food/app.js"), ("GET", "/vendor/three/three.module.js"), ("HEAD", "/"), ("DELETE", "/api/fashion/tasks/1"), ("GET", "/api/gymgroup/status")]:
             st = self.req(method, path, self.TS, b"{}" if method == "POST" else None)[0]
             self.assertEqual(st, 404, f"{method} {path}")
 

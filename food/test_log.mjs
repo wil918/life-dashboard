@@ -1,6 +1,6 @@
 // node food/test_log.mjs
 import assert from "node:assert/strict";
-import { macrosOf, cookedMacros, mealInfo, dayTotals, gapTo, suggest, cookId } from "./log.js";
+import { macrosOf, cookedMacros, mealInfo, dayTotals, gapTo, suggest, cookId, eatenSoFar, fullTargets } from "./log.js";
 import { planWeek, importExport, importExtras, addDays, isoDate } from "./planner.js";
 import { withExtras } from "./presets.js";
 import { phoneSnapshot } from "./phone.js";
@@ -82,5 +82,33 @@ const doc = (n, slot, x) => ({ [`${D(n)}:${slot}`]: { id: `${D(n)}:${slot}`, dat
 { // the extras file's fast food and drinks
   const q = importExtras({ products: { items: [] }, fast_food: { chain: "Chain", items: [{ name: "Burger", kcal: 500, protein: 25 }] }, drinks: { items: [{ name: "Pint", kcal: 182, units: 2.3 }] } }).quick;
   assert.deepEqual(q.map((x) => [x.group, x.name, x.kcal, x.units]), [["Chain", "Burger", 500, undefined], ["Drinks", "Pint", 182, 2.3]]);
+}
+{ // fast food: every order adds up, and the picks follow the meal they replace
+  const { fastFoodItems, fastFoodOrders } = await import("./fast-food.js");
+  const { fitOrders } = await import("./log.js");
+  for (const x of fastFoodItems()) near(x.protein * 4 + x.carbs * 4 + x.fat * 9 + x.fibre * 2, x.kcal, x.kcal * 0.1 + 6); // no typos in the macros
+  const o = fastFoodOrders();
+  const t = o.find((x) => /3 × Soft Taco/.test(x.name) && /Crunchy/.test(x.name));
+  near(t.kcal, 805); near(t.protein, 61);
+  assert.ok(o.every((x) => x.protein * 4 / x.kcal >= 0.2), "all high in protein");
+  const big = fitOrders(o, { kcal: 800, protein: 60 }), small = fitOrders(o, { kcal: 550, protein: 45 });
+  assert.equal(big.length, 6);
+  assert.ok(small[0].kcal < big[0].kcal);
+}
+{ // the diary: ticked or past meals are eaten, the rest is still planned
+  const day = base.days[2], T = day.date, all = dayTotals(ctx(), day).total.kcal;
+  let e = eatenSoFar(ctx(), day, T, 9 * 60);
+  near(e.eaten.kcal, 0); near(e.ahead.kcal, all);
+  e = eatenSoFar(ctx(), day, T, 12 * 60); near(e.eaten.kcal, 166); // breakfast's time has passed
+  e = eatenSoFar(ctx({ [`${T}:snack`]: { id: `${T}:snack`, had: ["yog"], items: [{ name: "Bar", kcal: 210, n: 1 }] } }), day, T, 9 * 60);
+  near(e.eaten.kcal, 310); near(e.ahead.kcal, all - 100);
+  e = eatenSoFar(ctx(), day, D(3), 0); near(e.eaten.kcal, all); near(e.ahead.kcal, 0);
+  // a snack already ticked can't be left out any more
+  const over = (had) => suggest(ctx({ [`${T}:snack`]: { had, items: [{ name: "Steak", kcal: 600, protein: 60, n: 1 }] } }), T, 1000).options.some((o) => o.drop.includes("yog"));
+  assert.equal(over([]), true); assert.equal(over(["yog"]), false);
+  // something next to the planned meal adds to it, instead of it replaces it
+  const it = { name: "Bread", kcal: 90, n: 2 }, b = (state) => mealInfo(ctx({ [`${T}:breakfast`]: { state, items: [it] } }), day, "breakfast").actual.kcal;
+  near(b("planned"), 346); near(b("else"), 180); near(b("missed"), 0);
+  const t = fullTargets({ kcal: 2671, protein: 167 }); near(t.fat, 89, 0.1); near(t.carbs, 300.5, 0.2);
 }
 console.log("ok");
