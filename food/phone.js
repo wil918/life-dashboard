@@ -1,7 +1,7 @@
 // The planner's week, shaped for the phone: what goes to Reminders and Calendar, and the
 // snapshot the phone page shows. Pure functions; app.js does the sending.
 
-import { DAY_NAMES, addDays, isoDate, isoAt, hm, qtyText, packText } from "./planner.js";
+import { DAY_NAMES, addDays, isoDate, isoAt, hm, qtyText, packText, amountText, stretchFor, stretchMacros } from "./planner.js";
 
 const KINDS = { gym: "Gym", cook: "Cook", shop: "Shop", water: "Water", laundry: "Chores", busy: "Busy", out: "Out", work: "Work", uni: "Uni", class: "Lesson", meal: "Meal" };
 
@@ -34,22 +34,27 @@ export function cookNotes(e, plan, recipes) {
     if (!r) return "";
     const m = e.mult && e.mult[id] != null ? e.mult[id] : 1;
     const ings = (r.ingredients || []).filter((g) => g.unit !== "portion" && !/portion of batch recipe/i.test(g.item))
-      .map((g) => {
-        const q = (Number(g.qty) || 0) * plan.scale * m;
-        return `- ${qtyText({ item: g.item, unit: g.unit, qty: g.unit === "g" || g.unit === "ml" ? Math.round(q / 5) * 5 : Math.round(q * 10) / 10 })} ${g.item}`.replace(/^- +/, "- ");
-      }).join("\n");
+      .map((g) => `- ${amountText(g, plan.scale * m, plan.stretch)}${stretchFor(g, plan.stretch) ? " (all you bought)" : ""}`).join("\n");
     const portions = Math.round(r.servings * m * 10) / 10;
-    return [`${r.name} (${portions} portions)`, ings, steps(r.method).map((x, i) => `${i + 1}. ${x}`).join("\n")].filter(Boolean).join("\n");
+    return [`${r.name} (${portions} portions)`, ings, useByText(r.id, plan), steps(r.method).map((x, i) => `${i + 1}. ${x}`).join("\n")].filter(Boolean).join("\n");
   }).filter(Boolean).join("\n\n");
 }
 
 /** A recipe's own ingredients at this week's portion size: "280g fat free Greek style yogurt, 110g …". */
-export function amountsText(r, scale = 1) {
-  return (r && r.ingredients || []).filter((g) => g.unit !== "portion")
-    .map((g) => {
-      const q = (Number(g.qty) || 0) * scale;
-      return `${qtyText({ item: g.item, unit: g.unit, qty: g.unit === "g" || g.unit === "ml" ? Math.round(q / 5) * 5 : Math.round(q * 10) / 10 })} ${g.item}`.trim();
-    }).join(", ");
+export function amountsText(r, scale = 1, stretch = null) {
+  return (r && r.ingredients || []).filter((g) => g.unit !== "portion").map((g) => amountText(g, scale, stretch)).join(", ");
+}
+
+/** The use-by reminder for a recipe's fresh meat or fish, or "". */
+export function useByText(id, plan) {
+  const d = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+  return ((plan.useBy || {})[id] || []).map((u) => {
+    const Item = u.item[0].toUpperCase() + u.item.slice(1);
+    return `${Item}: check the use-by date on the pack before cooking. ` + (u.late
+      ? `The plan shops on ${d(u.shop)} but cooks this after ${d(u.by)}, so freeze it by its use-by date and move it to the fridge the night before.`
+      : `Shopped for on ${d(u.shop)}, it should be cooked by about ${d(u.by)}. Running late? Freeze it by its use-by date.`)
+      + " Past that date and never frozen: bin it, even if it smells fine.";
+  }).join(" ");
 }
 
 /** "1. Boil. 2. Drain." as steps. Only the next number, after a full stop, starts one: "for the last 2. Drain" is one step. */
@@ -69,7 +74,7 @@ export function dayMeals(plan, recipes) {
   return plan.meals.map((m) => ({
     day: m.day, off: !!m.off, ids: { breakfast: m.breakfast, lunch: m.lunch, dinner: m.dinner, snacks: m.snacks || [] },
     breakfast: name(m.breakfast), lunch: name(m.lunch), dinner: name(m.dinner),
-    snacks: (m.snacks || []).map((id) => { const r = recipes.find((x) => x.id === id); return r ? `${r.name} (${amountsText(r, plan.scale)})` : ""; }).filter(Boolean),
+    snacks: (m.snacks || []).map((id) => { const r = recipes.find((x) => x.id === id); return r ? `${r.name} (${amountsText(r, plan.scale, plan.stretch)})` : ""; }).filter(Boolean),
     pack: plan.pack && plan.pack[m.day] && m.lunch ? plan.pack[m.day] : null,
     missed: Object.keys(m.skipped || {}),
   }));
@@ -150,9 +155,12 @@ export function recipeInfo(r, plan, recipes) {
   const cook = plan.cooks.find((c) => c.recipes.includes(r.id) && !(c.fresh && c.fresh[r.id]));
   const freshCook = plan.cooks.find((c) => c.fresh && c.fresh[r.id]);
   const mult = cook && cook.mult && cook.mult[r.id] != null ? cook.mult[r.id] : 1;
-  const round = (g, q) => (g.unit === "g" || g.unit === "ml" ? Math.round(q / 5) * 5 : Math.round(q * 10) / 10);
   const per = batch ? scale * mult : scale / Math.max(1, Number(r.servings) || 1);
   const ings = [], parts = [];
+  // packs that won't keep are used up, but only by what this week makes
+  const inPlan = !!(cook || freshCook) || plan.meals.some((m) => [m.breakfast, m.lunch, m.dinner, ...(m.snacks || [])].includes(r.id));
+  const stretch = inPlan ? plan.stretch : null;
+  const more = stretchMacros(r, recipes, scale, stretch);
   for (const g of r.ingredients || []) {
     if (g.unit === "portion" || / \(portion of batch recipe\)$/i.test(g.item)) {
       const name = g.item.replace(/ \(portion of batch recipe\)$/i, "");
@@ -160,7 +168,7 @@ export function recipeInfo(r, plan, recipes) {
       parts.push({ id: b ? b.id : null, name, qty: Number(g.qty) || 1 });
       continue;
     }
-    ings.push(`${qtyText({ item: g.item, unit: g.unit, qty: round(g, (Number(g.qty) || 0) * per) })} ${g.item}`.trim());
+    ings.push(amountText(g, per, stretch) + (stretchFor(g, stretch) && batch ? " (all you bought)" : ""));
   }
   const portions = Math.round((Number(r.servings) || 1) * mult * 10) / 10;
   const ev = plan.events.find((e) => e.kind === "meal" && e.recipes && e.recipes[0] === r.id);
@@ -188,9 +196,11 @@ export function recipeInfo(r, plan, recipes) {
   else if (!days.length) made = `Not in this week's plan. ${mins ? `Takes ${mins} min` : "Nothing to make"}${batch ? `, makes ${portions} portions` : ""}.`;
   else made = mins ? `Put together or reheated: ${mins} min.` : "Nothing to make.";
   const mac = r.macros || {};
-  const macros = Object.fromEntries(["kcal", "protein", "carbs", "fat", "fibre"].filter((k) => mac[k] != null).map((k) => [k, Math.round(Number(mac[k]) * scale * (k === "kcal" ? 1 : 10)) / (k === "kcal" ? 1 : 10)]));
+  const macros = Object.fromEntries(["kcal", "protein", "carbs", "fat", "fibre"].filter((k) => mac[k] != null).map((k) => [k, Math.round((Number(mac[k]) * scale + more[k]) * (k === "kcal" ? 1 : 10)) / (k === "kcal" ? 1 : 10)]));
+  const used = (r.ingredients || []).map((g) => stretchFor(g, stretch)).filter(Boolean);
+  const usesUp = used.length ? `Uses the whole pack${used.length > 1 ? "s" : ""} of ${used.map((s) => s.item).join(" and ")}, so portions are a bit bigger${more.kcal >= 5 ? ` (about ${Math.round(more.kcal / 5) * 5} kcal and ${Math.round(more.protein)} g protein more, counted here)` : ""}.` : "";
   const method = steps(r.method);
-  return { id: r.id, name: r.name, meal: r.meal, minutes: mins, batch, portions, made, amountsFor: batch ? "the whole batch" : "one portion", ings, parts, method, macros, scale, days, estimate: !!r.estimate, tweaked: r.tweaked || "" };
+  return { id: r.id, name: r.name, meal: r.meal, minutes: mins, batch, portions, made, amountsFor: batch ? "the whole batch" : "one portion", ings, parts, method, macros, scale, days, estimate: !!r.estimate, tweaked: r.tweaked || "", usesUp, useBy: useByText(r.id, plan) };
 }
 
 /** recipeInfo for the whole library by id: the week's recipes and the ones it doesn't use. */

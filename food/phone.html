@@ -56,6 +56,7 @@
   .sheet h3 { font-size: 19px; margin: 4px 0 4px; display: flex; justify-content: space-between; gap: 10px; }
   .sheet h3 button { border: 0; background: none; font: inherit; font-size: 14px; color: var(--muted); }
   .sheet p { margin: 4px 0; color: #4a4945; font-size: 14px; }
+  .sheet .useby { border-left: 2px solid var(--orange); padding-left: 9px; margin: 10px 0; }
   .sheet ul, .sheet ol { margin: 4px 0; padding-left: 20px; font-size: 15px; } .sheet li { margin-bottom: 4px; }
   .sheet .mac { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); } .sheet .mac b { color: var(--fg); font-size: 16px; }
   .sheet a { color: var(--fg); }
@@ -186,7 +187,8 @@ function openRecipe(id) {
   const i = (snap.recipes || {})[id]; // this week's amounts, also while next week's shopping list is open
   if (!i) return;
   const m = i.macros || {};
-  $("#sheetIn").innerHTML = `<h3><span>${esc(i.name)}</span><button id="sheetClose">Done</button></h3><p>${esc(i.made)}${i.estimate ? " Macros are estimates." : ""}${i.tweaked ? " " + esc(i.tweaked) : ""}</p>
+  $("#sheetIn").innerHTML = `<h3><span>${esc(i.name)}</span><button id="sheetClose">Done</button></h3><p>${esc(i.made)}${i.estimate ? " Macros are estimates." : ""}${i.tweaked ? " " + esc(i.tweaked) : ""}${i.usesUp ? " " + esc(i.usesUp) : ""}</p>
+    ${i.useBy ? `<p class="useby">${esc(i.useBy)}</p>` : ""}
     ${i.days.length ? `<h2>This week</h2><p>${esc(i.days.join(" · "))}</p>` : ""}
     ${m.kcal != null ? `<h2>Per portion</h2><div class="mac"><span><b>${m.kcal}</b> kcal</span>${m.protein != null ? `<span><b>${m.protein}</b> g protein</span>` : ""}${m.carbs != null ? `<span><b>${m.carbs}</b> g carbs</span>` : ""}${m.fat != null ? `<span><b>${m.fat}</b> g fat</span>` : ""}${m.fibre != null ? `<span><b>${m.fibre}</b> g fibre</span>` : ""}</div>` : ""}
     <h2>You need, for ${esc(i.amountsFor)}</h2><ul>${i.parts.map((p) => `<li>${p.qty === 1 ? "1 portion" : p.qty + " portions"} of ${p.id ? `<a href="#" data-open="${esc(p.id)}">${esc(p.name)}</a>` : esc(p.name)}</li>`).join("")}${i.ings.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>

@@ -279,3 +279,5 @@ pre.code { font: 12px/1.4 ui-monospace, Menlo, monospace; background: rgba(0,0,0
 .rc-mac em { font-style: normal; font-size: 10.5px; margin-left: 3px; }
 .rc-steps { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.45; }
 .rc-steps li { margin-bottom: 5px; }
+
+.useby { border-left: 2px solid var(--orange); padding-left: 9px; margin: 10px 0; font-size: 12.5px; }

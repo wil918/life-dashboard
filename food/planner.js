@@ -377,7 +377,7 @@ export function shoppingList(cooks, meals, recipes, scale = 1, staples = [], pro
   const list = [...map.values()].map((x) => {
     const product = products ? findProduct(x.item, products) : null;
     const staple = x.cupboard ? true : product ? !!product.cupboard_staple : isStaple(x.item);
-    return { ...x, qty: roundQty(x.qty, x.unit), for: [...x.for], staple, product };
+    return { ...x, exact: x.qty, qty: roundQty(x.qty, x.unit), for: [...x.for], staple, product };
   });
   // what's left from earlier weeks' packs comes off first
   for (const x of list) {
@@ -516,6 +516,77 @@ export function wasteOf(shopping) {
     items.push({ key: x.key, item: x.item, unit: x.unit, left: x.left, value: Math.round(v * 100) / 100, factor: need > 0 ? Math.min(STRETCH, x.buy / need) : 1, stretched: need > 0 && x.buy / need <= STRETCH });
   }
   return { items, value: Math.round(value * 100) / 100 };
+}
+
+/**
+ * How much more of each ingredient this week's recipes use so a pack that won't keep is
+ * finished: { "salmon fillets|g": { factor: 1.48, buy: 480, ... } }. Only while that stays
+ * within STRETCH. Ticking an item off the list doesn't change it: the pack is still there.
+ */
+export function stretchOf(shopping) {
+  const out = {};
+  for (const x of shopping) {
+    const need = (x.exact ?? x.qty) - (x.fromCarry || 0); // before rounding, so it adds up to the pack
+    if (x.staple || !x.left || !x.product || !(need > 0) || keepsDays(x.product) >= 14) continue;
+    const factor = x.buy / need;
+    if (factor > 1 && factor <= STRETCH) out[x.key] = { factor, buy: x.buy, item: x.item, product: x.product };
+  }
+  return out;
+}
+/** The stretch that applies to one ingredient, if any. */
+export const stretchFor = (g, stretch) => (stretch && stretch[norm(g.item) + "|" + (g.unit || "")]) || null;
+
+/** One ingredient's amount in words at `mult` times the recipe, whole packs used up. */
+export function amountText(g, mult, stretch) {
+  const s = stretchFor(g, stretch), grams = g.unit === "g" || g.unit === "ml";
+  const q = (Number(g.qty) || 0) * mult * (s ? s.factor : 1);
+  return `${qtyText({ item: g.item, unit: g.unit, qty: grams ? Math.round(q / 5) * 5 : Math.round(q * 10) / 10 })} ${g.item}`.trim();
+}
+
+/** What the bigger amounts add to one portion's macros, batch portions in it included. */
+export function stretchMacros(r, recipes, scale, stretch) {
+  const add = { kcal: 0, protein: 0, carbs: 0, fat: 0, fibre: 0 };
+  const from = { kcal: "kcal_kcal", protein: "pro_g", carbs: "carb_g", fat: "fat_g", fibre: "fib_g" };
+  const n = Math.max(1, Number(r.servings) || 1);
+  for (const g of r.ingredients || []) {
+    if (g.unit === "portion" || PORTION.test(g.item || "")) {
+      const b = recipes.find((x) => x !== r && norm(x.name) === norm(String(g.item).replace(PORTION, "")));
+      if (b) { const m = stretchMacros(b, recipes, scale, stretch); for (const k in add) add[k] += m[k] * (Number(g.qty) || 1); }
+      continue;
+    }
+    const s = stretchFor(g, stretch), per = s && s.product.per_100;
+    if (!per || !(g.unit === "g" || g.unit === "ml")) continue;
+    // labels for cooked meat count the cooked weight
+    const y = /^cooked/i.test(s.product.label_basis || "") ? Number(s.product.cooked_yield) || 1 : 1;
+    const extra = ((Number(g.qty) || 0) * scale * (s.factor - 1) * y) / n / 100;
+    for (const k in add) add[k] += extra * (Number(per[from[k]]) || 0);
+  }
+  return add;
+}
+
+/**
+ * Fresh meat and fish: the day it should be cooked or frozen by, counted from the day the
+ * plan shops for it. { recipeId: [{ item, shop, by, late }] }, dates "YYYY-MM-DD"; late when
+ * the plan itself cooks it after that. The date on the pack always wins.
+ */
+export function useByFor(start, shopping, cooks, meals, recipes, shopDayOf) {
+  const out = {};
+  const byId = Object.fromEntries(recipes.map((r) => [r.id, r]));
+  const dayOf = {};
+  const seen = (id, d) => { if (byId[id]) dayOf[id] = Math.min(dayOf[id] ?? 9, d); };
+  for (const c of cooks) for (const id of c.recipes) seen(id, c.day);
+  const cooked = new Set(Object.keys(dayOf));
+  for (const m of meals) for (const id of [m.breakfast, m.lunch, m.dinner]) if (id && !cooked.has(id)) seen(id, m.day);
+  for (const [id, day] of Object.entries(dayOf)) {
+    for (const g of byId[id].ingredients || []) {
+      const x = shopping.find((i) => i.key === norm(g.item) + "|" + (g.unit || ""));
+      const keep = x && x.product && x.product.perishable ? Number(x.product.keeps_days) : 0;
+      if (!keep || keep > 5 || !/^(meat|fish)$/.test(x.aisle)) continue;
+      const shop = shopDayOf(x);
+      (out[id] ||= []).push({ item: x.item, shop: isoDate(addDays(start, shop)), by: isoDate(addDays(start, shop + keep)), late: day > shop + keep });
+    }
+  }
+  return out;
 }
 
 /**
@@ -826,6 +897,8 @@ export function planWeek({ start, week, library, commitments, settings }) {
     if (slot) { b.day = slot.day; events.push({ kind: "water", ...slot, title: `Water: ${b.store}`, store: b.store, bottles: b.bottles, product: b.product }); }
   }
 
+  const useBy = useByFor(start, shopping, cooks, meals, recipes, (x) => (x.store === "Co-op" && topEv ? topEv.day : shop ? shop.day : shopDay));
+
   // laundry, every other week: three trips down, lined up with heading out or coming back
   let laundry = null;
   if (isLaundryWeek(start, week, settings)) {
@@ -866,10 +939,19 @@ export function planWeek({ start, week, library, commitments, settings }) {
     events.push({ kind: "meal", meal: "breakfast", day: m.day, start: st, end: st + mins, title: `Breakfast: ${r.name}`, recipes: [r.id] });
   }
 
+  // what using up the packs adds to an average day
+  const stretch = stretchOf(shopping), stretchAvg = { kcal: 0, protein: 0 };
+  const on = meals.filter((m) => !m.off);
+  for (const m of on) for (const id of [m.breakfast, m.lunch, m.dinner, ...(m.snacks || [])]) {
+    if (!byId[id]) continue;
+    const x = stretchMacros(byId[id], recipes, fplan.scale || 1, stretch);
+    stretchAvg.kcal += x.kcal / on.length; stretchAvg.protein += x.protein / on.length;
+  }
+
   events.sort((a, b) => a.day - b.day || a.start - b.start);
   return {
     events, blocks: blocks.filter((b) => !b.hidden), meals, cooks, shopping, sleep, terms,
-    term, from, fromAt, carry, waste, swaps, dropped, spareDishes, shopped: !!week.bought, leftovers: leftoversOf(shopping, carry), water, laundry, bins, laundryWeek: isLaundryWeek(start, week, settings), presets, preset: fplan, presetAuto: auto, pack: fplan.pack || {},
+    term, from, fromAt, carry, waste, stretch, stretchAvg, useBy, swaps, dropped, spareDishes, shopped: !!week.bought, leftovers: leftoversOf(shopping, carry), water, laundry, bins, laundryWeek: isLaundryWeek(start, week, settings), presets, preset: fplan, presetAuto: auto, pack: fplan.pack || {},
     scale: fplan.scale || 1, missedGym: sessions.length - gym.length, mode,
   };
 }

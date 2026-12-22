@@ -188,7 +188,7 @@ Food at the top picks the week's food plan: the Food project's normal and busy w
 
 ### Shopping in whole packs
 
-With the extras file, every item is bought in whole store packs (Co-op's for Co-op, otherwise Sainsbury's sizes and prices, which the Food project notes Lidl matches; marked * on Lidl lines), and the totals come from those packs. Spare from packs that keep (not perishable, or two weeks or more) comes off the following weeks' lists ("Already in"), following the weeks you shopped from here. Spare that won't keep is used this week: the cook shows the stretched amounts (up to 1.5 times), and "Use it up" suggests single meal swaps, at similar calories, that leave less over.
+With the extras file, every item is bought in whole store packs (Co-op's for Co-op, otherwise Sainsbury's sizes and prices, which the Food project notes Lidl matches; marked * on Lidl lines), and the totals come from those packs. Spare from packs that keep (not perishable, or two weeks or more) comes off the following weeks' lists ("Already in"), following the weeks you shopped from here. Spare that won't keep is used this week: recipes use more of it, up to 1.5 times, so the pack is finished. The recipe card, the cook, the phone page, the calendar notes and the macros all show those amounts, also after the item is ticked off. Recipes with fresh meat or fish also say when to cook or freeze it by (shop day plus how long it keeps; the pack's use-by date wins). For what's still over, "Use it up" suggests single meal swaps, at similar calories, that leave less over.
 
 ### Missed meals
 

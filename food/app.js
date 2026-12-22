@@ -3,12 +3,12 @@
 // task list through the dashboard's /api/fashion/* proxy.
 import {
   planWeek, weekStartOf, isoDate, addDays, hm, toMin, isoAt, importExport, importExtras, isExtras, detectTerms,
-  DAY_NAMES, MEAL_SLOTS, DEFAULT_SETTINGS, WORK, STORE_ORDER, listText, qtyText, packText,
+  DAY_NAMES, MEAL_SLOTS, DEFAULT_SETTINGS, WORK, STORE_ORDER, listText, qtyText, packText, amountText, stretchFor,
 } from "./planner.js";
 import { snapshotBought } from "./planner.js";
 import { withExtras, PACK_TEXT } from "./presets.js";
 import { WATER_PRODUCTS, weekNo } from "./chores.js";
-import { phonePayload, phoneSnapshot, amountsText, recipeInfo } from "./phone.js";
+import { phonePayload, phoneSnapshot, amountsText, recipeInfo, useByText } from "./phone.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -203,7 +203,7 @@ function drawMeals() {
   const byId = Object.fromEntries(allRecipes().map((r) => [r.id, r]));
   const cookDays = new Map(plan.cooks.map((c) => [c.day, c]));
   const pr = plan.preset || {};
-  let html = `<div class="meals-head"><h2>${esc(pr.name || "Week")}</h2><span class="sub">${esc(pr.blurb || "")} Portions ×${plan.scale}, about ${pr.avg ? `${pr.avg.kcal} kcal and ${pr.avg.protein} g protein a day` : "your targets"}.${pr.notes ? " " + esc(pr.notes) : ""} Swap any meal; the shopping list and cooks follow.</span>${Object.keys(w.meals || {}).length ? `<button type="button" class="link" id="resetMeals">Back to the plan</button>` : ""}${startControl()}</div><div class="days">`;
+  let html = `<div class="meals-head"><h2>${esc(pr.name || "Week")}</h2><span class="sub">${esc(pr.blurb || "")} Portions ×${plan.scale}, about ${pr.avg ? `${Math.round(pr.avg.kcal + plan.stretchAvg.kcal)} kcal and ${Math.round(pr.avg.protein + plan.stretchAvg.protein)} g protein a day${plan.stretchAvg.kcal >= 5 ? ` (${Math.round(plan.stretchAvg.kcal)} kcal of it from using up whole packs)` : ""}` : "your targets"}.${pr.notes ? " " + esc(pr.notes) : ""} Swap any meal; the shopping list and cooks follow.</span>${Object.keys(w.meals || {}).length ? `<button type="button" class="link" id="resetMeals">Back to the plan</button>` : ""}${startControl()}</div><div class="days">`;
   for (const m of plan.meals) {
     const o = (w.meals || {})[m.day] || {};
     const cook = cookDays.get(m.day);
@@ -222,7 +222,7 @@ function drawMeals() {
       const moved = m.pushed && m.pushed[s] ? ` <i class="pack" title="Moved from an earlier missed meal">moved</i>` : "";
       html += `<div class="slot"><span>${s}${tag}${moved}</span><div class="mrow">${recipeSelect(m.day, s, m[s], s in o)}${m[s] ? `<button type="button" class="x" data-skip="${m.day}:${s}" title="Didn't have it (ate out, or something else)">×</button>` : ""}</div></div>`;
     }
-    html += `<div class="snacks">${(m.snacks || []).map((id) => byId[id] ? `<span class="snack" data-recipe="${esc(id)}" title="Open the recipe">${esc(byId[id].name)} <small>${esc(amountsText(byId[id], plan.scale))}</small></span>` : "").join(" · ")}</div>`;
+    html += `<div class="snacks">${(m.snacks || []).map((id) => byId[id] ? `<span class="snack" data-recipe="${esc(id)}" title="Open the recipe">${esc(byId[id].name)} <small>${esc(amountsText(byId[id], plan.scale, plan.stretch))}</small></span>` : "").join(" · ")}</div>`;
     const a = ate[isoDate(addDays(start, m.day))], t = lib.targets || {};
     if (a && a.kcal != null) {
       const pct = t.kcal ? Math.round((a.kcal / t.kcal) * 100) : null;
@@ -304,7 +304,7 @@ function drawShopping() {
     const spare = list.filter((x) => x.bought && x.left > 0 && !x.extra);
     html = (extra.length ? `<li class="store"><b>Still to get</b><span>the plan changed since</span></li>` + extra.map(row).join("") : "") +
       `<li class="store"><b>Bought</b><span>${list.filter((x) => x.bought).length} items</span></li>` +
-      (spare.length ? spare.map((x) => `<li class="covered"><span class="q">${esc(qtyText({ ...x, qty: Math.round(x.left) }))}</span><span class="it">${esc(x.item)} spare<small>${plan.waste.items.some((i) => i.key === x.key && i.stretched) ? "use it all this week: bigger portions" : plan.leftovers[x.key] ? "keeps for next week" : "won't keep past this week"}</small></span></li>`).join("") : `<li class="covered"><span class="it">All of it gets used.</span></li>`);
+      (spare.length ? spare.map((x) => `<li class="covered"><span class="q">${esc(qtyText({ ...x, qty: Math.round(x.left) }))}</span><span class="it">${esc(x.item)} spare<small>${plan.stretch[x.key] ? "the recipes use it: bigger portions" : plan.leftovers[x.key] ? "keeps for next week" : "won't keep past this week"}</small></span></li>`).join("") : `<li class="covered"><span class="it">All of it gets used.</span></li>`);
     if (plan.spareDishes.length) {
       const byId = Object.fromEntries(allRecipes().map((r) => [r.id, r]));
       html += `<li class="store"><b>Spare meals</b><span>from missed ones</span></li>` + plan.spareDishes.map((x) => `<li class="covered"><span class="it">${esc(byId[x.id]?.name || "")}<small>${x.fellOff ? "the last one after moving the rest along: freeze it if it freezes" : `missed ${DAY_NAMES[x.day]} ${x.slot}: freeze it, or use "Eat it later in the week"`}</small></span></li>`).join("");
@@ -327,7 +327,7 @@ function row(x) {
   const notes = [];
   if (x.packs) {
     notes.push(`need ${amt(x.need ?? x.qty)}${x.fromCarry ? `, ${amt(x.fromCarry)} already in` : ""}`);
-    if (x.left > 0) notes.push(w ? (w.stretched ? "use it all this week: bigger portions" : `${amt(w.left)} spare`) : `${amt(x.left)} kept for next week`);
+    if (x.left > 0) notes.push(plan.stretch[x.key] ? "recipes use the whole pack" : w ? `${amt(w.left)} spare` : `${amt(x.left)} kept for next week`);
   } else if (x.fromCarry) notes.push(`${amt(x.fromCarry)} already in`);
   const price = x.price ? `<em>${gbp(x.price)}${x.priceGuess ? "*" : ""}</em>` : "";
   const q = x.packs ? `${x.packs} × ${packText(x)}` : qtyText(x);
@@ -415,13 +415,10 @@ function drawDetail() {
       const r = byId[id];
       const m = e.mult && e.mult[id] != null ? e.mult[id] : 1;
       const ings = (r.ingredients || []).filter((g) => g.unit !== "portion" && !/portion of batch recipe/i.test(g.item)).map((g) => {
-        const key = g.item.toLowerCase().replace(/\([^)]*\)/g, "").replace(/\s+/g, " ").trim() + "|" + (g.unit || "");
-        const w = plan.waste.items.find((i) => i.key === key && i.stretched);
-        const q = (Number(g.qty) || 0) * plan.scale * m * (w ? w.factor : 1);
-        return `<li>${esc(qtyText({ item: g.item, unit: g.unit, qty: g.unit === "g" || g.unit === "ml" ? Math.round(q / 5) * 5 : Math.round(q * 10) / 10 }))} ${esc(g.item)}${w ? " <i>(all you bought)</i>" : ""}</li>`;
+        return `<li>${esc(amountText(g, plan.scale * m, plan.stretch))}${stretchFor(g, plan.stretch) ? " <i>(all you bought)</i>" : ""}</li>`;
       }).join("");
       const portions = Math.round(r.servings * m * 10) / 10;
-      return `<details><summary>${esc(r.name)} <span>${r.minutes} min · ${portions} portion${portions === 1 ? "" : "s"}${e.fresh && e.fresh[id] ? " · for packed lunches" : ""}</span></summary><ul class="ings">${ings}</ul><p>${esc(r.method).replace(/ (\d+)\. /g, "<br>$1. ")}</p><button type="button" class="link" data-recipe="${esc(id)}">Full recipe card</button></details>`;
+      return `<details><summary>${esc(r.name)} <span>${r.minutes} min · ${portions} portion${portions === 1 ? "" : "s"}${e.fresh && e.fresh[id] ? " · for packed lunches" : ""}</span></summary><ul class="ings">${ings}</ul>${useByText(id, plan) ? `<p class="useby">${esc(useByText(id, plan))}</p>` : ""}<p>${esc(r.method).replace(/ (\d+)\. /g, "<br>$1. ")}</p><button type="button" class="link" data-recipe="${esc(id)}">Full recipe card</button></details>`;
     }).join("");
   } else if (e.kind === "shop") {
     const st = e.store === "Co-op" ? ["Co-op"] : ["Lidl", "Sainsbury's", undefined];
@@ -547,7 +544,8 @@ function openCard(id) {
   const pct = (k) => (t[k] && m[k] != null ? ` <em>${Math.round((m[k] / t[k]) * 100)}% of the day</em>` : "");
   $("#recipeCard").innerHTML = `<div class="rc-in" role="dialog" aria-label="${esc(i.name)}">
     <div class="panel-head"><h2>${esc(i.name)}</h2><button type="button" class="link" id="closeCard">Close</button></div>
-    <p class="sub">${esc(i.made)}${i.estimate ? " Macros are estimates." : ""}${i.tweaked ? " " + esc(i.tweaked) : ""}</p>
+    <p class="sub">${esc(i.made)}${i.estimate ? " Macros are estimates." : ""}${i.tweaked ? " " + esc(i.tweaked) : ""}${i.usesUp ? " " + esc(i.usesUp) : ""}</p>
+    ${i.useBy ? `<p class="useby">${esc(i.useBy)}</p>` : ""}
     ${i.days.length ? `<h3>This week</h3><p class="sub">${esc(i.days.join(" · "))}</p>` : ""}
     ${Object.keys(m).length ? `<h3>Per portion (×${i.scale})</h3><div class="rc-mac">${m.kcal != null ? `<span><b>${m.kcal}</b> kcal${pct("kcal")}</span>` : ""}${m.protein != null ? `<span><b>${m.protein}</b> g protein${pct("protein")}</span>` : ""}${m.carbs != null ? `<span><b>${m.carbs}</b> g carbs</span>` : ""}${m.fat != null ? `<span><b>${m.fat}</b> g fat</span>` : ""}${m.fibre != null ? `<span><b>${m.fibre}</b> g fibre</span>` : ""}</div>` : ""}
     <h3>You need, for ${esc(i.amountsFor)}</h3>

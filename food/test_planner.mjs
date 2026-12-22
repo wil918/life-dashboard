@@ -368,7 +368,7 @@ assert.equal(crowd({ ...DEFAULT_SETTINGS, busyness: own }, 1, 840, 900), crowd(D
   assert.equal(pay.reminders.length, lines.filter((x) => !x.have).length);
   assert.ok(pay.events.some((e) => e.title.startsWith("Gym: ")), "gym sessions go to the calendar");
   const cook = pay.events.find((e) => /Big pot chilli/.test(e.notes || ""));
-  assert.ok(cook && /- 1\.3 kg 5% fat beef mince/.test(cook.notes), "a cook carries its amounts");
+  assert.ok(cook && /- 1\.5 kg 5% fat beef mince \(all you bought\)/.test(cook.notes), "a cook carries its amounts, whole packs used");
   const meals = pay.events.filter((e) => e.allDay);
   assert.equal(meals.length, 7); assert.match(meals[0].start, /^\d{4}-\d\d-\d\d$/);
   assert.ok(pay.events.every((e) => /^\d{4}-\d\d-\d\d(T\d\d:\d\d(:\d\d)?)?$/.test(e.start) && e.end > e.start));
@@ -455,5 +455,29 @@ assert.equal(crowd({ ...DEFAULT_SETTINGS, busyness: own }, 1, 840, 900), crowd(D
     assert.equal(qtyText(lemon), "2", "half a lemon each, x1.4, in whole lemons");
     assert.ok(list.filter((x) => /cumin|paprika|chilli powder/.test(x.item)).every((x) => x.staple), "spices are only a cupboard check");
   }
+}
+
+// ---------- the whole pack goes in: 324 g needed, 480 g bought ----------
+{
+  const { recipeInfo, cookNotes } = await import("./phone.js");
+  const salmon = { key: "salmon", name: "Salmon fillets", perishable: true, keeps_days: 3, label_basis: "raw", cooked_yield: 1, per_100: { kcal_kcal: 232, pro_g: 23, carb_g: 0, fat_g: 15.3, fib_g: 0 }, sainsburys: { pack_g_or_ml: 480, price_gbp: 9.75 }, coop: null, lidl: "stocked" };
+  const recipes = [{ id: "tb", name: "Salmon tray", minutes: 30, servings: 2, meal: "dinner", ingredients: [g("salmon fillets", 240, "g", "meat"), g("olive oil", 10, "g", "dry")], method: "1. Roast.", macros: { kcal: 512, protein: 37.7 } }];
+  const plans = (day) => ({ normal: { scale: 1.35, cooks: [{ day, recipes: ["tb"] }], days: [0, 1, 2, 3, 4, 5, 6].map((d) => ({ day: d, dinner: d === day || d === day + 1 ? "tb" : null, snacks: [] })) } });
+  const run = (day, week = {}) => planWeek({ start, week: { busy: false, preset: "normal", ...week }, library: { recipes, plans: plans(day), gym: {}, staples: ["olive oil"], products: [salmon] }, commitments: [], settings, noSwaps: true });
+  const card = (p) => recipeInfo(recipes[0], p, recipes);
+  const p = run(2), key = "salmon fillets|g";
+  assert.equal(p.shopping.find((x) => x.key === key).buy, 480);
+  assert.equal(card(p).ings[0], "480g salmon fillets (all you bought)");
+  assert.equal(card(p).ings[1], "15g olive oil", "only the pack that won't keep grows");
+  assert.match(cookNotes(p.events.find((e) => e.kind === "cook"), p, recipes), /- 480g salmon fillets \(all you bought\)/);
+  assert.equal(card(p).macros.kcal, Math.round(512 * p.scale + 2.32 * (480 - 240 * p.scale) / 2), "the extra salmon is counted");
+  assert.match(card(p).usesUp, /whole pack of salmon fillets/);
+  // ticked off, or bought: the pack is still there to use
+  assert.match(card(run(2, { have: { [key]: true } })).ings[0], /^480g/);
+  assert.match(card(run(2, { bought: snapshotBought(p.shopping) })).ings[0], /^480g/);
+  // use by: 3 days from Saturday's shop is Tuesday; a Wednesday cook needs the freezer
+  assert.equal(p.useBy.tb[0].late, false); assert.equal(p.useBy.tb[0].by, isoDate(addDays(start, 2)));
+  assert.match(card(p).useBy, /check the use-by date/);
+  assert.equal(run(3).useBy.tb[0].late, true); assert.match(card(run(3)).useBy, /freeze it by its use-by date and move it to the fridge the night before/);
 }
 console.log("ok");
