@@ -44,7 +44,7 @@ function openEdit(title, fields, onSave, onDelete) {
     if (x.type === "checks")
       return `${lab}<div class="cat-checks">${x.options.length ? x.options.map(([v, l]) => `<label><input type="checkbox" name="${x.name}" value="${esc(v)}" ${x.value.includes(v) ? "checked" : ""}>${esc(l)}</label>`).join("") : '<span class="sub">None yet</span>'}</div></label>`;
     if (x.type === "textarea") return `${lab}<textarea name="${x.name}" rows="3">${esc(x.value)}</textarea></label>`;
-    return `${lab}<input name="${x.name}" type="${x.type || "text"}" value="${esc(x.value)}" ${x.step ? `step="${x.step}"` : ""}></label>`;
+    return `${lab}<input name="${x.name}" type="${x.type || "text"}" value="${esc(x.value)}" ${x.step ? `step="${x.step}"` : ""} ${x.required ? "required" : ""}></label>`;
   }).join("") + `<div class="row">${onDelete ? '<button type="button" class="ghost danger" data-act="del" style="margin-right:auto">Delete</button>' : ""}<button type="button" class="ghost" data-act="cancel">Cancel</button><button value="ok">Save</button></div>`;
   const d = $("#editDialog");
   f.onclick = (e) => {
@@ -129,6 +129,93 @@ $("#subList").onclick = (e) => {
     { name: "notes", label: "Notes", type: "textarea", value: s.notes },
   ], (v) => { Object.assign(s, v, { cost: +v.cost, active: v.active === "1" }); save(); renderSubs(); },
   () => { db.subs = db.subs.filter((x) => x !== s); save(); renderSubs(); });
+};
+
+// ---------- subscriptions found in email ----------
+// The mail service (mail/subscriptions.py) reads receipts and renewals with the model on this Mac.
+// Each service it finds waits here until it's added or dismissed. Nothing shows without a mail account.
+const found = { data: null, showDismissed: false, timer: null };
+async function loadFound() {
+  clearTimeout(found.timer);
+  const q = db.subs.map((s) => "tracked=" + encodeURIComponent(s.name)).join("&");
+  try {
+    const r = await fetch("/api/mail/subscriptions?" + q);
+    found.data = r.ok ? await r.json() : null;
+  } catch { found.data = null; }
+  renderFound();
+  found.timer = setTimeout(loadFound, found.data?.scan.running ? 3000 : 60000);
+}
+const inCurrency = (n, c) => { try { return new Intl.NumberFormat(undefined, { style: "currency", currency: c }).format(n); } catch { return `${n} ${c}`; } };
+const sameCurrency = (s) => !s.currency || s.currency === (db.settings.currency || "GBP");
+function foundNext(s) { // the email's own date, or one billing period after the last payment
+  let next = s.next_date;
+  if (!next && s.last_paid && s.cycle) next = addCycle(s.last_paid, s.cycle);
+  while (next && s.cycle && next < todayISO()) next = addCycle(next, s.cycle);
+  return next && next >= todayISO() ? next : "";
+}
+const foundComplete = (s) => s.amount && sameCurrency(s) && s.cycle && foundNext(s);
+function foundRow(s, dismissed) {
+  const next = foundNext(s);
+  const facts = [
+    s.amount ? inCurrency(s.amount, s.currency || db.settings.currency || "GBP") + (s.cycle ? " " + s.cycle : "") : s.cycle || "",
+    next ? (s.kind === "trial" ? "trial ends " : "next ") + fmtDate(next) : "",
+    s.account_label,
+  ].filter(Boolean).map(esc).join(" · ");
+  const day = new Date(s.sent_at).toLocaleDateString("en-CA");
+  return `<div class="row-item" data-key="${esc(s.key)}"><div class="main"><div class="title">${esc(s.name)}</div>
+      <div class="sub">${facts}</div>
+      <div class="sub">From “${esc(s.subject)}”, ${fmtDate(day)}${s.similar_to ? `. You already track ${esc(s.similar_to)}.` : ""}</div></div>
+    ${dismissed ? '<button class="ghost" data-act="restore">Put back</button>'
+      : `<button data-act="add">${foundComplete(s) ? "Add" : "Check and add"}</button><button class="ghost" data-act="dismiss">Dismiss</button>`}</div>`;
+}
+function renderFound() {
+  const d = found.data, el = $("#subFound");
+  if (!d || !d.accounts) { el.innerHTML = ""; return; }
+  const sc = d.scan;
+  const status = sc.running ? (sc.total ? `Reading email ${Math.min(sc.done + 1, sc.total)} of ${sc.total}` : "Searching your inboxes")
+    : sc.errors.length ? sc.errors.join(" ")
+    : sc.left ? `${sc.left} older emails still to read. Press the button again to carry on.`
+    : sc.last ? `Past year checked ${fmtDate(new Date(sc.last).toLocaleDateString("en-CA"))}` : "";
+  const list = (items, dismissed) => items.length ? `<div class="list">${items.map((s) => foundRow(s, dismissed)).join("")}</div>` : "";
+  if (!d.dismissed.length) found.showDismissed = false;
+  el.innerHTML = `<div class="found-head"><h2>Found in your email</h2><span class="sub ${sc.errors.length ? "bad" : ""}">${esc(status)}</span>
+      ${d.dismissed.length ? `<button class="ghost" data-act="dismissed">${found.showDismissed ? "Hide" : "Show"} dismissed (${d.dismissed.length})</button>` : ""}
+      <button class="ghost" data-act="scan" ${sc.running ? "disabled" : ""}>Look through the past year</button></div>
+    ${list(d.suggestions, false)}${found.showDismissed ? list(d.dismissed, true) : ""}`;
+}
+async function decideFound(s, decision) {
+  try {
+    const r = await fetch(`/api/mail/subscriptions/decide?key=${encodeURIComponent(s.key)}&decision=${decision}`, { method: "POST" });
+    if (!r.ok) throw new Error();
+  } catch { alert("Couldn't save that. Is the dashboard server running?"); }
+  loadFound();
+}
+function addFound(s, v) {
+  db.subs.push({ id: uid(), name: v.name.trim() || s.name, cost: +v.cost, cycle: v.cycle, next: v.next, category: "", account: v.account.trim(), active: true });
+  save(); renderSubs(); decideFound(s, "added");
+}
+$("#subFound").onclick = async (e) => {
+  const act = e.target.dataset.act; if (!act) return;
+  if (act === "dismissed") { found.showDismissed = !found.showDismissed; return renderFound(); }
+  if (act === "scan") {
+    try { await fetch("/api/mail/subscriptions/scan", { method: "POST" }); } catch { /* loadFound clears the section */ }
+    return loadFound();
+  }
+  const key = e.target.closest("[data-key]").dataset.key;
+  const s = [...found.data.suggestions, ...found.data.dismissed].find((x) => x.key === key);
+  if (act === "dismiss") return decideFound(s, "dismissed");
+  if (act === "restore") return decideFound(s, "");
+  const v = { name: s.name, cost: s.amount, cycle: s.cycle, next: foundNext(s), account: s.account_label || "" };
+  if (foundComplete(s)) return addFound(s, v);
+  const cur = db.settings.currency || "GBP";
+  const cost = s.amount && !sameCurrency(s) ? `Cost in ${cur} (the email says ${inCurrency(s.amount, s.currency)})` : "Cost";
+  openEdit("Add subscription", [
+    { name: "name", label: "Name", value: v.name, required: true },
+    { name: "cost", label: cost, type: "number", step: "0.01", value: sameCurrency(s) ? v.cost : "", required: true },
+    { name: "cycle", label: v.cycle ? "Billing cycle" : "Billing cycle (the email doesn't say)", type: "select", value: v.cycle || "monthly", options: [["weekly", "Weekly"], ["monthly", "Monthly"], ["yearly", "Yearly"]] },
+    { name: "next", label: "Next renewal", type: "date", value: v.next, required: true },
+    { name: "account", label: "Paid with / account", value: v.account },
+  ], (x) => addFound(s, x));
 };
 
 // ---------- to-dos (shared with the fashion reference tool) ----------
@@ -535,7 +622,7 @@ $("#importInput").onchange = async (e) => {
 };
 
 function renderAll() { renderSubs(); renderTodos(); renderHabits(); renderSeries(); }
-loadTodos();
+loadTodos(); loadFound();
 // Keep tabs in sync if the same page is open twice (e.g. homepage viewer + own tab).
 addEventListener("storage", (e) => { if (e.key === KEY) { db = Object.assign(defaults(), JSON.parse(e.newValue)); renderAll(); } });
 showTab(); renderAll();

@@ -101,6 +101,8 @@ class _Text(html.parser.HTMLParser):
             self.skip += 1
         elif tag in ("br", "p", "div", "tr", "li", "h1", "h2", "h3"):
             self.out.append("\n")
+        elif tag in ("td", "th"):
+            self.out.append(" ")     # or a table's "Premium" and "11.99" run together
 
     def handle_endtag(self, tag):
         if tag in self.SKIP and self.skip:
