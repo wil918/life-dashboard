@@ -76,6 +76,15 @@ A model running on this Mac sorts new mail into Needs a reply, Dates and deadlin
 - "Draft reply" on any open email: the local model suggests a reply, you edit it, and "Save to Drafts" puts it in that inbox's Drafts folder. Nothing is ever sent from the dashboard.
 - Optional in `mail/digest.json`: `"my_name": "..."` (sign-off) and `"reply_tone": "friendly, brief"`.
 - Tests: `python3 -m unittest mail/test_outlook_drafts.py`
+
+## Subscriptions from email (step 7)
+The Subscriptions tab on the trackers page suggests subscriptions found in your receipts, renewals and free trials. Add one, or dismiss it.
+- New mail is checked after each sync. "Look through the past year" searches every Gmail and iCloud account (archived mail too) for receipt and renewal subjects and reads up to 250 of them; press it again to carry on. It takes a few seconds per email, and Outlook is only covered for new mail.
+- The model on this Mac reads each email. Only the name, amount, billing period, dates and subject line are kept, in `mail/data/mail.db`.
+- An amount is only used if that number is written in the email. If the price, period or date is missing, or the price is in another currency, "Check and add" asks you for it.
+- A subscription drops off the list if it was cancelled or its emails stopped.
+- Try the real model on made-up emails: `python3 mail/try_subscriptions.py`. Tests: `python3 -m unittest mail/test_subscriptions.py`.
+
 ## Mail alerts
 
 Mark a sender important (open one of their emails and choose "Mark sender important", or add an address or a whole `@domain` in the Alerts card on the Mail page) and your Mac shows a notification when they email. Mail is checked every 5 minutes while `server.py` runs, and each email notifies once. At 8:00, 13:00 and 18:00 a digest notification sums up what needs a reply, upcoming dates and money items, and is skipped when there's nothing.
