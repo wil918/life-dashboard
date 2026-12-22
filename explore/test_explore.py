@@ -434,6 +434,53 @@ class CompanionTest(Base):
         exploreai.chat({"conversation_id": out["conversation_id"], "message": "add burnishing"}, model=quick, thinker=thinker)
         self.assertEqual(thinker.seen, [])
 
+    def test_never_a_blank_reply(self):
+        p = self.project()
+        start = {"role": "project", "entity_type": "project", "entity_id": p["id"], "message": "yes"}
+        plan = {"content": "", "tool_calls": [{"function": {"name": "propose_breakdown", "arguments": {
+            "stages": [{"title": "Scan", "tasks": [{"title": "Test scan"}]}]}}}]}
+        blank = {"content": "", "tool_calls": []}
+        # the slow plan comes back empty, or fails: the quick one is used
+        def broken(msgs, tools):
+            raise TimeoutError()
+        for thinker in (fake_model([blank]), broken):
+            out = exploreai.chat(start, model=fake_model([plan, {"content": "Here's a plan."}]), thinker=thinker)
+            self.assertEqual([x["kind"] for x in out["proposals"]], ["breakdown"])
+            self.assertEqual(out["reply"], "Here's a plan.")
+        # an empty reply is tried again, then owned up to
+        model = fake_model([blank, {"content": "Start with a test scan."}])
+        out = exploreai.chat(start, model=model)
+        self.assertEqual(out["reply"], "Start with a test scan.")
+        self.assertIn("Your last reply was empty", model.seen[1][-1]["content"])
+        out = exploreai.chat(start, model=fake_model([blank, blank]))
+        self.assertIn("empty answer twice", out["reply"])
+        # blanks saved by the older version are neither shown nor sent back
+        exploreai._add_message(out["conversation_id"], "assistant", "")
+        svc.db().commit()
+        self.assertTrue(all(m["content"] for m in exploreai.conversation(out["conversation_id"])["messages"]))
+        model = fake_model([{"content": "Hello."}])
+        exploreai.chat({"conversation_id": out["conversation_id"], "message": "hello"}, model=model)
+        self.assertTrue(all(m["content"] for m in model.seen[0]))
+
+    def test_yes_to_an_offer_gets_the_suggestion(self):
+        p = self.project()
+        offer = "Would you like me to suggest the first stage and its tasks?"
+        out = exploreai.chat({"role": "project", "entity_type": "project", "entity_id": p["id"], "message": "A 3D gallery"},
+                             model=fake_model([{"content": offer}]))
+        checks = []
+
+        def check(msgs):
+            checks.append(msgs[0]["content"])
+            return {"content": "YES" if "New reply:" in checks[-1] else "NO"}
+        thinker = fake_model([{"content": "", "tool_calls": [{"function": {"name": "propose_breakdown", "arguments": {
+            "stages": [{"title": "Scan", "tasks": [{"title": "Test scan"}]}]}}}]}, {"content": "Here's a plan."}])
+        out = exploreai.chat({"conversation_id": out["conversation_id"], "message": "Yes"},
+                             model=fake_model([{"content": offer}]), thinker=thinker, check=check)
+        self.assertIn("Assistant before: " + offer, checks[0])
+        self.assertIn("don't offer it again", thinker.seen[0][-1]["content"])
+        self.assertEqual([x["kind"] for x in out["proposals"]], ["breakdown"])
+        self.assertEqual(out["reply"], "Here's a plan.")
+
     def test_resources_never_keep_made_up_links(self):
         model = fake_model([{"content": "", "tool_calls": [{"function": {"name": "propose_resource", "arguments": {
             "title": "Ladder Stitch Masterclass", "kind": "video", "author": "Leather Joe", "url": "https://youtu.be/fake123",

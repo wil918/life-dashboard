@@ -33,6 +33,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "assistant"))
 ROLES = ("idea", "learning", "project", "unblock", "review", "general")
 MAX_ROUNDS = 4
 MAX_HISTORY = 16
+# The tool list and instructions alone are about 4,000 tokens and a project's data can be as much again. In the
+# assistant's default 8,192 that left no room to think: the model stopped mid-thought and returned an empty reply.
+MIN_CTX = 16384
 
 
 def _assist():
@@ -828,6 +831,10 @@ an assumption or general knowledge rather than from the user's data or a source.
 author, say it is your explanation, not the original text, and encourage reading the original.
 Current mode: {mode} ({'university term: keep things light, at most one or two small practices, no new ambitious work' if mode == 'term' else 'more time for longer sessions and new projects' if mode == 'break' else 'custom'}).
 
+When the user asks for a suggestion or a plan, or says yes to something you offered, do it in this reply by calling
+the propose_ tool. Never ask whether they would like you to suggest it: the card is already optional. Ask questions
+only for facts you can't plan without, all in one go and once only; for anything else make a sensible assumption and
+say what it is. Something the user put on hold stays out of the plan.
 You cannot change anything yourself. Use the propose_ tools to suggest changes; each becomes a card the user accepts
 or rejects. Never say a change is done; say you have suggested it. Do not propose more than a few things at once.
 When the user asks to add something to a project that already exists (tasks, tools, materials), use propose_tasks,
@@ -882,7 +889,8 @@ def conversation(cid):
     c = svc.row("SELECT * FROM ai_conversations WHERE id = ?", (cid,))
     if not c:
         return None
-    c["messages"] = svc.rows("SELECT * FROM ai_messages WHERE conversation_id = ? ORDER BY created_at, rowid", (cid,))
+    # blank replies were saved by an older version; leave them out
+    c["messages"] = svc.rows("SELECT * FROM ai_messages WHERE conversation_id = ? AND content <> '' ORDER BY created_at, rowid", (cid,))
     c["proposals"] = svc.rows("SELECT * FROM ai_proposals WHERE conversation_id = ? ORDER BY created_at, rowid", (cid,))
     for p in c["proposals"]:
         p["payload"] = json.loads(p["payload"])
@@ -931,12 +939,13 @@ def chat(data, model=None, emit=None, check=None, thinker=None):
         conv = _ensure_conversation(data)
         _add_message(conv["id"], "user", text)
         svc.db().commit()
-        history = svc.rows("SELECT role, content FROM ai_messages WHERE conversation_id = ? ORDER BY created_at, rowid",
+        history = svc.rows("SELECT role, content FROM ai_messages WHERE conversation_id = ? AND content <> '' ORDER BY created_at, rowid",
                            (conv["id"],))[-MAX_HISTORY:]
         ctx = context_for(conv["role"], conv["entity_type"], conv["entity_id"])
     if model is None:
         a = _assist()
         cfg = a.settings()
+        cfg["num_ctx"] = max(int(cfg["num_ctx"]), MIN_CTX)
         model = lambda msgs, tools: a.call_model(msgs, tools, cfg, on_delta=lambda t: emit({"type": "delta", "text": t}))
         if thinker is None:
             # used only after the check catches a reply that claims a change it didn't make
@@ -951,22 +960,50 @@ def chat(data, model=None, emit=None, check=None, thinker=None):
     proposals = []
     tools = READ_TOOLS + PROPOSAL_TOOLS
     reply = ""
-    nudged = thinking = False
-    for _ in range(MAX_ROUNDS + 2):
-        msg = (thinker if thinking and thinker else model)(convo, tools)
+    nudged = thinking = planned = retried = False
+    draft = None  # the quick plan, kept in case the slower one comes back empty
+    last = next((m["content"] for m in reversed(history[:-1]) if m["role"] == "assistant"), "")
+    for _ in range(MAX_ROUNDS + 4):
+        if thinking and thinker:
+            try:
+                msg = thinker(convo, tools)
+            except Exception:  # timed out or garbled: carry on with the quick model, which reports a real outage
+                msg = {}
+            if not msg.get("tool_calls") and not _strip(msg.get("content") or ""):
+                thinking = False
+                msg = draft or msg
+            draft = None
+        else:
+            msg = model(convo, tools)
         calls = msg.get("tool_calls") or []
-        if thinker and not thinking and any((c.get("function") or {}).get("name") in PLANNING for c in calls):
+        if thinker and not planned and not thinking and any((c.get("function") or {}).get("name") in PLANNING for c in calls):
             # planning a new project or a breakdown: drop this quick draft and plan it again with thinking on
-            thinking = True
+            thinking = planned = True
+            draft = msg
             emit({"type": "reset"})
-            emit({"type": "status", "text": "Thinking through the plan…"})
+            emit({"type": "status", "text": "Thinking through the plan. This can take a few minutes…"})
             continue
         convo.append({"role": "assistant", "content": msg.get("content") or "", **({"tool_calls": calls} if calls else {})})
         if not calls:
             reply = _strip(msg.get("content") or "")
+            if not reply and not proposals:
+                if retried:
+                    break
+                retried = True
+                emit({"type": "reset"})
+                emit({"type": "status", "text": "Trying that again…"})
+                convo[-1] = {"role": "user", "content": EMPTY_NUDGE}
+                continue
+            if not proposals and not nudged and stalling(check, last, text, reply):
+                # it offers again what the user already asked for or agreed to: make it do it
+                nudged = thinking = planned = True
+                emit({"type": "reset"})
+                emit({"type": "status", "text": "Working on the suggestion. This can take a few minutes…"})
+                convo.append({"role": "user", "content": OFFER_NUDGE})
+                continue
             if not proposals and not nudged and reply and unbacked(check, text, reply):
                 # the reply says something changed or awaits approval, but no card was made: one chance to make it
-                nudged = thinking = True
+                nudged = thinking = planned = True
                 emit({"type": "reset"})
                 emit({"type": "status", "text": "Thinking it through to make the change…"})
                 convo.append({"role": "user", "content": NUDGE})
@@ -1009,9 +1046,11 @@ def chat(data, model=None, emit=None, check=None, thinker=None):
                     result = {"error": f"{type(e).__name__}: {e}"}
             convo.append({"role": "tool", "tool_name": name, "content": json.dumps(result, default=str)[:10000]})
     else:
-        reply = reply or "I went round in circles there. Could you narrow the question down?"
-    if not reply and proposals:
-        reply = "I've put my suggestions on the cards below."
+        reply = reply or ("" if proposals else "I went round in circles there. Could you narrow the question down?")
+    if not reply:
+        reply = ("I've put my suggestions on the cards below." if proposals else
+                 "The local model gave an empty answer twice, so I have nothing to show for that. Nothing has changed. "
+                 "Send it again, or press New to start a fresh conversation.")
     if not proposals and nudged and reply and unbacked(check, text, reply):
         reply += "\n\n(No suggestion card was made this time, so nothing has changed. Ask again and name what to change.)"
     with svc._lock:
@@ -1097,6 +1136,16 @@ PLANNING = ("propose_project", "propose_breakdown")  # these are planned with th
 NUDGE = ("[Explore check, not from the user] You made no propose_ tool calls in this reply, so no card was shown and "
          "nothing changed. If you meant to suggest changes, call the propose_ tools now. If not, answer again without "
          "saying anything was added, removed, updated or ready to accept.")
+EMPTY_NUDGE = ("[Explore check, not from the user] Your last reply was empty. Answer the user's last message now: call the "
+               "propose_ tool that fits if they want a suggestion or a plan, otherwise reply in a few sentences.")
+OFFER_NUDGE = ("[Explore check, not from the user] The user has already asked for this or said yes, so don't offer it again "
+               "or ask permission. Call the propose_ tool now, using what they have told you, and make sensible "
+               "assumptions for the rest. For a project with no stages yet that is propose_breakdown, with the whole plan.")
+STALL = ("You check replies from an assistant in a planning app.\n"
+         "Does the new reply only offer, or ask permission, to do something the user has already asked for or said yes "
+         "to, instead of doing it? A reply that asks for a missing fact, or that gives the actual answer, is NO. "
+         "Answer with one word: YES or NO.\n\n"
+         "Assistant before: {last}\n\nUser: {ask}\n\nNew reply: {reply}")
 CHECK = ("You check replies from an assistant in a planning app. The assistant cannot change anything itself: the only "
          "way anything is added, removed or changed is a suggestion card, and in the reply below it made NO cards.\n"
          "Does the reply say or imply that something has been added, removed, updated, changed, created or merged, or "
@@ -1107,10 +1156,19 @@ CHECK = ("You check replies from an assistant in a planning app. The assistant c
 def unbacked(check, ask, reply):
     """True if a reply that came with no cards claims a change or a pending suggestion. Asks the model itself, so it
     judges what the reply means rather than matching phrases. No checker (tests without one) or a failed check: False."""
+    return _yes(check, CHECK.format(ask=ask[:1500], reply=reply[:3000]))
+
+
+def stalling(check, last, ask, reply):
+    """True if a reply with no cards asks again whether to do what the user already asked for or agreed to."""
+    return "?" in reply and _yes(check, STALL.format(last=last[-1500:] or "(nothing)", ask=ask[:1500], reply=reply[:3000]))
+
+
+def _yes(check, question):
     if not check:
         return False
     try:
-        out = check([{"role": "user", "content": CHECK.format(ask=ask[:1500], reply=reply[:3000])}])
+        out = check([{"role": "user", "content": question}])
     except Exception:
         return False
     return _strip(out.get("content") or "").strip().upper().startswith("YES")
