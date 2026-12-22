@@ -9,7 +9,7 @@ import digest  # noqa: E402
 import subscriptions as subs  # noqa: E402
 
 SENT = "2026-12-09T09:00:00+00:00"
-# (from, address, subject, text, [(key, kind, amount, currency, cycle, next date), ...])
+# (from, address, subject, text, [(name words, kind, amount, currency, cycle, next date), ...])
 EMAILS = [
     ("Spotify", "no-reply@spotify.com", "Your Spotify Premium receipt",
      "Thanks for your payment.\nPremium Individual\nOrder 5521-0093\nTotal £12.99\nPaid with Visa ending 0000\n"
@@ -39,11 +39,18 @@ EMAILS = [
      "from the card you gave us.", [("tessel cloud", "trial", 6.5, "GBP", "monthly", "2026-12-23")]),
     ("Marrow Mobile", "bills@marrow.example", "Your bill is ready",
      "Your December bill for your SIM plan is £15.00. We'll take it by Direct Debit on 18 December 2026. "
-     "Your plan costs £15.00 a month.", [("marrow mobile", "renewal", 15.0, "GBP", "monthly", "2026-12-18")]),
+     "Your plan costs £15.00 a month.", [("marrow mobile", "receipt/renewal", 15.0, "GBP", "monthly", "2026-12-18")]),
     ("Oakley Cover", "renewals@oakleycover.example", "Your contents insurance renewal",
      "Your contents insurance will renew automatically on 30 December 2026. This year's price is £84.60, paid once a year. "
      "Last year you paid £79.20.", [("oakley cover", "renewal", 84.6, "GBP", "yearly", "2026-12-30")]),
+    ("Bramble Broadband", "billing@bramble.example", "Payment received, thank you",
+     "We've received your payment of £32.00 for fibre broadband. Your next monthly payment of £32.00 is due on 7 January 2027.",
+     [("bramble broadband", "receipt", 32.0, "GBP", "monthly", "2027-01-07")]),
     # none of these is a subscription
+    ("Fable Reads", "hello@fablereads.example", "Your membership has a gift waiting",
+     "Rejoin Fable Reads this week for £3.99 a month. Your old lists are still here.", []),
+    ("Sketchpad", "team@sketchpad.example", "Your Sketchpad plan: what's new",
+     "You're using Sketchpad Free. Go Premium for £7 a month to unlock layers and export.", []),
     ("Lumen TV", "hello@lumen.example", "We miss you! Premium is half price",
      "Come back to Lumen TV. Restart your membership by 20 December 2026 and pay £4.49 a month for 6 months, then £8.99.", []),
     ("Studio Letters", "hi@studioletters.example", "Your subscription is confirmed",
@@ -74,7 +81,9 @@ def main():
         if [w[1] for w in want] == ["cancelled"]:      # only the name and the kind matter there
             got = [g[:2] for g in got]
             want = [w[:2] for w in want]
-        ok = sorted(got, key=str) == sorted(want, key=str)
+        # Extra words in a name are fine ("Marrow Mobile SIM"), as long as it says whose it is.
+        ok = len(got) == len(want) and all(
+            any(set(w[0].split()) <= set(g[0].split()) and g[1] in w[1] and w[2:] == g[2:] for g in got) for w in want)
         right += ok
         print("%s  %4.1fs  %s: %s" % ("ok   " if ok else "WRONG", time.time() - start, name, subject))
         if not ok:

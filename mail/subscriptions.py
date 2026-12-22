@@ -40,6 +40,7 @@ SEARCH_TERMS = ["receipt", "invoice", "renew", "subscription", "membership", "pa
 
 CYCLES = ("weekly", "monthly", "yearly")
 KINDS = ("receipt", "renewal", "trial", "price_change", "cancelled")
+NOT_PAID = ("offer", "free")      # the model may answer these too, and they are dropped
 # With no newer email than this, the subscription has probably ended.
 STALE_DAYS = {"weekly": 21, "monthly": 70, "yearly": LOOKBACK_DAYS, None: 120}
 
@@ -94,7 +95,7 @@ RESULT_SCHEMA = {
         "type": "object",
         "properties": {
             "name": {"type": "string"},
-            "kind": {"type": "string", "enum": list(KINDS)},
+            "kind": {"type": "string", "enum": list(KINDS + NOT_PAID)},
             "amount": {"type": ["number", "null"]},
             "currency": {"type": ["string", "null"]},
             "cycle": {"type": ["string", "null"], "enum": ["weekly", "monthly", "yearly", "other", None]},
@@ -114,10 +115,13 @@ List every subscription the email shows they have. Give an empty list for:
 - bank and credit card statements, loans, rent, tax, refunds, and payments between people;
 - newsletters and mailing lists that are free, even if the email says "your subscription".
 Fields for each one:
-- name: the service as people say it, like "Spotify" or "iCloud+". When Apple, Google or PayPal takes the
+- name: the service as people say it, like "Spotify" or "iCloud+". Never only a kind of thing, like "SIM plan" or
+  "Insurance": put the company first, like "Vodafone SIM" or "Aviva car insurance". When Apple, Google or PayPal takes the
   payment, name the service that was paid for, not Apple, Google or PayPal.
 - kind: "receipt" if they were charged; "renewal" if a charge is coming; "trial" if a free trial is running or ending;
-  "price_change" if the price will change; "cancelled" if it was cancelled, has ended or will not renew.
+  "price_change" if the price will change; "cancelled" if it was cancelled, has ended or will not renew;
+  "offer" if they would have to join, upgrade, restart or come back to pay this price; "free" if they pay nothing for it now
+  and no trial is running.
 - amount: what each regular charge comes to, as written in the email. For a trial, the price they will pay once it
   ends: "free until 5 May, then £6 a month" is 6. For a price change, the new price. If it is billed yearly, the yearly total. null if the email does not say.
 - currency: ISO code like GBP, else null.
