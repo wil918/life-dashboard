@@ -8,7 +8,7 @@ const svgEl = (tag, attrs = {}) => { const el = document.createElementNS(NS, tag
 function pathD(a, b, curved) {
   if (!curved) return `M ${a.x} ${a.y} L ${b.x} ${b.y}`;
   // Leave and arrive along whichever axis the line mostly travels.
-  const dx = b.x - a.x, dy = b.y - a.y, across = Math.abs(dx) >= Math.abs(dy);
+  const dx = b.x - a.x, dy = b.y - a.y, across = a.across || Math.abs(dx) >= Math.abs(dy);
   const c1 = across ? { x: a.x + dx / 2, y: a.y } : { x: a.x, y: a.y + dy / 2 };
   const c2 = across ? { x: b.x - dx / 2, y: b.y } : { x: b.x, y: b.y - dy / 2 };
   return `M ${a.x} ${a.y} C ${c1.x} ${c1.y} ${c2.x} ${c2.y} ${b.x} ${b.y}`;
