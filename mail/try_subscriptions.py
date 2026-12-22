@@ -34,7 +34,20 @@ EMAILS = [
     ("Quill", "support@quill.example", "Your subscription has been cancelled",
      "We've cancelled your Quill Plus subscription. You can keep using it until 20 December 2026. You won't be charged again.",
      [("quill", "cancelled", None, None, None, None)]),
+    ("Tessel Cloud", "team@tessel.example", "Welcome to your trial",
+     "Your 14-day trial of Tessel Cloud Pro has started. It's free until 23 December 2026, then £6.50 per month, taken "
+     "from the card you gave us.", [("tessel cloud", "trial", 6.5, "GBP", "monthly", "2026-12-23")]),
+    ("Marrow Mobile", "bills@marrow.example", "Your bill is ready",
+     "Your December bill for your SIM plan is £15.00. We'll take it by Direct Debit on 18 December 2026. "
+     "Your plan costs £15.00 a month.", [("marrow mobile", "renewal", 15.0, "GBP", "monthly", "2026-12-18")]),
+    ("Oakley Cover", "renewals@oakleycover.example", "Your contents insurance renewal",
+     "Your contents insurance will renew automatically on 30 December 2026. This year's price is £84.60, paid once a year. "
+     "Last year you paid £79.20.", [("oakley cover", "renewal", 84.6, "GBP", "yearly", "2026-12-30")]),
     # none of these is a subscription
+    ("Lumen TV", "hello@lumen.example", "We miss you! Premium is half price",
+     "Come back to Lumen TV. Restart your membership by 20 December 2026 and pay £4.49 a month for 6 months, then £8.99.", []),
+    ("Studio Letters", "hi@studioletters.example", "Your subscription is confirmed",
+     "Thanks for signing up to Studio Letters, one essay a month. You're on the free plan. Upgrade to paid for £5 a month.", []),
     ("Corner Books", "orders@cornerbooks.example", "Your order receipt", "Order 8841\n1 x The Long Field, paperback £9.99\nPostage £2.80\nTotal £12.79", []),
     ("Tide Music", "offers@tide.example", "3 months of Premium for free",
      "Start your free trial today! Try Tide Premium free for 3 months, then £10.99 a month. Offer for new customers only.", []),

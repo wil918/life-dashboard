@@ -110,16 +110,16 @@ A subscription is something the reader already has that charges them again and a
 streaming, software, cloud storage, memberships, gym, phone or broadband contract, insurance, a free trial that turns paid.
 List every subscription the email shows they have. Give an empty list for:
 - one-off purchases, orders, tickets, travel, food, and donations made once;
-- adverts and offers for something they do not have yet;
+- adverts and offers for something they do not have yet, such as "start your free trial", "try it free" or "come back";
 - bank and credit card statements, loans, rent, tax, refunds, and payments between people;
-- newsletters, even if the email calls itself a subscription, when nothing is charged.
+- newsletters and mailing lists that are free, even if the email says "your subscription".
 Fields for each one:
 - name: the service as people say it, like "Spotify" or "iCloud+". When Apple, Google or PayPal takes the
   payment, name the service that was paid for, not Apple, Google or PayPal.
 - kind: "receipt" if they were charged; "renewal" if a charge is coming; "trial" if a free trial is running or ending;
   "price_change" if the price will change; "cancelled" if it was cancelled, has ended or will not renew.
-- amount: what each regular charge comes to, as written in the email. For a trial, the price after it.
-  For a price change, the new price. If it is billed yearly, the yearly total. null if the email does not say.
+- amount: what each regular charge comes to, as written in the email. For a trial, the price they will pay once it
+  ends: "free until 5 May, then £6 a month" is 6. For a price change, the new price. If it is billed yearly, the yearly total. null if the email does not say.
 - currency: ISO code like GBP, else null.
 - cycle: how often it is charged: "weekly", "monthly", "yearly", or "other". null if the email does not say.
 - next_date: the next charge date in YYYY-MM-DD, only if the email gives it, else null.
@@ -132,7 +132,7 @@ def build_prompt(row, text):
 
 
 # Words that vary between emails about the same service ("Spotify Premium", "Spotify AB").
-FILLER = set("premium plus subscription membership plan account service individual family student standard basic "
+FILLER = set("premium pro plus subscription membership plan account service individual family student standard basic "
              "monthly yearly annual weekly with without ads uk gb ltd limited inc llc ab gmbh com co the".split())
 
 
@@ -184,9 +184,15 @@ def clean(result, text, sent_at):
                 next_date = d.isoformat()
         except ValueError:
             pass
+        cycle = s.get("cycle") if s.get("cycle") in CYCLES else None
+        # A receipt with no price is usually a free newsletter, and a trial with no end date an offer of one.
+        if (s["kind"] == "receipt" and amount is None) or (s["kind"] == "trial" and not next_date):
+            continue
+        if s["kind"] == "price_change" and cycle != "yearly":
+            next_date = None      # the day the price changes, which isn't the day they pay
         out.append({"key": key, "name": name, "kind": s["kind"], "amount": amount,
                     "currency": currency if re.fullmatch(r"[A-Z]{3}", currency) else None,
-                    "cycle": s.get("cycle") if s.get("cycle") in CYCLES else None, "next_date": next_date})
+                    "cycle": cycle, "next_date": next_date})
     return out
 
 

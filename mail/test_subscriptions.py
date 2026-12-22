@@ -165,11 +165,17 @@ class SubscriptionsTest(unittest.TestCase):
         out = subs.clean({"subscriptions": [
             sub("Spotify Premium", amount=10.99, next_date="2027-01-09"),
             sub("Spotify AB", amount=48),                       # the same service twice
-            sub("Lumen", amount=11.99, currency="pounds", cycle="other", next_date="2019-01-01"),
-            sub("Big", amount=1299), sub("Bad", kind="advert"), "junk"]}, text, "2026-12-09T09:00:00+00:00")
+            sub("Lumen", "renewal", amount=11.99, currency="pounds", cycle="other", next_date="2019-01-01"),
+            sub("Big", amount=1299), sub("Bad", kind="advert"), "junk",
+            sub("Free Weekly Letter"), sub("Offer", "trial", 48)]}, text, "2026-12-09T09:00:00+00:00")
         self.assertEqual([(o["key"], o["amount"], o["currency"], o["cycle"], o["next_date"]) for o in out],
                          [("spotify", 10.99, "GBP", None, "2027-01-09"), ("lumen", None, None, None, None), ("big", 1299.0, "GBP", None, None)])
         self.assertEqual(subs.clean("nonsense", text, "2026-12-09T09:00:00+00:00"), [])
+
+    def test_price_change_day_is_not_a_payment_day(self):
+        one = lambda cycle: subs.clean({"subscriptions": [sub("Peak", "price_change", 5, cycle=cycle, next_date="2027-02-01")]},
+                                       "£5", "2026-12-09T09:00:00+00:00")[0]["next_date"]
+        self.assertEqual((one("monthly"), one("yearly")), (None, "2027-02-01"))
 
     def test_name_key(self):
         self.assertEqual(subs.name_key("Disney+"), subs.name_key("Disney Plus"))
