@@ -145,10 +145,37 @@ const RECIPE_TWEAKS = {
   },
 };
 
+/**
+ * Things a recipe's method uses but its ingredients leave out, so they never reached the
+ * list (user, 2026-12-21: "lemon wasn't in the list and is needed in the recipe").
+ * Lemon is bought: a quarter a serving (my estimate). Spices get no amount and are only
+ * something to check in the cupboard. Salt, pepper and "if you have it" extras stay out.
+ */
+const LEMON = /\blemons?\b/i;
+const SPICES = [
+  [/\bcumin\b/i, "ground cumin"],
+  [/\bpaprika\b/i, "smoked paprika"],
+  [/\btsp chilli\b|\bchilli powder\b/i, "chilli powder"],
+  [/\bgaram masala\b/i, "garam masala"],
+  [/\bturmeric\b/i, "turmeric"],
+  [/\boregano\b/i, "dried oregano"],
+];
+function withMethodItems(r) {
+  const method = r.method || "", own = r.ingredients || [];
+  const add = [];
+  if (LEMON.test(method) && !own.some((g) => LEMON.test(g.item))) add.push({ item: "lemon", qty: 0.25 * (Number(r.servings) || 1), unit: "lemon", aisle: "veg" });
+  for (const [re, item] of SPICES) if (re.test(method) && !own.some((g) => re.test(g.item) || g.item === item)) add.push({ item, qty: 0, unit: "", aisle: "dry", cupboard: true });
+  return add.length ? { ...r, ingredients: [...own, ...add] } : r;
+}
+
 /** Products the changes above need that the extras file doesn't have. */
 export const EXTRA_PRODUCTS = [
-  { name: "Runny honey", perishable: false, keeps_days: 730, sainsburys: { pack_g_or_ml: 340, price_gbp: 1.2 }, coop: null, lidl: "stocked, about the same" },
+  { name: "Runny honey", perishable: false, keeps_days: 730, label_basis: "as sold", per_100: { kcal_kcal: 329, pro_g: 0.4, carb_g: 81, fat_g: 0, fib_g: 0 }, // typical value
+    sainsburys: { pack_g_or_ml: 340, price_gbp: 1.2 }, coop: null, lidl: "stocked, about the same" },
+  // sold singly: the list counts lemons, not packs. Not perishable here: a lemon keeps for weeks in the fridge
+  { name: "Lemon", perishable: false, keeps_days: 21, sainsburys: null, coop: null, lidl: "stocked" },
 ];
+
 /**
  * Corrections to the extras file's products from what the user has seen in store.
  * 2026-12-17: Lidl has 2% turkey mince and 2% chicken mince, both in 500 g packs. Lidl's
@@ -167,11 +194,11 @@ export function withExtraProducts(products) {
   return own.concat(EXTRA_PRODUCTS.filter((p) => !have.has(norm(p.name))));
 }
 
-/** The library's recipes, with the tweaks above, plus the extra ones the presets need (once). */
+/** The library's recipes, with the tweaks above and what their methods use, plus the extra ones the presets need (once). */
 export function withExtras(recipes) {
   const own = (recipes || []).map((r) => (RECIPE_TWEAKS[norm(r.name)] ? RECIPE_TWEAKS[norm(r.name)](r) : r));
   const have = new Set(own.map((r) => norm(r.name)));
-  return own.concat(EXTRA_RECIPES.filter((r) => !have.has(norm(r.name))));
+  return own.concat(EXTRA_RECIPES.filter((r) => !have.has(norm(r.name)))).map(withMethodItems);
 }
 
 /** Average planned kcal and protein a day at scale 1 (batch pots themselves aren't eaten). */

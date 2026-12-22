@@ -8,6 +8,7 @@ hours) and Cronometer via Apple Health (what you ate). See gymgroup.py and healt
   POST /api/health/import      body: Health Auto Export JSON or a Cronometer CSV
   POST /api/health/settings    {folder}   the Health Auto Export folder in iCloud Drive
   GET/POST /api/phone/snapshot  the week for the phone page;  POST /api/phone/have, GET /api/phone/ticks
+  GET/POST /api/phone/log      what was really eaten and cooked (foodlog.py)
   POST /api/phone/send         {week, reminders?, events?, from, to}   to Reminders and Calendar (phonesync.py)
 """
 import json
@@ -15,6 +16,7 @@ import os
 import urllib.error
 import urllib.parse
 
+import foodlog
 import gymgroup
 import health
 import phonesync
@@ -58,6 +60,9 @@ def handle(method, path, query, body=b""):
         return phonesync.set_tick(data)
     if route == "phone/ticks" and method == "GET":
         return phonesync.get_ticks(urllib.parse.parse_qs(query).get("week", [""])[0])
+
+    if route == "phone/log":
+        return foodlog.put(data) if method == "POST" else foodlog.get()
 
     if route == "gymgroup/status" and method == "GET":
         out = {"connected": client.connected(), "curve": gymgroup.curve()}

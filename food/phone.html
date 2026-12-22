@@ -7,6 +7,7 @@
 <meta name="apple-mobile-web-app-title" content="Food">
 <meta name="theme-color" content="#efede8">
 <title>Food &amp; gym</title>
+<link rel="stylesheet" href="log.css">
 <style>
   :root { --bg: #efede8; --card: #f7f6f3; --fg: #1f1e1c; --muted: #8a877f; --line: #dedbd3; --orange: #e0561f; --green: #4c7a55; --char: #2b2a28; --blue: #3f6f8f; }
   * { box-sizing: border-box; }
@@ -25,12 +26,21 @@
   h2:first-child { margin-top: 4px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 3px; }
   .meal { display: grid; grid-template-columns: 82px 1fr; padding: 9px 12px; border-top: 1px solid var(--line); }
+  .meal { align-items: center; grid-template-columns: 82px 1fr auto; column-gap: 8px; }
   .meal:first-child { border-top: 0; }
+  .meal .log { border: 1px solid var(--line); background: #fbfaf8; font: inherit; font-size: 12.5px; color: var(--fg); padding: 8px 10px; border-radius: 3px; min-width: 62px; }
+  .meal .log.on { background: var(--fg); border-color: var(--fg); color: #fff; }
+  .meal .had { display: block; } .meal .had + s { font-size: 12.5px; }
+  .cookbtns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+  .cookbtns button, .weigh { border: 1px solid var(--line); background: #fbfaf8; font: inherit; font-size: 13px; color: var(--fg); padding: 8px 11px; border-radius: 3px; }
+  .sheet .weigh { display: block; width: 100%; background: var(--fg); color: #fff; border-color: var(--fg); font-size: 15px; font-weight: 500; padding: 12px; margin: 12px 0 4px; }
+  main > .lg-day { margin-top: 10px; background: var(--card); border: 1px solid var(--line); }
   .meal span { font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); padding-top: 2px; }
   .meal small { display: block; color: var(--orange); font-size: 11px; }
   .meal s { color: var(--muted); }
   .ev { display: grid; grid-template-columns: 52px 1fr; gap: 10px; padding: 9px 12px; border-top: 1px solid var(--line); }
   .ev:first-child { border-top: 0; }
+  .ev.meal { align-items: start; } .ev.meal span { text-transform: none; letter-spacing: 0; padding: 0; }
   .ev time { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); padding-top: 1px; }
   .ev b { font-weight: 600; display: block; }
   .ev .k { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: #b9b6ae; }
@@ -48,7 +58,7 @@
   .shop small { display: block; color: var(--muted); font-size: 12px; }
   .shop .done { color: #a3a098; text-decoration: line-through; }
   .alarm { padding: 10px 12px; font-size: 14px; }
-  .meal[data-r] { cursor: pointer; } .meal[data-r] div::after { content: "›"; float: right; color: #b9b6ae; }
+  .meal [data-r] { cursor: pointer; }
   .ev.meal .k { background: #fff; box-shadow: inset 0 0 0 2px var(--orange); }
   .sheet { position: fixed; inset: 0; z-index: 5; background: rgba(31,30,28,.3); display: flex; align-items: flex-end; }
   .sheet[hidden] { display: none; }
@@ -56,6 +66,7 @@
   .sheet h3 { font-size: 19px; margin: 4px 0 4px; display: flex; justify-content: space-between; gap: 10px; }
   .sheet h3 button { border: 0; background: none; font: inherit; font-size: 14px; color: var(--muted); }
   .sheet p { margin: 4px 0; color: #4a4945; font-size: 14px; }
+  .sheet .useby { border-left: 2px solid var(--orange); padding-left: 9px; margin: 10px 0; }
   .sheet ul, .sheet ol { margin: 4px 0; padding-left: 20px; font-size: 15px; } .sheet li { margin-bottom: 4px; }
   .sheet .mac { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); } .sheet .mac b { color: var(--fg); font-size: 16px; }
   .sheet a { color: var(--fg); }
@@ -76,7 +87,9 @@
 </header>
 <main id="main"><p class="note">Loading…</p></main>
 <div class="sheet" id="sheet" hidden><div id="sheetIn"></div></div>
-<script>
+<script type="module">
+import { mealInfo, snackInfo, cookDoc } from "./log.js";
+import { createLogUI, createStore, itemsText } from "./log-ui.js";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const KEY = "food.phone.snap";
@@ -101,7 +114,16 @@ async function load() {
     else { $("#main").innerHTML = `<p class="note">${esc(e.message || "Can't reach the Mac.")}<br>The dashboard needs to be running on the Mac.</p>`; return; }
   }
   draw();
+  log.load();
 }
+
+// ---------- what was really eaten and cooked (log.js, log-ui.js) ----------
+const log = createStore("food.phone.log", () => { if (snap) draw(); });
+const ctx = () => ({ ...snap, recipes: snap.recipes || {}, log: log.docs });
+const ui = createLogUI({
+  box: $("#sheetIn"), ctx, put: (d) => log.put(d), today: todayIso, openRecipe,
+  show: () => { $("#sheet").hidden = false; }, close: () => { $("#sheet").hidden = true; },
+});
 
 async function loadShop(week) {
   if (!week || week === snap.week) { shop = null; return; }
@@ -113,19 +135,37 @@ function staleNote() {
   return "";
 }
 
-function mealsCard(m) {
+function mealsCard(d) {
+  const m = d.meals;
   if (!m || m.off) return `<div class="card"><div class="meal"><span>Meals</span><div>Off the plan</div></div></div>`;
-  const ids = m.ids || {};
-  const row = (slot, name, extra = "") => `<div class="meal"${ids[slot] && !m.missed.includes(slot) ? ` data-r="${esc(ids[slot])}"` : ""}><span>${slot}</span><div>${m.missed.includes(slot) ? "<s>missed</s>" : esc(name || "—")}${extra}</div></div>`;
-  return `<div class="card">${row("breakfast", m.breakfast)}${row("lunch", m.lunch, m.pack ? `<small>${m.pack === "cold" ? "packed, eat cold" : "packed, reheat until steaming hot"}</small>` : "")}${row("dinner", m.dinner)}${m.snacks.map((t, i) => `<div class="meal"${(ids.snacks || [])[i] ? ` data-r="${esc(ids.snacks[i])}"` : ""}><span>${i ? "" : "snacks"}</span><div>${esc(t)}</div></div>`).join("")}</div>`;
+  const c = ctx(), name = (id) => (c.recipes[id] ? c.recipes[id].name : "");
+  // logging is for today and before; what's still to come is swapped on the Mac
+  const open = d.date <= todayIso();
+  const btn = (slot, on, text) => open ? `<button type="button" class="log${on ? " on" : ""}" data-log="${slot}" data-date="${esc(d.date)}">${text}</button>` : "<i></i>";
+  const row = (slot) => {
+    const x = mealInfo(c, d, slot), nm = esc(name(x.id) || m[slot] || "—");
+    const planned = x.id && c.recipes[x.id] ? `<span class="nm" data-r="${esc(x.id)}" data-date="${esc(d.date)}" style="all:unset">${nm}</span>` : nm;
+    let body = planned, label = "Log";
+    if (x.state === "missed") { body = `<s>${nm}</s><small>missed</small>`; label = "Missed"; }
+    else if (x.state === "else") { body = `<span class="had" style="all:unset;display:block">${esc(itemsText(x.items)) || "Something else"}</span>${x.id ? `<s>${nm}</s>` : ""}`; label = "Logged"; }
+    else {
+      if (x.logged) label = x.portions === 1 ? "Had it" : `${x.portions}×`;
+      if (x.pack) body += `<small>${x.pack === "cold" ? "packed, eat cold" : "packed, reheat until steaming hot"}</small>`;
+    }
+    return `<div class="meal"><span>${slot}</span><div>${body}</div>${btn(slot, x.logged || x.state !== "planned", label)}</div>`;
+  };
+  const sn = snackInfo(c, d), texts = m.snacks || [];
+  const snacks = sn.ids.map((id, i) => { const t = `<span data-r="${esc(id)}" data-date="${esc(d.date)}" style="all:unset">${esc(texts[i] || name(id))}</span>`; return `<div>${sn.out.includes(id) ? `<s>${t}</s>` : t}</div>`; }).join("") + (sn.items.length ? `<div>${esc("Extra: " + itemsText(sn.items))}</div>` : "");
+  return `<div class="card">${row("breakfast")}${row("lunch")}${row("dinner")}<div class="meal"><span>snacks</span><div class="sn">${snacks || "—"}</div>${btn("snack", sn.items.length || sn.out.length, sn.items.length || sn.out.length ? "Logged" : "Log")}</div></div>`;
 }
-function eventsCard(evs) {
+function eventsCard(evs, date) {
+  const cooks = (e) => (e.cooks || []).filter((id) => (snap.recipes || {})[id]);
   if (!evs.length) return `<div class="card"><div class="ev"><time></time><div>Nothing planned</div></div></div>`;
-  return `<div class="card">${evs.map((e) => `<div class="ev ${esc(e.kind)}"${e.r ? ` data-r="${esc(e.r)}"` : ""}><time>${esc(e.from)}</time><div><b><i class="k"></i>${esc(e.title)}</b><span style="color:var(--muted);font-size:12px">until ${esc(e.to)}</span>${e.notes ? `<details><summary>${e.kind === "cook" ? "Recipes and amounts" : "Details"}</summary><pre>${esc(e.notes)}</pre></details>` : ""}</div></div>`).join("")}</div>`;
+  return `<div class="card">${evs.map((e) => `<div class="ev ${esc(e.kind)}"${e.r ? ` data-r="${esc(e.r)}" data-date="${esc(date)}"` : ""}><time>${esc(e.from)}</time><div><b><i class="k"></i>${esc(e.title)}</b><span style="color:var(--muted);font-size:12px">until ${esc(e.to)}</span>${e.notes ? `<details><summary>${e.kind === "cook" ? "Recipes and amounts" : "Details"}</summary><pre>${esc(e.notes)}</pre></details>` : ""}${cooks(e).length ? `<div class="cookbtns">${cooks(e).map((id) => `<button type="button" data-r="${esc(id)}" data-date="${esc(date)}">${esc(snap.recipes[id].name)}</button>`).join("")}</div>` : ""}</div></div>`).join("")}</div>`;
 }
 function dayView(d) {
   const next = snap.days.find((x) => x.day === d.day + 1);
-  return `<h2><span>${esc(d.label)}</span><span>${d.alarm ? `⏰ ${esc(d.alarm)}` : ""}</span></h2>${mealsCard(d.meals)}<h2>Plan</h2>${eventsCard(d.events)}${next && next.alarm ? `<h2>Tomorrow</h2><div class="card alarm">Alarm ${esc(next.alarm)} · ${esc(next.meals && next.meals.breakfast ? "breakfast: " + next.meals.breakfast : "")}</div>` : ""}`;
+  return `<h2><span>${esc(d.label)}</span><span>${d.alarm ? `⏰ ${esc(d.alarm)}` : ""}</span></h2>${mealsCard(d)}${d.date <= todayIso() ? ui.dayCard(d.date) : ""}<h2>Plan</h2>${eventsCard(d.events, d.date)}${next && next.alarm ? `<h2>Tomorrow</h2><div class="card alarm">Alarm ${esc(next.alarm)} · ${esc(next.meals && next.meals.breakfast ? "breakfast: " + next.meals.breakfast : "")}</div>` : ""}`;
 }
 
 // ---------- the recipe library ----------
@@ -182,14 +222,18 @@ function draw() {
 }
 
 document.querySelector("nav").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; pick = null; draw(); window.scrollTo(0, 0); } });
-function openRecipe(id) {
+function openRecipe(id, date = todayIso()) {
+  ui.closed();
+  if (date > todayIso()) date = todayIso();
   const i = (snap.recipes || {})[id]; // this week's amounts, also while next week's shopping list is open
   if (!i) return;
-  const m = i.macros || {};
-  $("#sheetIn").innerHTML = `<h3><span>${esc(i.name)}</span><button id="sheetClose">Done</button></h3><p>${esc(i.made)}${i.estimate ? " Macros are estimates." : ""}${i.tweaked ? " " + esc(i.tweaked) : ""}</p>
+  const real = cookDoc(ctx(), id, date), m = real ? Object.fromEntries(Object.entries(real.per).map(([k, v]) => [k, Math.round(v * (k === "kcal" ? 1 : 10)) / (k === "kcal" ? 1 : 10)])) : i.macros || {};
+  $("#sheetIn").innerHTML = `<h3><span>${esc(i.name)}</span><button id="sheetClose">Done</button></h3><p>${esc(i.made)}${i.estimate ? " Macros are estimates." : ""}${i.tweaked ? " " + esc(i.tweaked) : ""}${i.usesUp ? " " + esc(i.usesUp) : ""}</p>
+    ${i.useBy ? `<p class="useby">${esc(i.useBy)}</p>` : ""}
     ${i.days.length ? `<h2>This week</h2><p>${esc(i.days.join(" · "))}</p>` : ""}
-    ${m.kcal != null ? `<h2>Per portion</h2><div class="mac"><span><b>${m.kcal}</b> kcal</span>${m.protein != null ? `<span><b>${m.protein}</b> g protein</span>` : ""}${m.carbs != null ? `<span><b>${m.carbs}</b> g carbs</span>` : ""}${m.fat != null ? `<span><b>${m.fat}</b> g fat</span>` : ""}${m.fibre != null ? `<span><b>${m.fibre}</b> g fibre</span>` : ""}</div>` : ""}
+    ${m.kcal != null ? `<h2>Per portion${real ? ", with your amounts" : ""}</h2><div class="mac"><span><b>${m.kcal}</b> kcal</span>${m.protein != null ? `<span><b>${m.protein}</b> g protein</span>` : ""}${m.carbs != null ? `<span><b>${m.carbs}</b> g carbs</span>` : ""}${m.fat != null ? `<span><b>${m.fat}</b> g fat</span>` : ""}${m.fibre != null ? `<span><b>${m.fibre}</b> g fibre</span>` : ""}</div>` : ""}
     <h2>You need, for ${esc(i.amountsFor)}</h2><ul>${i.parts.map((p) => `<li>${p.qty === 1 ? "1 portion" : p.qty + " portions"} of ${p.id ? `<a href="#" data-open="${esc(p.id)}">${esc(p.name)}</a>` : esc(p.name)}</li>`).join("")}${i.ings.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+    ${i.lines && i.lines.length ? `<button type="button" class="weigh" data-weigh="${esc(id)}" data-date="${esc(real ? real.date : date)}">${real ? "Change your amounts" : "Cooking it? Enter your amounts"}</button>` : ""}
     <h2>Method${i.minutes ? ` · ${i.minutes} min` : ""}</h2><ol>${i.method.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>`;
   $("#sheet").hidden = false;
   $("#sheetIn").scrollTop = 0;
@@ -197,11 +241,17 @@ function openRecipe(id) {
 $("#sheet").addEventListener("click", (e) => {
   const o = e.target.closest("[data-open]");
   if (o) { e.preventDefault(); openRecipe(o.dataset.open); return; }
-  if (e.target.id === "sheet" || e.target.id === "sheetClose") $("#sheet").hidden = true;
+  const w = e.target.closest("[data-weigh]");
+  if (w) { ui.openCook(w.dataset.weigh, w.dataset.date); return; }
+  if (e.target.id === "sheet" || e.target.id === "sheetClose") { ui.closed(); $("#sheet").hidden = true; }
 });
 $("#main").addEventListener("click", async (e) => {
+  const tk = e.target.closest("[data-lg=take]");
+  if (tk) { ui.take(+tk.dataset.i, tk.dataset.date); return; }
+  const lg = e.target.closest("[data-log]");
+  if (lg) { ui.openMeal(lg.dataset.date, lg.dataset.log); return; }
   const r = e.target.closest("[data-r]");
-  if (r) { openRecipe(r.dataset.r); return; }
+  if (r) { openRecipe(r.dataset.r, r.dataset.date); return; }
   const b = e.target.closest("[data-day]");
   if (b) { pick = +b.dataset.day; draw(); return; }
   const w = e.target.closest("[data-week]");
