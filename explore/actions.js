@@ -17,7 +17,7 @@ export async function startActivity(a) {
     const r = by.resources[ref.resource_id];
     body.interest_id = body.interest_id || linked("resource_interests", r.id)[0] || null;
   }
-  await act("POST", "sessions/start", body, "Session started. Finish it from the bar at the top.");
+  await act("POST", "sessions/start", body, "Started. Finish it at the bottom of the screen.");
 }
 
 /** Log a session (or finish the running one). Every field but the activity is optional. */
@@ -29,14 +29,14 @@ export function logSession(prefill = {}, running = null) {
   const fields = [
     { name: "activity", label: "What did you do?", required: true },
     { name: "kind", label: "Type", type: "select", options: opts(LABEL.session) },
-    { name: "interest_id", label: "Interest", type: "select", blank: "—", options: list(liveInterests()) },
-    { name: "project_id", label: "Project", type: "select", blank: "—", options: list(liveProjects()) },
-    { name: "skill_id", label: "Skill practised", type: "select", blank: "—", options: list(store.s.skills) },
+    { name: "interest_id", label: "Interest", type: "select", blank: "None", options: list(liveInterests()) },
+    { name: "project_id", label: "Project", type: "select", blank: "None", options: list(liveProjects()) },
+    { name: "skill_id", label: "Skill practised", type: "select", blank: "None", options: list(store.s.skills) },
     running ? { name: "duration_min", label: "Minutes", type: "number", min: 0, max: 1440, hint: "Leave empty to use the time since you started" }
       : { name: "duration_min", label: "Minutes", type: "number", min: 0, max: 1440 },
     !running && { name: "date", label: "Date", type: "date" },
     { name: "outcome", label: "Outcome", type: "textarea", rows: 2 },
-    { name: "difficulty", label: "How hard was it?", type: "select", blank: "—", options: [1, 2, 3, 4, 5].map((n) => ({ value: n, label: ["", "Easy", "Comfortable", "Some stretch", "Hard", "Very hard"][n] })) },
+    { name: "difficulty", label: "How hard was it?", type: "select", blank: "None", options: [1, 2, 3, 4, 5].map((n) => ({ value: n, label: ["", "Easy", "Comfortable", "Some stretch", "Hard", "Very hard"][n] })) },
     { name: "reflection", label: "Reflection", type: "textarea", rows: 2 },
     { name: "next_step", label: "Next step", placeholder: "What you'd do next time" },
     skill && { name: "skill_level", label: `Has ${skill.name} moved on? (now ${LABEL.level[skill.level]})`, type: "select", blank: "No change", options: opts(LABEL.level) },
@@ -64,12 +64,7 @@ export function logSession(prefill = {}, running = null) {
   });
 }
 
-/** Change a task's status. Blocked / learning required open the unblocking flow. */
-export async function setTaskStatus(task, status) {
-  if (status === "blocked" || status === "learning_required") return blockFlow(task, status);
-  await act("PUT", "tasks/" + task.id, { status });
-}
-
+/** Say what a task is stuck on, which opens the unblocking steps. */
 export function blockFlow(task, status = "blocked") {
   const open = store.s.blockers.find((b) => b.task_id === task.id && !b.resolved_at);
   formDialog({
@@ -144,7 +139,7 @@ export function newResource(prefill = {}) {
       { name: "subject", label: "Genre or subject" },
       { name: "description", label: "Description", type: "textarea", rows: 2 },
       { name: "status", label: "Status", type: "select", options: opts(LABEL.rstatus).filter((o) => o.value !== "archived") },
-      { name: "reading_status", label: "Reading status (books)", type: "select", blank: "—", options: opts(LABEL.reading) },
+      { name: "reading_status", label: "Reading status (books)", type: "select", blank: "None", options: opts(LABEL.reading) },
       { name: "interests", label: "Interests", type: "checks", options: list(liveInterests()) },
     ],
     values: { kind: "website", status: "saved", ...prefill },
@@ -166,7 +161,7 @@ export function newPathway(prefill = {}) {
     fields: [
       { name: "title", label: "What do you want to learn?", required: true, placeholder: "e.g. Electronics fundamentals" },
       { name: "objective", label: "Objective", type: "textarea", rows: 2, placeholder: "What you'd like to be able to do" },
-      { name: "interest_id", label: "Interest", type: "select", blank: "—", options: list(liveInterests()) },
+      { name: "interest_id", label: "Interest", type: "select", blank: "None", options: list(liveInterests()) },
       { name: "default", label: "Start with the four stages: foundations, first attempt, application, refinement", type: "check" },
     ],
     values: { default: true, ...prefill },

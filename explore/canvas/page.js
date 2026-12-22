@@ -1,7 +1,8 @@
 // A project's canvas (#canvas/<project id>): a free-form board next to its plan and journal. This
 // assembles the parts and knows about Explore's data; viewport/nodes/edges only know the canvas.
 import { h, store as data, by, act, api, refresh, linked, mediaSrc, LABEL, empty } from "../ui.js";
-import { projectTabs, showTask } from "../projects.js";
+import { showTask } from "../projects.js";
+import { openViewer } from "../viewer.js";
 import { createViewport, isTyping } from "./viewport.js";
 import { createStore } from "./store.js";
 import { createNodes, SIZE } from "./nodes.js";
@@ -27,10 +28,8 @@ export function closeCanvas() { const c = current; current = null; c?.destroy();
 function build(id) {
   const surface = h("div"), status = h("p.canvas-status", { role: "status" });
   const hint = h("div.canvas-hint", { hidden: true }, h("p", {}, "Nothing here yet. Drop or paste images, or press Add for text, shapes, this project's plan or references from the fashion archive."),
-    h("p.small", {}, "Drag to pan · scroll to zoom · Shift-drag to select several · ⌘Z to undo"));
+    h("p", {}, "Drag to pan · scroll to zoom · Shift-drag to select several · ⌘Z to undo"));
   const root = h("div.canvas-root", {}, surface, hint, status);
-  const title = h("h1"), tabs = h("div");
-  const el = h("div.canvas-page", {}, h("header.canvas-head", {}, h("p.eyebrow", {}, h("a", { href: "#projects" }, "Projects"), " /"), title, tabs), root);
   let gone = false, nodes = null, palette = null, timer = null;
   function say(text) { status.textContent = text; clearTimeout(timer); if (text) timer = setTimeout(() => { status.textContent = ""; }, 7000); }
 
@@ -58,12 +57,8 @@ function build(id) {
     return h("div.canvas-card-in", {}, h("p.lbl", {}, "Idea"), h("p", {}, ideaTitle(x)));
   }
   function open(n) {
-    if (n.kind === "image") return lightbox(thing(n));
-    if (n.entity_type === "task") { showTask(n.entity_id); location.hash = "#project/" + id; } else location.hash = `#${n.entity_type}/${n.entity_id}`;
-  }
-  function lightbox(m) {
-    const dlg = h("dialog.canvas-lightbox", { onclick: () => dlg.close(), onclose: () => dlg.remove() }, h("img", { src: mediaSrc(m), alt: m.caption || "" }), m.caption ? h("p", {}, m.caption) : null);
-    document.body.append(dlg); dlg.showModal();
+    if (n.kind === "image") return openViewer(data.s.media.filter((m) => m.project_id === id), n.media_id, by.projects[id].title);
+    if (n.entity_type === "task") showTask(n.entity_id, id); else location.hash = `#${n.entity_type}/${n.entity_id}`;
   }
 
   // ---------- the Add panel's lists ----------
@@ -166,14 +161,7 @@ function build(id) {
   }
   addEventListener("paste", paste);
 
-  // ---------- frame ----------
-  function fitHeight() { if (el.isConnected) el.style.height = Math.max(320, innerHeight - el.getBoundingClientRect().top) + "px"; }
-  addEventListener("resize", fitHeight);
-  function head() { title.textContent = by.projects[id].title; tabs.replaceChildren(projectTabs(id, "canvas")); }
-  head();
-
   requestAnimationFrame(async () => {
-    fitHeight();
     let saved;
     try { saved = await store.load(); } catch (e) { status.textContent = "The canvas couldn't be loaded: " + e.message; return; }
     if (gone) return;
@@ -184,12 +172,12 @@ function build(id) {
   });
 
   return {
-    id, el,
-    refresh() { head(); requestAnimationFrame(fitHeight); nodes?.refresh(exists); palette?.refresh(); },
+    id, el: root,
+    refresh() { nodes?.refresh(exists); palette?.refresh(); },
     destroy() {
       gone = true; clearTimeout(timer);
       nodes?.destroy(); palette?.destroy(); viewport.destroy(); store.destroy();
-      removeEventListener("paste", paste); removeEventListener("resize", fitHeight);
+      removeEventListener("paste", paste);
     },
   };
 }

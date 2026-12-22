@@ -102,7 +102,6 @@ export function ago(iso) {
   if (days < 60) return `${Math.round(days / 7)} weeks ago`;
   return `${Math.round(days / 30)} months ago`;
 }
-export const daysSince = (iso) => (iso ? (Date.now() - new Date(iso)) / 86400000 : Infinity);
 export function fmtDate(iso, opts = { weekday: "short", day: "numeric", month: "short" }) {
   if (!iso) return "";
   return new Date(iso.length === 10 ? iso + "T12:00:00" : iso).toLocaleDateString("en-GB", opts);
@@ -158,7 +157,7 @@ export function formDialog({ title, fields, values = {}, save = "Save", onSave, 
       : h("label.field", {}, h("span.lbl", {}, f.label), input, f.hint ? h("span.hint", {}, f.hint) : null));
   }
   const err = h("p.err", { hidden: true });
-  form.append(err, extra || null, h("div.form-actions", {},
+  form.append(err, extra || "", h("div.form-actions", {},
     h("button.key", { type: "button", onclick: () => dlg.close() }, "Cancel"),
     h("button.key.dark", { type: "submit" }, save)));
   form.addEventListener("submit", async (e) => {
@@ -191,6 +190,21 @@ export function confirmDialog(text, yes = "Yes") {
   });
 }
 
+/** Send what is in a box for new things and empty it; if that fails the words come back. The shell keeps such a
+    box's text through redraws (it needs an id), so saving something else on the page doesn't lose it. */
+export async function submit(el, send) {
+  const text = el.value.trim();
+  if (!text) return;
+  el.value = "";
+  try { await send(text); } catch { const now = document.getElementById(el.id); if (now && !now.value) now.value = text; }
+}
+/** A one-line box that adds something on Enter. */
+export function addInput(id, placeholder, send) {
+  const el = h("input.add", { id, placeholder, "aria-label": placeholder });
+  el.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(el, send); });
+  return el;
+}
+
 /** Editable text that saves on blur. */
 export function inlineText(value, onSave, { multiline = false, placeholder = "", cls = "" } = {}) {
   const el = h(multiline ? "textarea" : "input", { class: "inline " + cls, placeholder, rows: multiline ? 1 : undefined, value: value || "" });
@@ -201,15 +215,27 @@ export function inlineText(value, onSave, { multiline = false, placeholder = "",
 }
 export function select(map, value, onChange, cls = "") {
   return h("select", { class: "pill-select " + cls, onchange: (e) => onChange(e.target.value) },
-    Object.entries(map).map(([k, v]) => h("option", { value: k, selected: k === value }, v)));
+    Object.entries(map).filter(([, v]) => v !== undefined).map(([k, v]) => h("option", { value: k, selected: k === value }, v)));
 }
-export function chips(names, cls = "") { return names.length ? h("span.chips", {}, names.map((n) => h("span.chip " + cls, {}, n))) : null; }
-export function progress(done, total) {
-  const pct = total ? Math.round((done / total) * 100) : 0;
-  return h("div.progress", { title: total ? `${done} of ${total} tasks done` : "No tasks yet" }, h("span", { style: { width: pct + "%" } }));
-}
-export function empty(text, ...actions) { return h("div.empty", {}, h("p", {}, text), actions.length ? h("div.actions", {}, actions) : null); }
+export function empty(text, ...actions) { return h("div.empty", {}, h("p.soft", {}, text), actions.length ? h("div.actions", {}, actions) : null); }
 export function section(title, ...kids) { return h("section.block", {}, h("div.block-head", {}, ...[].concat(title)), ...kids); }
+
+/** The line under the main pages: the way back, what this is, and whatever goes with it. The shell puts it in place. */
+export function bar(backHref, backText, title, ...rest) {
+  return h("div.bar", {}, h("a.back", { href: backHref }, backText), h("h1", {}, title), rest);
+}
+/** A name that is edited where it stands, as wide as its text. */
+export function titleInput(value, onSave, placeholder = "") {
+  const el = inlineText(value, onSave, { cls: "title-input", placeholder });
+  const fit = () => { el.size = Math.max(6, (el.value || placeholder).length); };
+  el.setAttribute("aria-label", "Name"); el.addEventListener("input", fit); fit();
+  return el;
+}
+/** A page's name, with its actions beside it. */
+export const pageHead = (title, ...actions) => h("div.page-head", {}, h("h1", {}, title), actions.length ? h("div.actions", {}, actions) : null);
+export const cols = (...names) => h("div.r4.head", { "aria-hidden": "true" }, names.map((x) => h("span", {}, x)));
+/** One term and its value, for the column of facts beside a page's work. */
+export const fact = (k, ...v) => h("div.fact", {}, h("p.soft", {}, k), h("div", {}, v));
 
 /** Pick image files and read them as data URLs. */
 export function pickImages(multiple = true) {
