@@ -60,9 +60,12 @@ function interestNames(pid) { return linked("project_interests", pid).map((i) =>
 function resumeCard(p) {
   const sm = p.summary;
   const next = sm.next_task && by.tasks[sm.next_task.id];
-  const cover = store.s.media.filter((m) => m.project_id === p.id).slice(-1)[0];
+  // The newest images, from the canvas or the journal, newest first.
+  const shots = store.s.media.filter((m) => m.project_id === p.id).slice(-4).reverse();
   return h("article.resume", {},
-    cover ? h("img.resume-img", { src: mediaSrc(cover), alt: "" }) : null,
+    shots.length ? h("div.resume-shots", { "data-n": shots.length }, shots.map((m) => h("div", {}, h("img", { src: mediaSrc(m), alt: m.caption || "",
+      // two tall images fit better side by side than stacked
+      onload: (e) => { if (e.target.naturalHeight > e.target.naturalWidth) e.target.closest(".resume-shots").classList.add("tall"); } })))) : null,
     h("div.resume-body", {},
       h("p.eyebrow", {}, [interestNames(p.id).join(" · "), sm.stage && "Stage: " + sm.stage].filter(Boolean).join(" — ") || LABEL.kind[p.kind]),
       h("h3", {}, h("a", { href: "#project/" + p.id }, p.title)),
