@@ -104,7 +104,7 @@ const doc = (n, slot, x) => ({ [`${D(n)}:${slot}`]: { id: `${D(n)}:${slot}`, dat
   near(e.eaten.kcal, 310); near(e.ahead.kcal, all - 100);
   e = eatenSoFar(ctx(), day, D(3), 0); near(e.eaten.kcal, all); near(e.ahead.kcal, 0);
   // a snack already ticked can't be left out any more
-  const over = (had) => suggest(ctx({ [`${T}:snack`]: { had, items: [{ name: "Cake", kcal: 600, n: 1 }] } }), T, 1000).options.some((o) => o.drop.includes("yog"));
+  const over = (had) => suggest(ctx({ [`${T}:snack`]: { had, items: [{ name: "Steak", kcal: 600, protein: 60, n: 1 }] } }), T, 1000).options.some((o) => o.drop.includes("yog"));
   assert.equal(over([]), true); assert.equal(over(["yog"]), false);
   // something next to the planned meal adds to it, instead of it replaces it
   const it = { name: "Bread", kcal: 90, n: 2 }, b = (state) => mealInfo(ctx({ [`${T}:breakfast`]: { state, items: [it] } }), day, "breakfast").actual.kcal;
