@@ -328,6 +328,16 @@ body.at-wall .look-hint { display: none; }
 .holo .md-x:hover { color: var(--holo); }
 .holo .md-problem { color: #ffb08a; font-size: 14px; }
 .holo .md-title { display: none; }
+.holo .mail-suggest { font-family: "Rajdhani", sans-serif; color: var(--holo); margin-bottom: 18px; }
+.holo .mail-suggest:empty { margin: 0; }
+.holo .ms-open small, .holo .ms-done, .holo .mail-suggest .ms-quiet { color: var(--holo-dim); }
+.holo .ms-open small { font-size: 14px; }
+.holo .ms-open small b { color: #ffb08a; }
+.holo .mail-suggest .ms-add { border-color: var(--holo-line); font-weight: 600; }
+.holo .mail-suggest .ms-add:hover { border-color: rgba(220,245,255,.9); box-shadow: 0 0 16px rgba(140,215,255,.35); }
+.holo .mail-suggest .ms-quiet:hover { color: var(--holo); }
+.holo .ms-form input, .holo .ms-form select { border-color: var(--holo-line); color-scheme: dark; }
+.holo .ms-form option { color: #111; }
 
 /* ---------- local assistant on the glass ---------- */
 .search { display: flex; gap: 10px; }

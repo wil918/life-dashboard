@@ -330,7 +330,11 @@ def run_in_background():
 def handle_api(method, route, query):
     q = lambda k: query.get(k, [""])[0]
     if method == "GET" and route == "digest":
-        return 200, digest()
+        import suggest
+        d, as_task = digest(), suggest.shown_as_tasks()
+        # The card sits under the suggested tasks: don't list the same date twice.
+        d["dates"] = [i for i in d["dates"] if (i["account"], i["uidvalidity"], i["uid"]) not in as_task]
+        return 200, d
     if method == "POST" and route == "digest/run":
         run_in_background()
         return 202, {"started": True}

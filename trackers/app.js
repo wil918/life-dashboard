@@ -354,6 +354,11 @@ $("#todoItems").onclick = (e) => {
     todoDo(() => api("PUT", `/tasks/${t.id}`, body));
   }, () => todoDo(() => api("DELETE", `/tasks/${t.id}`)));
 };
+// Tasks suggested from dates in emails (mail/suggest.js). Opening one goes to the Mail page.
+window.MailSuggest?.mount($("#todoSuggest"), {
+  onChange: loadTodos,
+  onOpen: (m) => { location.href = "../mail/?open=" + encodeURIComponent(`${m.account}:${m.uidvalidity}:${m.uid}`); },
+});
 // Pick up changes made in the fashion tool when coming back to this page.
 addEventListener("focus", () => { if (todo.loaded) loadTodos(); });
 

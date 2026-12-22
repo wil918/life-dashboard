@@ -92,7 +92,7 @@
         <button type="button" role="tab" data-pane="digest" aria-selected="true">Digest</button>
         <button type="button" role="tab" data-pane="inbox" aria-selected="false">Inbox</button>
       </div>
-      <div id="digest" data-pane-el="digest"></div>
+      <div data-pane-el="digest"><div id="mailSuggest"></div><div id="digest"></div></div>
       <div id="inbox" data-pane-el="inbox" hidden></div>
       <a class="holo-link" href="mail/" data-station="mail">Open mail →</a>
     </section>
@@ -161,6 +161,7 @@
   <script src="mail/widget.js"></script>
   <script src="mail/reader.js"></script>
   <script src="mail/digest.js"></script>
+  <script src="mail/suggest.js"></script>
   <script src="assistant/panel.js"></script>
   <script src="app.js"></script>
   <script src="weather/widget.js"></script>

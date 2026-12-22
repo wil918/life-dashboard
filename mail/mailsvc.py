@@ -515,11 +515,18 @@ def handle_api(method, path, query, body=b""):
         res = digest.handle_api(method, route, query)
         if res is not None:
             return res
+    if route.startswith("suggestions"):
+        import suggest
+        res = suggest.handle_api(method, route, body)
+        if res is not None:
+            return res
     if method == "POST" and route == "sync":
         results = sync_all()
         _live_alerts()
         import digest
         digest.run_in_background()
+        import suggest
+        suggest.run_in_background()
         return 200, {"results": results}
     return 404, {"error": "unknown mail route"}
 
@@ -549,6 +556,11 @@ def start_background_sync(interval_minutes=5):
                     subscriptions.process_new()   # receipts and renewals, for the trackers page
                 except Exception as e:
                     print("digest run failed:", friendly_error(e))
+                try:
+                    import suggest
+                    suggest.process_new()  # dates in emails -> suggested tasks
+                except Exception as e:
+                    print("task suggestions failed:", friendly_error(e))
             stop.wait(interval_minutes * 60)
     stop = threading.Event()
     threading.Thread(target=loop, daemon=True, name="mail-sync").start()

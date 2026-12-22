@@ -677,6 +677,7 @@
     });
   }
   if (window.MailDigest && $("#digest")) window.MailDigest.mount($("#digest"), { onOpen: (m) => openEmail(m) });
+  if (window.MailSuggest && $("#mailSuggest")) window.MailSuggest.mount($("#mailSuggest"), { limit: 4, onOpen: (m) => openEmail(m) });
   // Digest / Inbox switch on the right-hand hologram (remembers the last choice)
   const showPane = (name) => {
     for (const b of document.querySelectorAll("#holoRight .holo-seg button")) b.setAttribute("aria-selected", String(b.dataset.pane === name));

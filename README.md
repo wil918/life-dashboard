@@ -71,6 +71,15 @@ A model running on this Mac sorts new mail into Needs a reply, Dates and deadlin
 - Different model or Ollama address: create `mail/digest.json` with `{"model": "...", "ollama_url": "http://127.0.0.1:11434"}`.
 - Tests: `python3 -m unittest mail/test_digest.py`
 
+## Suggested tasks (step 5)
+Dates in your emails (deadlines, appointments, bills to pay yourself) become suggested tasks. Press Add to put one on the shared to-do list, Edit to change it first, or × to dismiss it. Add and × can both be undone.
+- They show on the homepage glass, the Mail page and the To-do tab. Adding needs the fashion tool running, since it owns the task list.
+- After each sync, `mail/suggest.py` reads new mail with the same local model as the digest. The first run looks back 14 days. Newsletters are skipped unless the subject sounds like a booking or deadline.
+- Each date is checked against the email's own words. A date that isn't in the email is dropped, and an ambiguous one ("next Friday") says "Check the date".
+- Only the short suggestion is stored, never the email text. A task you add carries its title, date and which inbox it came from.
+- API: `GET /api/mail/suggestions`, `POST /api/mail/suggestions/accept|dismiss|undo` with `{"id"}` (accept also takes `title`, `date`, `category`).
+- Tests: `python3 -m unittest mail/test_suggest.py`. To see how the real model does on made-up emails: `python3 mail/try_suggest.py`.
+
 ## Outlook and draft replies (steps 3 and 6)
 - Outlook signs in with Microsoft (no password). One-time app registration: see the top of `mail/outlook.py`, then `python3 mail/mailsvc.py add` and choose `outlook`.
 - "Draft reply" on any open email: the local model suggests a reply, you edit it, and "Save to Drafts" puts it in that inbox's Drafts folder. Nothing is ever sent from the dashboard.
