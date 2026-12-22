@@ -9,13 +9,14 @@ import { learningPage, pathwayPage, skillPage } from "./learning.js";
 import { practicePage } from "./practice.js";
 import { libraryPage, resourcePage } from "./library.js";
 import { historyPage } from "./history.js";
+import { canvasPage, closeCanvas } from "./canvas/page.js";
 
 const ROUTES = {
   overview, interests: interestsPage, interest: interestPage, idea: ideaPage, ideas: interestsPage,
-  projects: projectsPage, project: projectPage, learning: learningPage, pathway: pathwayPage, skill: skillPage,
+  projects: projectsPage, project: projectPage, canvas: canvasPage, learning: learningPage, pathway: pathwayPage, skill: skillPage,
   practice: practicePage, library: libraryPage, resource: resourcePage, history: historyPage, portfolio: historyPage,
 };
-const NAV_OF = { interest: "interests", idea: "interests", ideas: "interests", project: "projects", pathway: "learning",
+const NAV_OF = { interest: "interests", idea: "interests", ideas: "interests", project: "projects", canvas: "projects", pathway: "learning",
   skill: "learning", resource: "library", portfolio: "history" };
 
 // Inside the room the page is framed; "Window" and the title go back.
@@ -34,7 +35,11 @@ function render() {
   const scroll = name + id === lastRoute ? view.scrollTop || document.scrollingElement.scrollTop : 0;
   const active = document.activeElement;
   const keepFocus = active && view.contains(active) && active.id ? active.id : null;
-  view.replaceChildren(...[fn(id, name)].flat(Infinity).filter(Boolean));
+  if (name !== "canvas") closeCanvas();
+  document.body.classList.toggle("canvas-open", name === "canvas");
+  const page = [fn(id, name)].flat(Infinity).filter(Boolean);
+  // The canvas keeps its element between redraws; putting it back in place would end a drag or drop the caret.
+  if (page.length !== 1 || page[0] !== view.firstChild) view.replaceChildren(...page);
   for (const a of document.querySelectorAll("#nav a")) a.classList.toggle("active", a.dataset.route === (NAV_OF[name] || name));
   if (name + id !== lastRoute) { document.scrollingElement.scrollTop = 0; view.scrollTop = 0; }
   else { document.scrollingElement.scrollTop = scroll; }
@@ -105,18 +110,18 @@ document.addEventListener("explore:capture", openCapture);
 
 $("#companionBtn").addEventListener("click", () => {
   const [name, id] = (location.hash.slice(1) || "overview").split("/");
-  const ctx = { project: ["project", "project"], idea: ["idea", "idea"], pathway: ["learning", "pathway"], interest: ["general", "interest"],
+  const ctx = { project: ["project", "project"], canvas: ["project", "project"], idea: ["idea", "idea"], pathway: ["learning", "pathway"], interest: ["general", "interest"],
     resource: ["learning", "resource"], history: ["review", null], practice: ["review", null] }[name];
   if ($("#companion").hidden) openCompanion(ctx && id ? { role: ctx[0], entity_type: ctx[1], entity_id: id } : { role: ctx ? ctx[0] : "general" });
   else closeCompanion();
 });
 
 addEventListener("keydown", (e) => {
-  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || document.querySelector("dialog[open]");
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || document.activeElement?.isContentEditable || document.querySelector("dialog[open]");
   if (typing) return;
   if (e.key === "n" || e.key === "N") { e.preventDefault(); openCapture(); }
   if (e.key === "Escape" && !cap.hidden) closeCapture();
-  else if (e.key === "Escape" && framed && $("#companion").hidden) window.parent.postMessage({ type: "dash:home" }, location.origin);
+  else if (e.key === "Escape" && framed && $("#companion").hidden && !document.body.classList.contains("canvas-open")) window.parent.postMessage({ type: "dash:home" }, location.origin);
 });
 
 refresh().catch((e) => {

@@ -20,11 +20,17 @@ Routes (all under /api/explore/, wired into server.py):
   POST   sessions/start, sessions/<id>/finish
   POST   media                          {"data_url"| "url", "project_id"|"interest_id", "kind", "caption"}
   GET    media/<id>/file
+  GET    projects/<id>/canvas           {"nodes", "edges"} (not part of state: only the canvas page needs it)
+  POST   projects/<id>/canvas-nodes     {"kind": image|text|shape|card, "x", "y", "w", "h", ...}
+  POST   projects/<id>/canvas-edges     {"source_id", "target_id", "style"}
+  PUT    canvas-nodes/<id>, canvas-edges/<id>     partial update
+  DELETE canvas-nodes/<id>, canvas-edges/<id>
   GET/PUT prefs
   /api/explore/ai/*                     see exploreai.py
 """
 import base64
 import json
+import math
 import os
 import re
 import sqlite3
@@ -66,6 +72,8 @@ SESSION_STATUS = ("planned", "active", "done")
 MEDIA_KIND = ("idea", "inspiration", "research", "sketch", "development", "material", "failed",
               "revision", "final", "other")
 NOTE_KIND = ("note", "reflection", "passage", "ai")
+CANVAS_KIND = ("image", "text", "shape", "card")
+CANVAS_CARD = ("task", "resource", "idea")
 ENTITY = ("interest", "idea", "project", "task", "skill", "pathway", "exercise", "resource", "session", "blocker")
 
 MIGRATIONS = [
@@ -238,6 +246,26 @@ MIGRATIONS = [
     """,
     # 2: the user's seven starting interests (runs once; deleting them later does not bring them back)
     "seed",
+    # 3: a free-form canvas per project. Positions are canvas coordinates, never screen ones.
+    """
+    CREATE TABLE canvas_nodes (
+      id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK (kind IN %(CANVAS_KIND)s),
+      media_id TEXT REFERENCES media(id) ON DELETE CASCADE,
+      entity_type TEXT CHECK (entity_type IN %(CANVAS_CARD)s), entity_id TEXT,
+      x REAL NOT NULL DEFAULT 0, y REAL NOT NULL DEFAULT 0, w REAL NOT NULL, h REAL NOT NULL,
+      z_index INTEGER NOT NULL DEFAULT 0, locked INTEGER NOT NULL DEFAULT 0,
+      content TEXT NOT NULL DEFAULT '', config TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE INDEX canvas_nodes_project ON canvas_nodes(project_id);
+    CREATE TABLE canvas_edges (
+      id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      source_id TEXT NOT NULL REFERENCES canvas_nodes(id) ON DELETE CASCADE,
+      target_id TEXT NOT NULL REFERENCES canvas_nodes(id) ON DELETE CASCADE,
+      style TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+      CHECK (source_id <> target_id));
+    CREATE INDEX canvas_edges_project ON canvas_edges(project_id);
+    """,
 ]
 
 # Join tables: (table, other) -> (join table, this column, other column)
@@ -684,6 +712,7 @@ def delete(api, rid, forever=False):
     if ent:  # notes have no foreign key (they can hang off any record), so tidy them here
         db().execute("DELETE FROM notes WHERE entity_type = ? AND entity_id = ?", (ent, rid))
         db().execute("DELETE FROM tags WHERE entity_type = ? AND entity_id = ?", (ent, rid))
+        db().execute("DELETE FROM canvas_nodes WHERE entity_type = ? AND entity_id = ?", (ent, rid))
     if api != "projects":
         touch_project(pid)
     return {"deleted": rid}
@@ -927,6 +956,134 @@ def media_file(mid):
         return ctype, f.read()
 
 
+# ---------------------------------------------------------------- canvas
+
+# What the page may change on a node after it exists; what a node shows is fixed when it's made.
+CANVAS_NUMBERS = {"x": (-1e6, 1e6), "y": (-1e6, 1e6), "w": (20, 20000), "h": (20, 20000)}
+CANVAS_JSON_MAX = 2000
+
+
+def _canvas_row(r):
+    for k in ("config", "style"):
+        if k in r:
+            r[k] = json.loads(r[k])
+    if "locked" in r:
+        r["locked"] = bool(r["locked"])
+    return r
+
+
+def _canvas_get(table, rid):
+    r = row(f"SELECT * FROM {table} WHERE id = ?", (rid,))
+    if not r:
+        raise LookupError("that's no longer on the canvas")
+    return _canvas_row(r)
+
+
+def _canvas_json(v, name):
+    if not isinstance(v, dict):
+        raise Bad(f"{name} must be an object")
+    out = json.dumps(v)
+    if len(out) > CANVAS_JSON_MAX:
+        raise Bad(f"{name} is too long")
+    return out
+
+
+def _canvas_fields(data):
+    out = {}
+    for k, (lo, hi) in CANVAS_NUMBERS.items():
+        if k in data:
+            v = data[k]
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+                raise Bad(f"{k} must be a number")
+            out[k] = max(lo, min(hi, v))
+    if "z_index" in data:
+        if isinstance(data["z_index"], bool) or not isinstance(data["z_index"], int) or abs(data["z_index"]) > 10 ** 9:
+            raise Bad("z_index must be a whole number")
+        out["z_index"] = data["z_index"]
+    if "locked" in data:
+        out["locked"] = 1 if data["locked"] else 0
+    if "content" in data:
+        if not isinstance(data["content"], str) or len(data["content"]) > 20000:
+            raise Bad("text must be at most 20000 characters")
+        out["content"] = data["content"]
+    if "config" in data:
+        out["config"] = _canvas_json(data["config"], "config")
+    return out
+
+
+def _canvas_insert(table, pid, vals):
+    t = now()
+    vals = {"id": new_id(), "project_id": pid, **vals, "created_at": t, "updated_at": t}
+    db().execute(f"INSERT INTO {table} ({', '.join(vals)}) VALUES ({', '.join('?' for _ in vals)})", list(vals.values()))
+    touch_project(pid)
+    return _canvas_get(table, vals["id"])
+
+
+def canvas(pid):
+    if not get("projects", pid):
+        raise LookupError("no such project")
+    return {"nodes": [_canvas_row(r) for r in rows("SELECT * FROM canvas_nodes WHERE project_id = ? ORDER BY z_index, created_at", (pid,))],
+            "edges": [_canvas_row(r) for r in rows("SELECT * FROM canvas_edges WHERE project_id = ? ORDER BY created_at", (pid,))]}
+
+
+def _canvas_body(data):
+    if not isinstance(data, dict):
+        raise Bad("expected a JSON object")
+    return data
+
+
+def add_canvas_node(pid, data):
+    data = _canvas_body(data)
+    if not get("projects", pid):
+        raise LookupError("no such project")
+    kind = data.get("kind")
+    if kind not in CANVAS_KIND:
+        raise Bad("kind must be one of: " + ", ".join(CANVAS_KIND))
+    vals = _canvas_fields({"x": 0, "y": 0, "w": 240, "h": 160, **data})
+    vals["kind"] = kind
+    if kind == "image":
+        m = get("media", str(data.get("media_id")))
+        if not m or m["project_id"] != pid:
+            raise Bad("that image is no longer in this project")
+        vals["media_id"] = m["id"]
+    if kind == "card":
+        et, eid = data.get("entity_type"), str(data.get("entity_id"))
+        thing = get(NOTE_ENTITY_TABLE[et], eid) if et in CANVAS_CARD else None
+        if not thing or (et == "task" and thing["project_id"] != pid):
+            raise Bad("that's no longer in this project")
+        vals.update(entity_type=et, entity_id=eid)
+    return _canvas_insert("canvas_nodes", pid, vals)
+
+
+def add_canvas_edge(pid, data):
+    data = _canvas_body(data)
+    ends = [str(data.get(k)) for k in ("source_id", "target_id")]
+    if ends[0] == ends[1] or len(rows("SELECT id FROM canvas_nodes WHERE project_id = ? AND id IN (?, ?)", (pid, *ends))) != 2:
+        raise Bad("a connection joins two things on this canvas")
+    return _canvas_insert("canvas_edges", pid, {"source_id": ends[0], "target_id": ends[1],
+                                                "style": _canvas_json(data.get("style") or {}, "style")})
+
+
+def update_canvas(table, rid, data):
+    old, data = _canvas_get(table, rid), _canvas_body(data)
+    if table == "canvas_nodes":
+        vals = _canvas_fields(data)
+    else:
+        vals = {"style": _canvas_json(data["style"], "style")} if "style" in data else {}
+    if vals:
+        vals["updated_at"] = now()
+        db().execute(f"UPDATE {table} SET {', '.join(k + ' = ?' for k in vals)} WHERE id = ?", [*vals.values(), rid])
+        touch_project(old["project_id"])
+    return _canvas_get(table, rid)
+
+
+def delete_canvas(table, rid):
+    old = _canvas_get(table, rid)
+    db().execute(f"DELETE FROM {table} WHERE id = ?", (rid,))  # a node's connections go with it
+    touch_project(old["project_id"])
+    return {"deleted": rid}
+
+
 # ---------------------------------------------------------------- preferences
 
 PREF_DEFAULTS = {
@@ -1126,12 +1283,19 @@ def _route(method, parts, body):
         api, rid, action = parts
         fn = {("projects", "pause"): lambda: pause_project(rid),
               ("projects", "resume"): lambda: resume_project(rid),
+              ("projects", "canvas-nodes"): lambda: add_canvas_node(rid, _json(body)),
+              ("projects", "canvas-edges"): lambda: add_canvas_edge(rid, _json(body)),
               ("ideas", "convert"): lambda: convert_idea(rid, _json(body)),
               ("tasks", "block"): lambda: block_task(rid, _json(body)),
               ("blockers", "resolve"): lambda: resolve_blocker(rid, _json(body)),
               ("sessions", "finish"): lambda: finish_session(rid, _json(body))}.get((api, action))
         if fn:
             return 200, fn()
+    if method == "GET" and n == 3 and parts[0] == "projects" and parts[2] == "canvas":
+        return 200, canvas(parts[1])
+    if n == 2 and parts[0] in ("canvas-nodes", "canvas-edges") and method in ("PUT", "DELETE"):
+        table = parts[0].replace("-", "_")
+        return 200, update_canvas(table, parts[1], _json(body)) if method == "PUT" else delete_canvas(table, parts[1])
     if parts[0] not in TABLES:
         raise LookupError("unknown route")
     api = parts[0]
