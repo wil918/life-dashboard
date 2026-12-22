@@ -121,3 +121,10 @@ select option { background: var(--bg); color: var(--fg); }
 .habit-days button.wk { margin-left: 3px; }
 .habit-card .actions { display: flex; gap: 8px; align-items: center; }
 .habit-card .actions .done-btn { flex: 1; }
+.found-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 0 10px; }
+.found-head h2 { margin: 0; }
+.found-head .sub { flex: 1; min-width: 120px; }
+.found-head .sub.bad { color: var(--danger); }
+#subFound { margin-bottom: 20px; }
+html[data-wall="pinboard"] .found-head .sub { color: #e3e0d8; }
+html[data-wall="pinboard"] .found-head button.ghost { background: #f1eee6; }

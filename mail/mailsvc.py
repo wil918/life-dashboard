@@ -510,6 +510,11 @@ def handle_api(method, path, query, body=b""):
         res = digest.handle_api(method, route, query)
         if res is not None:
             return res
+    if route.startswith("subscriptions"):
+        import subscriptions
+        res = subscriptions.handle_api(method, route, query)
+        if res is not None:
+            return res
     if method == "POST" and route == "sync":
         results = sync_all()
         _live_alerts()
@@ -542,6 +547,11 @@ def start_background_sync(interval_minutes=5):
                     digest.process_new()   # sorts new mail with the local model, if it is running
                 except Exception as e:
                     print("digest run failed:", friendly_error(e))
+                try:
+                    import subscriptions
+                    subscriptions.process_new()   # receipts and renewals, for the trackers page
+                except Exception as e:
+                    print("subscriptions run failed:", friendly_error(e))
             stop.wait(interval_minutes * 60)
     stop = threading.Event()
     threading.Thread(target=loop, daemon=True, name="mail-sync").start()
