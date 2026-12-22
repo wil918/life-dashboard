@@ -1,7 +1,7 @@
 // The planner's week, shaped for the phone: what goes to Reminders and Calendar, and the
 // snapshot the phone page shows. Pure functions; app.js does the sending.
 
-import { DAY_NAMES, addDays, isoDate, isoAt, hm, qtyText, packText, amountText, stretchFor, stretchMacros } from "./planner.js";
+import { DAY_NAMES, addDays, isoDate, isoAt, hm, qtyText, packText, amountText, stretchFor, stretchMacros, amountQty, unitMacros } from "./planner.js";
 
 const KINDS = { gym: "Gym", cook: "Cook", shop: "Shop", water: "Water", laundry: "Chores", busy: "Busy", out: "Out", work: "Work", uni: "Uni", class: "Lesson", meal: "Meal" };
 
@@ -76,7 +76,7 @@ export function dayMeals(plan, recipes) {
     breakfast: name(m.breakfast), lunch: name(m.lunch), dinner: name(m.dinner),
     snacks: (m.snacks || []).map((id) => { const r = recipes.find((x) => x.id === id); return r ? `${r.name} (${amountsText(r, plan.scale, plan.stretch)})` : ""; }).filter(Boolean),
     pack: plan.pack && plan.pack[m.day] && m.lunch ? plan.pack[m.day] : null,
-    missed: Object.keys(m.skipped || {}),
+    missed: Object.keys(m.skipped || {}), was: { ...(m.missedIds || {}) },
   }));
 }
 
@@ -90,7 +90,7 @@ export function weekEvents(plan, start, recipes, settings) {
     let notes = "";
     if (e.kind === "cook") notes = cookNotes(e, plan, recipes);
     else if (gym && e.session) notes = (e.session.exercises || []).map((x) => `- ${x}`).join("\n");
-    out.push({ kind: e.kind, day: e.day, title: gym ? `Gym: ${e.title}` : e.title, start: isoAt(start, e.day, Math.max(0, s)), end: isoAt(start, e.day, Math.min(1439, en)), startMin: s, endMin: en, notes, r: e.kind === "meal" && e.recipes ? e.recipes[0] : null });
+    out.push({ kind: e.kind, day: e.day, title: gym ? `Gym: ${e.title}` : e.title, start: isoAt(start, e.day, Math.max(0, s)), end: isoAt(start, e.day, Math.min(1439, en)), startMin: s, endMin: en, notes, r: e.kind === "meal" && e.recipes ? e.recipes[0] : null, cooks: e.kind === "cook" ? e.recipes : null });
   }
   for (const b of plan.blocks) {
     if (b.kind !== "class") continue;
@@ -131,7 +131,7 @@ export function phoneSnapshot(plan, start, recipes, settings, storeOrder, extra 
       day: d, date: isoDate(date), label: `${DAY_NAMES[d]} ${date.getDate()}`,
       alarm: sl ? hm(sl.alarm) : null,
       meals: meals.find((m) => m.day === d) || null,
-      events: ev.filter((e) => e.day === d).map((e) => ({ kind: e.kind, label: KINDS[e.kind] || "", title: e.title, from: hm(Math.max(0, e.startMin)), to: hm(Math.min(1439, e.endMin)), notes: e.notes, r: e.r || null })),
+      events: ev.filter((e) => e.day === d).map((e) => ({ kind: e.kind, label: KINDS[e.kind] || "", title: e.title, from: hm(Math.max(0, e.startMin)), to: hm(Math.min(1439, e.endMin)), notes: e.notes, r: e.r || null, cooks: e.cooks || null })),
     });
   }
   const shopEv = plan.events.find((e) => e.kind === "shop" && !e.store);
@@ -156,7 +156,7 @@ export function recipeInfo(r, plan, recipes) {
   const freshCook = plan.cooks.find((c) => c.fresh && c.fresh[r.id]);
   const mult = cook && cook.mult && cook.mult[r.id] != null ? cook.mult[r.id] : 1;
   const per = batch ? scale * mult : scale / Math.max(1, Number(r.servings) || 1);
-  const ings = [], parts = [];
+  const ings = [], parts = [], lines = [];
   // packs that won't keep are used up, but only by what this week makes
   const inPlan = !!(cook || freshCook) || plan.meals.some((m) => [m.breakfast, m.lunch, m.dinner, ...(m.snacks || [])].includes(r.id));
   const stretch = inPlan ? plan.stretch : null;
@@ -168,6 +168,8 @@ export function recipeInfo(r, plan, recipes) {
       parts.push({ id: b ? b.id : null, name, qty: Number(g.qty) || 1 });
       continue;
     }
+    const qty = amountQty(g, per, stretch);
+    if (qty) lines.push({ key: `${g.item.toLowerCase()}|${g.unit || ""}`, item: g.item, unit: g.unit || "", qty, per: unitMacros(g, plan.products), all: !!stretchFor(g, stretch) });
     ings.push(amountText(g, per, stretch) + (stretchFor(g, stretch) && batch ? " (all you bought)" : ""));
   }
   const portions = Math.round((Number(r.servings) || 1) * mult * 10) / 10;
@@ -200,7 +202,7 @@ export function recipeInfo(r, plan, recipes) {
   const used = (r.ingredients || []).map((g) => stretchFor(g, stretch)).filter(Boolean);
   const usesUp = used.length ? `Uses the whole pack${used.length > 1 ? "s" : ""} of ${used.map((s) => s.item).join(" and ")}, so portions are a bit bigger${more.kcal >= 5 ? ` (about ${Math.round(more.kcal / 5) * 5} kcal and ${Math.round(more.protein)} g protein more, counted here)` : ""}.` : "";
   const method = steps(r.method);
-  return { id: r.id, name: r.name, meal: r.meal, minutes: mins, batch, portions, made, amountsFor: batch ? "the whole batch" : "one portion", ings, parts, method, macros, scale, days, estimate: !!r.estimate, tweaked: r.tweaked || "", usesUp, useBy: useByText(r.id, plan) };
+  return { id: r.id, name: r.name, meal: r.meal, minutes: mins, batch, portions, ahead: !!(cook || freshCook), lines, made, amountsFor: batch ? "the whole batch" : "one portion", ings, parts, method, macros, scale, days, estimate: !!r.estimate, tweaked: r.tweaked || "", usesUp, useBy: useByText(r.id, plan) };
 }
 
 /** recipeInfo for the whole library by id: the week's recipes and the ones it doesn't use. */

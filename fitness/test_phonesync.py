@@ -5,12 +5,14 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from types import SimpleNamespace
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
+import foodlog  # noqa: E402
 import phonesync  # noqa: E402
 
 
@@ -145,6 +147,18 @@ class PhoneGate(unittest.TestCase):
         st, _, body = self.req("POST", "/api/phone/have", {**self.TS, "Origin": "https://mac.tail1234.ts.net", "Content-Type": "application/json"},
                                json.dumps({"week": "2026-12-13", "key": "oats|g", "have": False}))
         self.assertEqual(st, 200, body)
+
+    def test_food_log(self):
+        old, foodlog.STORE = foodlog.STORE, os.path.join(tempfile.mkdtemp(), "log.json")
+        try:
+            for f in ("log.js", "log-ui.js", "log.css"):
+                self.assertEqual(self.req("GET", "/food/" + f, self.TS)[0], 200, f)
+            doc = {"id": time.strftime("%Y-%m-%d") + ":lunch", "state": "missed", "at": 1}
+            self.assertEqual(self.req("POST", "/api/phone/log", self.TS, json.dumps({"doc": doc}))[0], 200)
+            self.assertIn(b"missed", self.req("GET", "/api/phone/log", self.TS)[2])
+            self.assertEqual(self.req("GET", "/fitness/food-log.json")[0], 404)
+        finally:
+            foodlog.STORE = old
 
     def test_rest_of_dashboard_is_closed(self):
         for method, path in [("GET", "/"), ("GET", "/index.html"), ("GET", "/food/"), ("GET", "/api/mail/digest"),

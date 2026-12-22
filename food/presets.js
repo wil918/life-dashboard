@@ -170,7 +170,8 @@ function withMethodItems(r) {
 
 /** Products the changes above need that the extras file doesn't have. */
 export const EXTRA_PRODUCTS = [
-  { name: "Runny honey", perishable: false, keeps_days: 730, sainsburys: { pack_g_or_ml: 340, price_gbp: 1.2 }, coop: null, lidl: "stocked, about the same" },
+  { name: "Runny honey", perishable: false, keeps_days: 730, label_basis: "as sold", per_100: { kcal_kcal: 329, pro_g: 0.4, carb_g: 81, fat_g: 0, fib_g: 0 }, // typical value
+    sainsburys: { pack_g_or_ml: 340, price_gbp: 1.2 }, coop: null, lidl: "stocked, about the same" },
   // sold singly: the list counts lemons, not packs. Not perishable here: a lemon keeps for weeks in the fridge
   { name: "Lemon", perishable: false, keeps_days: 21, sainsburys: null, coop: null, lidl: "stocked" },
 ];

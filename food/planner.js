@@ -543,10 +543,25 @@ export function amountText(g, mult, stretch) {
   return `${qtyText({ item: g.item, unit: g.unit, qty: grams ? Math.round(q / 5) * 5 : Math.round(q * 10) / 10 })} ${g.item}`.trim();
 }
 
+/** The same amount as amountText as a number, so real cooking amounts compare with what was shown. */
+export function amountQty(g, mult, stretch) {
+  const s = stretchFor(g, stretch), q = (Number(g.qty) || 0) * mult * (s ? s.factor : 1);
+  return g.unit === "g" || g.unit === "ml" ? Math.round(q / 5) * 5 : Math.round(q * 10) / 10;
+}
+
+const PER = { kcal: "kcal_kcal", protein: "pro_g", carbs: "carb_g", fat: "fat_g", fibre: "fib_g" };
+/** Macros in one unit (1 g, 1 ml, 1 egg) of an ingredient as it's weighed for the recipe, or null. */
+export function unitMacros(g, products) {
+  const p = products ? findProduct(g.item, products) : null, per = p && p.per_100;
+  const grams = g.unit === "g" || g.unit === "ml" ? 1 : g.unit === "egg" ? 58 : 0;
+  if (!per || !grams) return null;
+  const y = /^cooked/i.test(p.label_basis || "") ? Number(p.cooked_yield) || 1 : 1; // the label counts the cooked weight
+  return Object.fromEntries(Object.entries(PER).map(([k, f]) => [k, ((Number(per[f]) || 0) * y * grams) / 100]));
+}
+
 /** What the bigger amounts add to one portion's macros, batch portions in it included. */
 export function stretchMacros(r, recipes, scale, stretch) {
   const add = { kcal: 0, protein: 0, carbs: 0, fat: 0, fibre: 0 };
-  const from = { kcal: "kcal_kcal", protein: "pro_g", carbs: "carb_g", fat: "fat_g", fibre: "fib_g" };
   const n = Math.max(1, Number(r.servings) || 1);
   for (const g of r.ingredients || []) {
     if (g.unit === "portion" || PORTION.test(g.item || "")) {
@@ -559,7 +574,7 @@ export function stretchMacros(r, recipes, scale, stretch) {
     // labels for cooked meat count the cooked weight
     const y = /^cooked/i.test(s.product.label_basis || "") ? Number(s.product.cooked_yield) || 1 : 1;
     const extra = ((Number(g.qty) || 0) * scale * (s.factor - 1) * y) / n / 100;
-    for (const k in add) add[k] += extra * (Number(per[from[k]]) || 0);
+    for (const k in add) add[k] += extra * (Number(per[PER[k]]) || 0);
   }
   return add;
 }
@@ -952,7 +967,7 @@ export function planWeek({ start, week, library, commitments, settings }) {
   return {
     events, blocks: blocks.filter((b) => !b.hidden), meals, cooks, shopping, sleep, terms,
     term, from, fromAt, carry, waste, stretch, stretchAvg, useBy, swaps, dropped, spareDishes, shopped: !!week.bought, leftovers: leftoversOf(shopping, carry), water, laundry, bins, laundryWeek: isLaundryWeek(start, week, settings), presets, preset: fplan, presetAuto: auto, pack: fplan.pack || {},
-    scale: fplan.scale || 1, missedGym: sessions.length - gym.length, mode,
+    products: withExtraProducts(library.products) || null, scale: fplan.scale || 1, missedGym: sessions.length - gym.length, mode,
   };
 }
 
@@ -1006,11 +1021,19 @@ export function parsePlanText(text, recipes) {
 /** "Upper A (Mon) - chest and back, heavier" -> "Upper A". */
 export const shortSession = (n) => String(n || "").split(" - ")[0].replace(/\s*\((mon|tue|wed|thu|fri|sat|sun)\w*\)\s*/i, " ").trim();
 
+/** The extras file's fast food and drinks, for logging what was eaten instead. */
+function quickFrom(data) {
+  const f = data.fast_food || {}, d = data.drinks || {};
+  const one = (x, group) => ({ name: String(x.name), group, ...Object.fromEntries(Object.keys(PER).map((k) => [k, Number(x[k]) || 0])), ...(x.units ? { units: Number(x.units) || 0 } : {}) });
+  return [...(f.items || []).map((x) => one(x, f.chain || "Fast food")), ...(d.items || []).map((x) => one(x, "Drinks"))];
+}
+
 /** The extras file: products (pack sizes, prices, which store stocks them) and stores. */
 export function importExtras(data) {
   return {
     products: (data.products && data.products.items) || [],
     stores: data.stores || [],
+    ...(quickFrom(data).length ? { quick: quickFrom(data) } : {}),
   };
 }
 export const isExtras = (data) => !!(data && (data.products || data.stores) && !data.recipes);

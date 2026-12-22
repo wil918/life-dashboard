@@ -256,6 +256,13 @@ i.pack { font-style: normal; font-size: 9px; letter-spacing: .06em; color: var(-
 .slot.missed em { font-style: normal; font-size: 10px; color: var(--orange); white-space: nowrap; }
 .slot.missed .link { font-size: 11px; padding: 0 0 2px 8px; }
 
+/* what was really eaten */
+.slot .had { font-size: 11.5px; padding: 1px 0 0 8px; }
+.slot .link.what { font-size: 11px; padding: 0 0 2px 8px; }
+button.ate { display: block; width: 100%; padding: 4px 0 2px; text-align: left; background: none; border: 0; border-top: 1px solid var(--line2); font-family: inherit; cursor: pointer; }
+button.ate:hover { background: #ebe9e3; }
+.rc-in .key.dark { margin-top: 10px; }
+
 /* phone */
 pre.code { font: 12px/1.4 ui-monospace, Menlo, monospace; background: rgba(0,0,0,.05); padding: 7px 10px; margin: 4px 0 8px; border-radius: 2px; user-select: all; }
 

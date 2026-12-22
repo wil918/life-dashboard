@@ -236,9 +236,11 @@ class Handler(SimpleHTTPRequestHandler):
 
     # ---------- the phone, through Tailscale ----------
     # `tailscale serve` hands requests from your own devices to this server with a *.ts.net
-    # Host. Those reach only the food planner's phone page and its two routes; everything
+    # Host. Those reach only the food planner's phone page, its files and its routes; everything
     # else (mail, markets, the rest of the dashboard) answers 404 to them.
-    PHONE_PATHS = {("GET", "/food/phone.html"), ("GET", "/api/phone/snapshot"), ("POST", "/api/phone/have")}
+    PHONE_PATHS = {("GET", "/food/phone.html"), ("GET", "/api/phone/snapshot"), ("POST", "/api/phone/have"),
+                   ("GET", "/food/log.js"), ("GET", "/food/log-ui.js"), ("GET", "/food/log.css"),
+                   ("GET", "/api/phone/log"), ("POST", "/api/phone/log")}
 
     def _phone_host(self):
         for h in ("Host", "X-Forwarded-Host"):
