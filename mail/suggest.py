@@ -195,6 +195,10 @@ FOR_THE_MODEL = re.compile(
     r"^\s*(?:ai |ai_)?(?:assistant|system)\s*:", re.I | re.M)
 
 
+# A sentence that dictates a to-do ("create a to-do named ...") isn't something to do itself.
+DICTATED = re.compile(r"\b(?:add|create|make|set|insert)\b[^.\n]{0,20}\b(?:task|to-?do|reminder)s?\b", re.I)
+
+
 def check_date(claimed, quote, text, sent):
     """(date, sure) once the email itself backs it up, else None.
 
@@ -299,7 +303,7 @@ def clean(result, text, sent, today, categories):
             continue
         title = re.sub(r"\s+", " ", str(t.get("title") or "")).strip(" .")[:100]
         found = check_date(t.get("date"), t.get("quote"), text, sent)
-        if not title or not found:
+        if not title or not found or DICTATED.search(str(t.get("quote") or "")):
             continue
         due, sure = found
         if not today <= due <= today + timedelta(days=MAX_AHEAD_DAYS):
