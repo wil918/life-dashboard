@@ -66,7 +66,7 @@ function whereYouAre(p) {
         next && !["blocked", "learning_required"].includes(next.status) ? h("button.key.orange", { type: "button", onclick: () => startActivity({ title: next.title, minutes: next.estimate_min || 60,
           ref: { task_id: next.id, project_id: p.id, skill_id: next.skill_id, interest_id: linked("project_interests", p.id)[0] } }) }, "Start") : null,
         next && ["blocked", "learning_required"].includes(next.status) ? h("button.key.orange", { type: "button", onclick: () => { openTasks.add(next.id); tab = "plan"; rerender(); } }, "See what's in the way") : null,
-        !sm.tasks_total ? h("button.key", { type: "button", onclick: () => openCompanion({ role: "project", entity_type: "project", entity_id: p.id, prompt: "Help me break this project into stages and tasks. Ask me anything you need first." }) }, "Break it down with the companion") : null)),
+        !sm.tasks_total ? h("button.key", { type: "button", onclick: () => openCompanion({ role: "project", entity_type: "project", entity_id: p.id, prompt: "Help me break this project into stages and tasks. If you need to know something first, ask me once, then suggest the plan." }) }, "Break it down with the companion") : null)),
     h("dl.state", {},
       h("dt", {}, "Progress"), h("dd", {}, progress(sm.tasks_done, sm.tasks_total), h("span.small.muted", {}, `${sm.tasks_done} of ${sm.tasks_total} tasks · ${sm.milestones_done} of ${sm.milestones_total} stages`)),
       sm.last_done ? [h("dt", {}, "Last done"), h("dd", {}, sm.last_done.title, h("span.muted", {}, " · " + ago(sm.last_done.at)))] : null,
