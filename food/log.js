@@ -76,7 +76,7 @@ export function mealInfo(ctx, day, slot) {
   const m = day.meals || {}, doc = ctx.log[`${day.date}:${slot}`] || null;
   const id = (m.ids && m.ids[slot]) || (m.was && m.was[slot]) || null;
   const state = doc ? doc.state : (m.missed || []).includes(slot) ? "missed" : "planned";
-  const items = state === "else" ? doc.items || [] : [];
+  const items = doc && state !== "missed" ? doc.items || [] : []; // with "planned": had as well as the meal
   const portions = state === "planned" && doc && doc.portions != null ? num(doc.portions) : 1;
   const planned = id && ctx.recipes[id] ? plus(zero(), ctx.recipes[id].macros) : zero();
   let actual = zero();
@@ -90,13 +90,14 @@ export function snackInfo(ctx, day) {
   const doc = ctx.log[`${day.date}:snack`] || {};
   const ids = (day.meals && day.meals.ids && day.meals.ids.snacks) || [];
   const out = doc.out || [], items = doc.items || [];
+  const had = doc.had || []; // ticked before the day is over
   let planned = zero(), actual = zero();
   for (const id of ids) {
     planned = plus(planned, ctx.recipes[id] && ctx.recipes[id].macros);
     if (!out.includes(id)) actual = plus(actual, macrosOf(ctx, id, day.date));
   }
   for (const it of items) actual = plus(actual, itemMacros(ctx, it, day.date));
-  return { ids, out, items, planned, actual };
+  return { ids, out, had, items, planned, actual };
 }
 
 /** A whole day: { total, planned, meals, snacks, units, counts }. counts: false when it was off the plan. */
@@ -106,6 +107,32 @@ export function dayTotals(ctx, day) {
   for (const m of meals) { total = plus(total, m.actual); planned = plus(planned, m.planned); }
   const units = [...snacks.items, ...meals.flatMap((m) => m.items)].reduce((a, it) => a + num(it.units) * (it.n == null ? 1 : num(it.n)), 0);
   return { date: day.date, total, planned, meals, snacks, units, counts: !!day.meals && !day.meals.off };
+}
+
+/**
+ * What's been eaten by now and what's still planned. A planned meal counts once it's ticked
+ * or its time has passed, a planned snack once it's ticked or the day is over.
+ */
+export function eatenSoFar(ctx, day, today, nowMin) {
+  const t = dayTotals(ctx, day), past = day.date < today, done = {};
+  let ahead = zero();
+  for (const m of t.meals) {
+    done[m.slot] = m.logged || past || (day.date === today && nowMin >= LAST[m.slot]);
+    if (!done[m.slot]) ahead = plus(ahead, m.actual);
+  }
+  for (const id of t.snacks.ids) {
+    const d = done[`snack:${id}`] = past || t.snacks.had.includes(id);
+    if (!d && !t.snacks.out.includes(id)) ahead = plus(ahead, macrosOf(ctx, id, day.date));
+  }
+  return { eaten: plus(t.total, ahead, -1), ahead, done, units: t.units };
+}
+
+/** The day's targets with carbs and fat worked out when only calories and protein are set: 30% of calories from fat, the rest carbs. */
+export function fullTargets(t) {
+  const kcal = num(t && t.kcal), protein = num(t && t.protein);
+  if (!kcal) return { ...zero(), protein };
+  const fat = num(t.fat) || (kcal * 0.3) / 9;
+  return { kcal, protein, fat, carbs: num(t.carbs) || Math.max(0, (kcal - protein * 4 - fat * 9) / 4), fibre: num(t.fibre) || 30 }; // fibre: NHS advice for adults
 }
 
 /** How far the seven days up to `date` are from the plan (minus: under), and the week's alcohol units. */
@@ -152,7 +179,7 @@ export function suggest(ctx, date, nowMin = 0) {
   const adds = [[], ...snacks.map((r) => [r.id])];
   for (let i = 0; i < snacks.length; i++) for (let j = i + 1; j < snacks.length; j++) adds.push([snacks[i].id, snacks[j].id]);
   const drops = [[]];
-  if (want.kcal < -NEAR.kcal || (want.kcal < NEAR.kcal && want.protein > NEAR.protein)) for (const id of info.snacks.ids) if (!info.snacks.out.includes(id)) drops.push([id]);
+  if (want.kcal < -NEAR.kcal || (want.kcal < NEAR.kcal && want.protein > NEAR.protein)) for (const id of info.snacks.ids) if (!info.snacks.out.includes(id) && !info.snacks.had.includes(id)) drops.push([id]);
   const list = [];
   for (const add of adds) for (const drop of drops) {
     if (!add.length && !drop.length || add.some((id) => drop.includes(id))) continue;

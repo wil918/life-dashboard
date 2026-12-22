@@ -62,3 +62,4 @@
 .lg-much .lg-in { width: 84px; text-align: right; }
 .lg-much span { flex: 1; font-size: 13px; font-variant-numeric: tabular-nums; }
 .lg-unit { font: inherit; font-size: 16px; color: var(--fg); background: #fbfaf8; border: 1px solid #cfccc4; border-radius: 3px; padding: 4px 6px; }
+.lg-or { margin: 10px 0 14px; } .lg-or button { font-size: 13px; text-align: left; } .lg-seg + .lg-scan { margin-top: 14px; }

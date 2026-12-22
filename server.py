@@ -240,7 +240,7 @@ class Handler(SimpleHTTPRequestHandler):
     # Host. Those reach only the food planner's phone page, its files and its routes; everything
     # else (mail, markets, the rest of the dashboard) answers 404 to them.
     # The phone keeps PHONE_FILES to open offline (food/phone-sw.js): a file the page needs goes here.
-    PHONE_FILES = ("/food/phone.html", "/food/log.js", "/food/log-ui.js", "/food/log.css", "/food/products.js",
+    PHONE_FILES = ("/food/phone.html", "/food/log.js", "/food/log-ui.js", "/food/log.css", "/food/diary.js", "/food/products.js",
                    "/food/scan.js", "/food/phone.webmanifest", "/food/phone-icon-180.png", "/food/phone-icon-512.png",
                    "/vendor/zxing-wasm/es/reader/index.js", "/vendor/zxing-wasm/es/share.js",
                    "/vendor/zxing-wasm/reader/zxing_reader.wasm")
