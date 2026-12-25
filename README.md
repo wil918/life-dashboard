@@ -263,7 +263,8 @@ split into chapters (Sea, Body, Ritual, Studio, Work, Write, Mind, Evening, Home
 goals list. The reel (`vision/reel.js`) plays the chapters' lines one at a time over each
 chapter's pictures and clips:
 
-- **Sleep mode:** once the music and alarm prompts are done, it plays once, slow and dim.
+- **Sleep mode:** once the music and alarm prompts are done, it plays once, slow and dim
+  (switch off under Reel › Plays by itself; the alarm reel has its own switch there).
   "Vision" under the clock plays it again.
 - **Alarm:** it loops, bright, while the alarm rings, with the sum that stops it at the foot.
   Once the alarm stops it turns into the morning page: the goals, and a box to write them out

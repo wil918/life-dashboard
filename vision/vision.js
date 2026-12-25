@@ -166,7 +166,16 @@
       if (!confirm("Put the lines, statement and goals back to the original version? Your pictures and written days stay.")) return;
       S = await api("content/reset", {}); render();
     });
+    const sw = (key, label) => {
+      const box = h("input", { type: "checkbox", checked: S.settings?.[key] !== false });
+      box.addEventListener("change", async () => {
+        try { S = await api("settings", { [key]: box.checked }); } catch (e) { box.checked = !box.checked; alert(e.message); }
+      });
+      return h("label", { className: "switch" }, box, " " + label);
+    };
     return h("section", {},
+      h("div", { className: "row switches" }, h("h2", { textContent: "Plays by itself", style: "margin:0" }),
+        sw("play_bedtime", "Before bed, when sleep mode starts"), sw("play_alarm", "In the morning, while the alarm rings")),
       h("div", { className: "row", style: "margin-bottom:14px" },
         h("p", { className: "note", style: "margin:0;flex:1" }, "Each chapter plays its lines over its pictures and clips (or over its colour and the room, when it has none). Drop files on a chapter, or put them straight into ", h("code", { textContent: "vision/media/<chapter>/" }), ". The links under each chapter search Pexels, where clips are free to use."),
         add),
