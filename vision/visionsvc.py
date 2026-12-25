@@ -5,6 +5,7 @@ Routes (hooked into server.py, prefix /api/vision/):
                            today's written goals, the streak and the last entries
   POST content             {statement?, chapters?, goals?}  save edits
   POST content/reset       go back to vision/default.json
+  POST settings            {play_bedtime?, play_alarm?}  whether the reel plays by itself
   POST entry               {text}  today's goals, written out (one entry per day, rewritable)
   POST media?chapter=&name=  the raw file as the body: add a picture or clip to a chapter
   POST media/delete        {chapter, name}
@@ -27,6 +28,8 @@ DEFAULT = os.path.join(HERE, "default.json")
 DATA = os.path.join(HERE, "data")
 CONTENT = os.path.join(DATA, "vision.json")
 ENTRIES = os.path.join(DATA, "entries.json")
+SETTINGS = os.path.join(DATA, "settings.json")
+SETTING_DEFAULTS = {"play_bedtime": True, "play_alarm": True}
 MEDIA = os.path.join(HERE, "media")
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
@@ -104,6 +107,23 @@ def save_content(body):
             raise ValueError("goals must be a list (60 at most)")
         cur["goals"] = [_clean_text(x, 300) for x in g if isinstance(x, str) and x.strip()]
     _write(CONTENT, cur)
+    return cur
+
+
+# ---------- settings (kept apart from the content, so "restore the original text" leaves them) ----------
+def settings():
+    saved = _read(SETTINGS, {})
+    return {k: bool(saved.get(k, v)) if isinstance(saved, dict) else v for k, v in SETTING_DEFAULTS.items()}
+
+
+def save_settings(body):
+    cur = settings()
+    for k in SETTING_DEFAULTS:
+        if k in body:
+            if not isinstance(body[k], bool):
+                raise ValueError(f"{k} must be true or false")
+            cur[k] = body[k]
+    _write(SETTINGS, cur)
     return cur
 
 
@@ -227,7 +247,7 @@ def state():
     e = entries()
     today = date.today().isoformat()
     recent = [{"date": k, "text": e[k]["text"]} for k in sorted(e, reverse=True)[:14]]
-    return {**c, "media": media_list(c["chapters"]), "today": today,
+    return {**c, "settings": settings(), "media": media_list(c["chapters"]), "today": today,
             "entry": (e.get(today) or {}).get("text", ""), "streak": streak(e), "recent": recent}
 
 
@@ -247,6 +267,9 @@ def handle_api(method, path, body=b""):
                 os.remove(CONTENT)
             except OSError:
                 pass
+            return 200, state()
+        if method == "POST" and sub == "settings":
+            save_settings(data)
             return 200, state()
         if method == "POST" and sub == "entry":
             save_entry(data.get("text", ""))

@@ -421,7 +421,7 @@
         const wake = h("button", { type: "button", textContent: "Wake up", className: "sl-wake" });
         wake.addEventListener("click", () => setOn(false));
         const vision = h("button", { type: "button", textContent: "Vision" });
-        vision.addEventListener("click", () => window.VisionReel?.play("night"));
+        vision.addEventListener("click", () => window.VisionReel?.play("night", { manual: true }));
         links.append(music, alarm, set, ...(window.VisionReel ? [vision] : []), wake);
         box.append(links);
       }

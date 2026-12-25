@@ -113,7 +113,9 @@
     if (root) stop({ quiet: true });
     mode = m; onEnd = opts.onEnd || null; chapterIdx = 0;
     try { await load(); } catch { mode = null; return; }
-    if (!chapters().length) { mode = null; return; }
+    // the switches on the Vision page: bedtime and alarm can each be turned off (a manual play still plays)
+    const off = !opts.manual && ((m === "night" && data.settings?.play_bedtime === false) || (m === "wake" && data.settings?.play_alarm === false));
+    if (off || !chapters().length) { mode = null; return; }
     build();
     root.classList.add(m);
     playChapter();

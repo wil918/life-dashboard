@@ -15,14 +15,15 @@ import visionsvc as v  # noqa: E402
 class VisionTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self.old = (v.DATA, v.CONTENT, v.ENTRIES, v.MEDIA)
+        self.old = (v.DATA, v.CONTENT, v.ENTRIES, v.MEDIA, v.SETTINGS)
         v.DATA = os.path.join(self.tmp, "data")
         v.CONTENT = os.path.join(v.DATA, "vision.json")
         v.ENTRIES = os.path.join(v.DATA, "entries.json")
+        v.SETTINGS = os.path.join(v.DATA, "settings.json")
         v.MEDIA = os.path.join(self.tmp, "media")
 
     def tearDown(self):
-        v.DATA, v.CONTENT, v.ENTRIES, v.MEDIA = self.old
+        v.DATA, v.CONTENT, v.ENTRIES, v.MEDIA, v.SETTINGS = self.old
         shutil.rmtree(self.tmp)
 
     def post(self, path, body):
@@ -83,6 +84,15 @@ class VisionTest(unittest.TestCase):
         with self.assertRaises(ValueError):   # cut short
             v.save_upload("sea", "a.png", io.BytesIO(b"ab"), 10)
         self.assertFalse(os.listdir(os.path.join(v.MEDIA, "sea")))  # no .part left behind
+
+    def test_play_switches(self):
+        self.assertEqual(v.state()["settings"], {"play_bedtime": True, "play_alarm": True})
+        st, s = self.post("settings", {"play_alarm": False})
+        self.assertEqual((st, s["settings"]), (200, {"play_bedtime": True, "play_alarm": False}))
+        st, s = self.post("content/reset", {})
+        self.assertFalse(s["settings"]["play_alarm"])   # reset leaves the switches alone
+        st, _ = self.post("settings", {"play_bedtime": "no"})
+        self.assertEqual(st, 400)
 
     def test_media_path_traversal(self):
         self.assertIsNone(v.media_path("sea", "../../server.py"))

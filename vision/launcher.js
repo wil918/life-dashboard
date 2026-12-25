@@ -32,7 +32,7 @@
   addEventListener("message", (e) => {
     if (!box || e.origin !== location.origin || !e.data) return;
     if (e.data.type === "dash:home") close();
-    if (e.data.type === "vision:play") { close(); window.VisionReel?.play("day"); }
+    if (e.data.type === "vision:play") { close(); window.VisionReel?.play("day", { manual: true }); }
   });
   addEventListener("keydown", (e) => { if (e.key === "Escape" && box) close(); });
   window.VisionLauncher = { open, close };
