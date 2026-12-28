@@ -4,6 +4,8 @@ import { h, store, by, act, api, refresh, toast, linked, ideaLinks, tagsOf, note
 import { newSkill, newProject, newResource, newPathway, startActivity, link } from "./actions.js";
 import { openCompanion } from "./companion.js";
 import { picture } from "./viewer.js";
+import { ideaMap, closeIdeaMap } from "./idea-map.js";
+import { splitLink, siteOf } from "../food/ideas.js";
 
 let showArchived = false;
 let ideaFilter = "open";
@@ -24,24 +26,34 @@ export function interestsPage() {
   ];
 }
 
+const MODE = "dash.explore.ideas"; // map or list, as last left
+let ideaMode = localStorage.getItem(MODE) || "map";
+const setIdeaMode = (m) => { ideaMode = m; localStorage.setItem(MODE, m); rerender(); };
+/** Where an idea came from, as a link out. */
+const source = (i, text = siteOf(i.url)) => (i.url ? h("a.act", { href: i.url, target: "_blank", rel: "noopener noreferrer" }, text) : null);
 const IDEA_VIEWS = { open: "Open", converted: "Became projects", archived: "Archived" };
 const inView = (v) => (i) => (v === "open" ? !["converted", "archived"].includes(i.status) : i.status === v);
 export function ideasPage() {
-  const s = store.s, views = Object.keys(IDEA_VIEWS).filter((v) => v === "open" || s.ideas.some(inView(v)));
+  const s = store.s, any = s.ideas.some((i) => i.status !== "archived"), map = any && ideaMode === "map";
+  const mode = (m, label) => h("button.t", { type: "button", "aria-pressed": String(map === (m === "map")), onclick: () => setIdeaMode(m) }, label);
+  const head = pageHead("Ideas", h("button.key", { type: "button", onclick: () => document.dispatchEvent(new Event("explore:capture")) }, "Add idea"), any ? [mode("map", "Map"), mode("list", "List")] : null);
+  if (map) return [head, ideaMap(s)];
+  closeIdeaMap();
+  const views = Object.keys(IDEA_VIEWS).filter((v) => v === "open" || s.ideas.some(inView(v)));
   if (!views.includes(ideaFilter)) ideaFilter = "open";
   const ideas = s.ideas.filter(inView(ideaFilter));
   return [
-    pageHead("Ideas", h("button.key", { type: "button", onclick: () => document.dispatchEvent(new Event("explore:capture")) }, "Add idea")),
+    head,
     views.length > 1 ? h("div.filters", {}, views.map((v) => h("button.t", { type: "button", "aria-pressed": String(v === ideaFilter), onclick: () => { ideaFilter = v; rerender(); } }, IDEA_VIEWS[v]))) : null,
-    ideas.length ? [cols("Noted", "Status", "Idea", "Project"), ideas.map(ideaRow)] : empty("No open ideas. Press N anywhere to write one down."),
+    ideas.length ? [cols("Noted", "Status", "Idea", "Project"), ideas.map(ideaRow)] : empty("No open ideas. Press N anywhere to write one down, or note one on the phone."),
   ];
 }
 
 function ideaRow(i) {
   const tags = tagsOf("idea", i.id), ints = linked("idea_interests", i.id).map((x) => by.interests[x]?.name).filter(Boolean);
   return h("div.r4", {}, h("span.num.soft", {}, fmtDate(i.created_at, { day: "numeric", month: "short" })), h("span.soft", {}, i.status === "converted" ? "" : LABEL.idea[i.status]),
-    h("div", {}, h("p", {}, link("idea", i, i.title || i.text)), i.title ? h("p.soft", {}, i.text) : null, ints.length || tags.length ? h("p.soft", {}, [...ints, ...tags.map((t) => "#" + t)].join(", ")) : null),
-    h("div", {}, i.project_id && by.projects[i.project_id] ? h("p", {}, link("project", by.projects[i.project_id])) : null));
+    h("div", {}, h("p", {}, link("idea", i, i.title || i.text)), i.title ? h("p.soft", {}, i.text) : null, ints.length || tags.length ? h("p.soft", {}, [...ints, ...tags.map((t) => "#" + t)].join(", ")) : null, i.url ? h("p", {}, source(i)) : null),
+    h("div", {}, linkList("project", [...new Set([i.project_id, ...linked("idea_projects", i.id)])], by.projects)));
 }
 
 function addInterest() {
@@ -143,6 +155,7 @@ export function ideaPage(id) {
   const s = store.s;
   const ints = linked("idea_interests", id);
   const sks = linked("idea_skills", id);
+  const uses = linked("idea_projects", id).filter((x) => by.projects[x]);
   const rel = ideaLinks(id);
   const ask = (prompt, label) => h("p", {}, h("button.act", { type: "button", onclick: () => openCompanion({ role: "idea", entity_type: "idea", entity_id: id, prompt }) }, label));
   const proj = i.project_id && by.projects[i.project_id];
@@ -151,7 +164,8 @@ export function ideaPage(id) {
       proj ? h("div.next", {}, h("p.soft", {}, "Became ", link("project", proj))) : h("div.next", {}, h("button.act", { type: "button", onclick: () => convert(i) }, "Make it a project"))),
     h("div.split", {},
       h("div", {},
-        section(h("h2", {}, "Original thought, " + fmtDate(i.created_at, { day: "numeric", month: "short", year: "numeric" })), h("p.note-body", {}, i.text)),
+        section(h("h2", {}, "Original thought, " + fmtDate(i.created_at, { day: "numeric", month: "short", year: "numeric" })), i.text === i.url ? null : h("p.note-body", {}, i.text)),
+        section([h("h2", {}, "Link"), source(i, "Open on " + siteOf(i.url))], inlineText(i.url, (v) => act("PUT", "ideas/" + id, { url: splitLink(v).url || v.trim() }).catch(() => {}), { placeholder: "A video, post or page it came from" })),
         section(h("h2", {}, "Developed version"), inlineText(i.body, (v) => act("PUT", "ideas/" + id, { body: v }), { multiline: true, cls: "boxed", placeholder: "Write it out as it develops. The original thought stays as it was." })),
         notesBlock("idea", id)),
       h("div", {},
@@ -161,6 +175,7 @@ export function ideaPage(id) {
           ask("What materials and equipment might this need?", "What materials might it need?"), ask("Suggest a small, manageable first experiment.", "Suggest a small first experiment")),
         section(h("h2", {}, "Status"), select(proj ? LABEL.idea : { ...LABEL.idea, converted: undefined }, i.status, (v) => act("PUT", "ideas/" + id, { status: v }))),
         linkedBlock("Interests", linkList("interest", ints, by.interests), () => linkPicker("Interests", s.interests.filter((x) => x.status !== "archived"), ints, (ids) => act("PUT", `ideas/${id}/links/interests`, { ids }))),
+        linkedBlock("Use it in", linkList("project", uses, by.projects), () => linkPicker("Use it in", s.projects.filter((p) => uses.includes(p.id) || !["completed", "abandoned"].includes(p.status)), uses, (ids) => act("PUT", `ideas/${id}/links/projects`, { ids }))),
         linkedBlock("Skills it needs", sks.map((x) => by.skills[x]).filter(Boolean).map((k) => h("p.pair", {}, link("skill", k), h("span.soft", {}, LABEL.level[k.level]))), () => linkPicker("Skills", s.skills, sks, (ids) => act("PUT", `ideas/${id}/links/skills`, { ids }))),
         linkedBlock("Related ideas", rel.map((x) => by.ideas[x]).filter(Boolean).map((x) => h("p", {}, link("idea", x, x.title || x.text.slice(0, 70)))), () => linkPicker("Related ideas", s.ideas.filter((x) => x.id !== id), rel, (ids) => act("PUT", `ideas/${id}/links/ideas`, { ids }))),
         section(h("h2", {}, "Tags"), tagEditor("idea", "ideas", id)))),

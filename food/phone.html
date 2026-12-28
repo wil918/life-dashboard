@@ -115,23 +115,39 @@
   .scan button, .scan-photo { border: 1px solid rgba(255,255,255,.6); background: rgba(20,19,18,.6); color: #fff; font: inherit; font-size: 15px; padding: 10px 14px; border-radius: 3px; }
   .scan form { display: flex; gap: 8px; margin-bottom: 10px; } .scan form input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 10px 12px; border: 0; border-radius: 3px; color: var(--fg); background: #fbfaf8; }
   .scan-photo { display: block; } .scan-photo input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .five button { flex: auto; font-size: 11.5px; letter-spacing: .05em; padding-inline: 2px; }
+  .addbar button.solo { background: var(--fg); color: #fff; }
+  .idea { display: flex; align-items: flex-start; gap: 12px; width: 100%; border: 0; border-top: 1px solid var(--line); background: none; font: inherit; color: inherit; text-align: left; padding: 11px 12px; }
+  .idea:first-child { border-top: 0; } .idea span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .idea b { display: block; font-weight: 600; }
+  .idea em { font-style: normal; font-size: 14px; color: #4a4945; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .idea small { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+  .idea img { flex: none; width: 92px; aspect-ratio: 16/9; object-fit: cover; border-radius: 2px; background: #dcd9d2; }
+  .open { display: block; border: 1px solid var(--line); border-radius: 3px; overflow: hidden; background: var(--card); margin: 10px 0; text-decoration: none; } .open img { display: block; width: 100%; aspect-ratio: 16/9; object-fit: cover; background: #dcd9d2; } .open span { display: block; padding: 11px 12px; text-decoration: underline; text-underline-offset: 3px; }
+  .sheet .words { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; color: var(--fg); } .sheet .when { font-size: 12px; color: var(--muted); margin-top: 14px; }
+  .fl { display: block; font-size: 13px; color: var(--muted); margin: 14px 0 5px; } .fl .lg-in { display: block; margin-top: 5px; } textarea.lg-in { resize: vertical; line-height: 1.4; }
+  .paste { display: flex; gap: 6px; } .lg-chips + .paste { margin-top: 8px; } .paste button, .acts button { flex: none; border: 1px solid var(--line); background: #fbfaf8; font: inherit; font-size: 14px; color: var(--fg); padding: 10px 13px; border-radius: 3px; }
+  .acts { display: flex; gap: 6px; margin-top: 8px; } .acts button { flex: 1; }
+  .sheet .bad { color: #b23c0e; margin: 12px 0 0; } .sheet .bad:empty { display: none; }
   .stale { background: #f4e3d9; color: #7a3a19; font-size: 12px; padding: 7px 12px; border-radius: 3px; margin-bottom: 8px; }
 </style>
 </head>
 <body>
 <header>
-  <div class="top"><h1><i></i>Food &amp; gym</h1><span class="sub" id="sub"></span></div>
-  <nav><button data-tab="today" aria-pressed="true">Today</button><button data-tab="week">Week</button><button data-tab="shop">Shopping</button><button data-tab="recipes">Recipes</button></nav>
+  <div class="top"><h1><i></i><span id="name">Food &amp; gym</span></h1><span class="sub" id="sub"></span></div>
+  <nav class="five"><button data-tab="today" aria-pressed="true">Today</button><button data-tab="week">Week</button><button data-tab="shop">Shopping</button><button data-tab="recipes">Recipes</button><button data-tab="ideas">Ideas</button></nav>
 </header>
 <p id="status" role="status"></p>
 <main id="main"><p class="note">Loading…</p></main>
+<main id="ideas" hidden></main>
 <div class="addbar" id="addbar" hidden><button type="button" data-add="" data-scan="1"><i></i>Scan barcode</button><button type="button" data-add="">Add food</button></div>
+<div class="addbar" id="ideabar" hidden><button type="button" class="solo">Add idea</button></div>
 <div class="sheet" id="sheet" hidden><div id="sheetIn"></div></div>
 <script type="module">
 import { mealInfo, snackInfo, cookDoc, dayTotals, plusDays } from "./log.js";
 import { createLogUI, createStore, itemsText } from "./log-ui.js";
 import { diaryHtml } from "./diary.js";
 import { createProducts } from "./products.js";
+import { createIdeas } from "./ideas.js";
+import { createIdeasUI } from "./ideas-ui.js";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const WEEKS = "food.phone.weeks", MET = "food.phone.met", PEND = "food.phone.pending";
@@ -199,11 +215,21 @@ const ui = createLogUI({
   show: () => { $("#sheet").hidden = false; }, close: () => { $("#sheet").hidden = true; },
 });
 
+// ideas: Explore's own, kept apart from the food plan, so they work before a plan has ever been sent
+const ideas = createIdeas("food.phone.ideas", localStorage, () => { if (tab === "ideas") draw(); else status(); });
+const ideasUI = createIdeasUI({ ideas, main: $("#ideas"), box: $("#sheetIn"), show: () => { $("#sheet").hidden = false; }, close: () => { $("#sheet").hidden = true; } });
+$("#ideabar").addEventListener("click", () => ideasUI.add());
+
 const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
 const when = (ms) => new Date(ms).toLocaleString("en-GB", { ...(isoOf(new Date(ms)) === todayIso() ? {} : { weekday: "short", day: "numeric", month: "short" }), hour: "2-digit", minute: "2-digit" });
 /** One line on where this copy stands with the Mac. */
 function status() {
-  const el = $("#status"), n = log.waiting + read(PEND, []).length, wait = n ? `${n} change${n === 1 ? "" : "s"} to send` : "";
+  const el = $("#status"), n = log.waiting + ideas.waiting + read(PEND, []).length, wait = n ? `${n} change${n === 1 ? "" : "s"} to send` : "";
+  if (tab === "ideas") {
+    const k = ideas.waiting, to = k ? `${k} idea${k === 1 ? "" : "s"} to send` : "";
+    el.textContent = ideas.trouble ? `The Mac didn't take one idea: ${ideas.trouble}. It's still on this phone.` : [reached === false ? "Not connected. Saved on this phone" : "", to].filter(Boolean).join(" · ");
+    return;
+  }
   if (!snap) { el.textContent = ""; return; }
   if (reached === false) el.textContent = [`Not connected. Plan from ${met ? when(met) : "earlier"}`, wait].filter(Boolean).join(" · ");
   else if (reached) el.textContent = [`Synced ${when(met || Date.now())}`, wait].filter(Boolean).join(" · ");
@@ -274,8 +300,12 @@ function recipeList() {
 
 function draw() {
   choose(); status();
-  if (!snap) { $("#addbar").hidden = true; $("#main").innerHTML = `<p class="note">${reached == null ? "Loading…" : `${esc(trouble || "Can't reach the Mac.")}<br>${reached ? "" : "The first time, this needs Tailscale on and the dashboard running on the Mac. After that it opens without them."}`}</p>`; return; }
   document.querySelectorAll("nav button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tab === tab)));
+  const on = tab === "ideas";
+  $("#main").hidden = on; $("#ideas").hidden = $("#ideabar").hidden = !on;
+  $("#name").textContent = on ? "Ideas" : "Food & gym";
+  if (on) { $("#addbar").hidden = true; $("#sub").textContent = ""; ideasUI.draw(); return; }
+  if (!snap) { $("#addbar").hidden = true; $("#main").innerHTML = `<p class="note">${reached == null ? "Loading…" : `${esc(trouble || "Can't reach the Mac.")}<br>${reached ? "" : "The first time, this needs Tailscale on and the dashboard running on the Mac. After that it opens without them."}`}</p>`; return; }
   $("#sub").textContent = snap.preset ? `${snap.preset} · week of ${new Date(snap.week + "T12:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : "";
   const t = todayIso(), today = snap.days.find((d) => d.date === t);
   let html = standalone || tab !== "today" ? "" : `<div class="stale">To use this without the Mac: Share, then Add to Home Screen, and open it from there once while connected.</div>`;
@@ -327,6 +357,7 @@ function openRecipe(id, date = todayIso()) {
   $("#sheetIn").scrollTop = 0;
 }
 $("#sheet").addEventListener("click", (e) => {
+  if (ideasUI.open) { if (e.target.id === "sheet" && !ideasUI.writing) { ideasUI.closed(); $("#sheet").hidden = true; } return; }
   const o = e.target.closest("[data-open]");
   if (o) { e.preventDefault(); openRecipe(o.dataset.open); return; }
   const w = e.target.closest("[data-weigh]");
@@ -381,11 +412,11 @@ let newer = false;
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
   if (newer && $("#sheet").hidden && !find) { location.reload(); return; }
-  draw(); sync();
+  draw(); sync(); ideas.sync();
 });
-addEventListener("online", sync);
+addEventListener("online", () => { sync(); ideas.sync(); });
 // still something to send, or no answer yet: a try a minute while it's on screen
-setInterval(() => { if (!document.hidden && (!reached || log.waiting || read(PEND, []).length)) sync(); }, 60 * 1000);
+setInterval(() => { if (!document.hidden && (!reached || log.waiting || read(PEND, []).length)) sync(); if (!document.hidden && (!reached || ideas.waiting)) ideas.sync(); }, 60 * 1000);
 
 if ("serviceWorker" in navigator) {
   const first = !navigator.serviceWorker.controller;
@@ -396,6 +427,7 @@ if ("serviceWorker" in navigator) {
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 draw();
 sync();
+ideas.sync();
 </script>
 </body>
 </html>

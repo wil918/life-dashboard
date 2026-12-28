@@ -252,6 +252,27 @@ dialog.modal::backdrop { background: rgba(255, 255, 255, .8); }
 .toast { position: fixed; z-index: 100; bottom: calc(var(--edge) + 12px); left: 50%; max-width: 90vw; transform: translateX(-50%); padding: 9px 16px; background: var(--ink); color: var(--bg); transition: opacity .1s; }
 .toast.out { opacity: 0; }
 
+/* ---------- the map of ideas ---------- */
+[data-page=ideas] main:has(.idea-map) { display: flex; flex-direction: column; padding-bottom: 0; overflow: hidden; }
+.idea-map { position: relative; flex: 1; min-height: 0; margin: 0 calc(-1 * var(--g)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); overflow: hidden; }
+.map-lines { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.map-lines line { stroke: var(--line); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.map-lines .related, .map-lines .on { stroke: var(--ink); }
+.map-idea, .map-hub { position: absolute; left: 0; top: 0; overflow: hidden; background: var(--bg); user-select: none; -webkit-user-select: none; transition: opacity .15s; }
+.map-idea { display: flex; flex-direction: column; border: 1px solid var(--line); }
+.map-idea:hover, .map-idea:focus-visible { border-color: var(--ink); }
+.map-idea img { flex: none; width: 100%; height: 118px; object-fit: cover; background: var(--line); }
+.map-idea img.gone { object-position: -9999px 0; }
+.map-words { display: block; padding: 9px 12px; min-height: 0; line-height: 20px; }
+.map-words > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; overflow-wrap: anywhere; }
+.map-words .map-name { -webkit-line-clamp: 2; }
+.map-hub { display: flex; overflow-wrap: anywhere; align-items: center; justify-content: center; padding: 0 12px; font-size: 20px; line-height: 1.25; text-align: center; }
+.map-hub.project { background: var(--ink); color: var(--bg); }
+.map-hub.interest { border: 1px solid var(--ink); }
+.is-lit .map-idea:not(.near), .is-lit .map-hub:not(.near) { opacity: .2; }
+.is-lit .map-lines line:not(.on) { opacity: .3; }
+.map-loose { position: absolute; left: 0; top: 0; margin: 0; white-space: nowrap; }
+
 /* ---------- project canvas ---------- */
 .canvas-root { position: relative; height: 100%; overflow: hidden; }
 .canvas-viewport { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: default; }

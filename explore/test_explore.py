@@ -10,6 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import exploresvc as svc  # noqa: E402
 import exploreai  # noqa: E402
+import phoneideas  # noqa: E402
 
 
 def call(method, path, body=None):
@@ -282,7 +283,7 @@ class CanvasTest(Base):
     def test_older_database_gains_the_canvas(self):
         p = self.project()
         c = svc.db()
-        c.executescript("DROP TABLE canvas_edges; DROP TABLE canvas_nodes; PRAGMA user_version = 2;")
+        c.executescript("DROP TABLE canvas_edges; DROP TABLE canvas_nodes; DROP TABLE idea_projects; ALTER TABLE ideas DROP COLUMN url; PRAGMA user_version = 2;")
         svc.reset_for_tests(self.tmp.name)
         self.assertEqual(ok("GET", f"projects/{p['id']}/canvas"), {"nodes": [], "edges": []})
         self.assertEqual(ok("GET", "projects/" + p["id"])["title"], "Cardholder")
@@ -654,6 +655,60 @@ class CompanionTest(Base):
         self.assertEqual(events[-1]["type"], "error")
         # core data still works
         self.assertEqual(len(ok("GET", "state")["interests"]), 7)
+
+
+class PhoneIdeasTest(Base):
+    ID = "0123456789ab"
+
+    def send(self, op, status=200):
+        st, data = phoneideas.handle("POST", phoneideas.PATH, "", json.dumps({"op": op}).encode())
+        self.assertEqual(st, status, data)
+        return data
+
+    def list(self):
+        return phoneideas.handle("GET", phoneideas.PATH)[1]
+
+    def test_note_change_convert_archive(self):
+        p, leather = self.project(), next(i["id"] for i in ok("GET", "state")["interests"] if i["name"] == "Leatherwork")
+        op = {"id": self.ID, "new": True, "at": "2026-01-02T03:04:05Z", "set": {
+            "text": "Glass edge, for the cardholder", "url": "https://youtu.be/dQw4w9WgXcQ", "tags": ["edges"], "interests": [leather, "gone"], "projects": [p["id"]]}}
+        self.send(op)
+        self.send(op)  # the answer got lost on the way: no second idea
+        s = self.list()
+        self.assertEqual(len(s["ideas"]), 1)
+        i = s["ideas"][0]
+        self.assertEqual((i["url"], i["interests"], i["projects"], i["tags"], i["created_at"]),
+                         ("https://youtu.be/dQw4w9WgXcQ", [leather], [p["id"]], ["edges"], "2026-01-02T03:04:05Z"))
+        self.assertEqual(exploreai.project_detail(p["id"])["ideas_to_use"][0]["text"], op["set"]["text"])
+        self.send({"id": self.ID, "set": {"body": "Try it on scrap"}})
+        self.assertEqual(self.list()["ideas"][0]["text"], op["set"]["text"])
+        for _ in range(2):
+            self.send({"id": self.ID, "convert": {"title": "Edge samples"}})
+        st = ok("GET", "state")
+        made = [x for x in st["projects"] if x["idea_id"] == self.ID]
+        self.assertEqual([x["title"] for x in made], ["Edge samples"])
+        self.assertTrue(any("youtu.be" in n["body"] for n in st["notes"] if n["entity_id"] == made[0]["id"]))
+        self.send({"id": self.ID, "archive": True})
+        self.assertEqual(self.list()["ideas"], [])
+
+    def test_refused(self):
+        for url in ("javascript:alert(1)", "youtube", "https://a b"):
+            self.send({"id": self.ID, "new": True, "set": {"text": "x", "url": url}}, 400)
+        self.send({"id": "../x", "new": True, "set": {"text": "x"}}, 400)
+        self.send({"id": self.ID, "new": True, "set": {"text": ""}}, 400)
+        self.assertTrue(self.send({"id": self.ID, "set": {"text": "x"}})["gone"])
+        self.assertEqual(self.list()["ideas"], [])
+
+    def test_older_database_keeps_its_ideas(self):
+        steps = svc.MIGRATIONS
+        try:
+            svc.MIGRATIONS = steps[:3]
+            svc.db().execute("INSERT INTO ideas (id, text, created_at, updated_at) VALUES ('old', 'Before', '2026', '2026')")
+            svc.db().commit()
+        finally:
+            svc.MIGRATIONS = steps
+        svc.reset_for_tests(self.tmp.name)
+        self.assertEqual([(i["text"], i["url"]) for i in self.list()["ideas"]], [("Before", "")])
 
 
 if __name__ == "__main__":

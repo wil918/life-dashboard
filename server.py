@@ -44,6 +44,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "wea
 import weathersvc  # noqa: E402  (temperature, feels like and layers: /api/weather)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "explore"))
 import exploresvc  # noqa: E402  (Explore: interests, ideas, projects, learning: /api/explore/*)
+import phoneideas  # noqa: E402  (ideas noted on the phone: /api/phone/ideas)
 import exploreai  # noqa: E402  (Explore's companion on the local model: /api/explore/ai/*)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "vision"))
 import visionsvc  # noqa: E402  (Vision: the ideal-life reel and daily goals: /api/vision/*)
@@ -237,16 +238,17 @@ class Handler(SimpleHTTPRequestHandler):
 
     # ---------- the phone, through Tailscale ----------
     # `tailscale serve` hands requests from your own devices to this server with a *.ts.net
-    # Host. Those reach only the food planner's phone page, its files and its routes; everything
+    # Host. Those reach only the phone page (food and ideas), its files and its routes; everything
     # else (mail, markets, the rest of the dashboard) answers 404 to them.
     # The phone keeps PHONE_FILES to open offline (food/phone-sw.js): a file the page needs goes here.
-    PHONE_FILES = ("/food/phone.html", "/food/log.js", "/food/log-ui.js", "/food/log.css", "/food/diary.js", "/food/products.js",
+    PHONE_FILES = ("/food/phone.html", "/food/log.js", "/food/log-ui.js", "/food/log.css", "/food/diary.js", "/food/products.js", "/food/ideas.js", "/food/ideas-ui.js",
                    "/food/scan.js", "/food/phone.webmanifest", "/food/phone-icon-180.png", "/food/phone-icon-512.png",
                    "/vendor/zxing-wasm/es/reader/index.js", "/vendor/zxing-wasm/es/share.js",
                    "/vendor/zxing-wasm/reader/zxing_reader.wasm")
     PHONE_PATHS = {("GET", p) for p in PHONE_FILES} | {
         ("GET", "/food/phone-sw.js"), ("GET", "/api/phone/snapshot"), ("POST", "/api/phone/have"),
-        ("GET", "/api/phone/log"), ("POST", "/api/phone/log")}
+        ("GET", "/api/phone/log"), ("POST", "/api/phone/log"),
+        ("GET", phoneideas.PATH), ("POST", phoneideas.PATH)}
 
     def _phone_worker(self):
         """food/phone-sw.js with the files it keeps, and a version that changes when any of them does."""
@@ -294,11 +296,11 @@ class Handler(SimpleHTTPRequestHandler):
                 self._send_json(403, {"error": "cross-origin request refused"})
                 return True
             length = int(self.headers.get("Content-Length") or 0)
-            if length > 10_000:
+            if length > (100_000 if path == phoneideas.PATH else 10_000):  # an idea's write-up can be long
                 self._send_json(413, {"error": "too big"})
                 return True
             body = self.rfile.read(length) if length else b""
-            self._send_json(*fitnesssvc.handle(method, path, "", body))
+            self._send_json(*(phoneideas if path == phoneideas.PATH else fitnesssvc).handle(method, path, "", body))
             return True
         return False
 
@@ -443,7 +445,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self._send_json(413, {"error": "too big"})
                 return True
             body = self.rfile.read(length) if length else b""
-        self._send_json(*fitnesssvc.handle(method, parsed.path, parsed.query, body))
+        self._send_json(*(phoneideas if parsed.path == phoneideas.PATH else fitnesssvc).handle(method, parsed.path, parsed.query, body))
         return True
 
     def _hifi(self, method):
