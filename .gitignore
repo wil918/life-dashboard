@@ -26,6 +26,7 @@ fitness/nutrition.json
 fitness/*.tmp
 # Explore: the database and journal images stay on this Mac
 explore/data/
+explore/.video-venv/
 # Vision: edits, daily goal entries and the reel media stay on this Mac
 vision/data/
 vision/media/

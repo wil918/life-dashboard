@@ -45,6 +45,7 @@ import weathersvc  # noqa: E402  (temperature, feels like and layers: /api/weath
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "explore"))
 import exploresvc  # noqa: E402  (Explore: interests, ideas, projects, learning: /api/explore/*)
 import phoneideas  # noqa: E402  (ideas noted on the phone: /api/phone/ideas)
+import ideavideos  # noqa: E402  (what's in the videos ideas link to: /api/explore/videos/*)
 import exploreai  # noqa: E402  (Explore's companion on the local model: /api/explore/ai/*)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "vision"))
 import visionsvc  # noqa: E402  (Vision: the ideal-life reel and daily goals: /api/vision/*)
@@ -464,9 +465,19 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(data)
         return True
 
+    # The local models at work for you: the idea videos wait for these.
+    MODEL_PATHS = ("/api/assistant/", "/api/explore/ai/", "/api/forge/name", "/api/mail/")
+
     def do_POST(self):
         if self._phone_gate("POST"):
             return
+        if self.path.startswith(self.MODEL_PATHS):
+            with ideavideos.in_use():
+                self._post()
+        else:
+            self._post()
+
+    def _post(self):
         if self._explore("POST"):
             return
         if self._hifi("POST") or self._fitness("POST"):
@@ -541,7 +552,7 @@ class Handler(SimpleHTTPRequestHandler):
         # Explore: the database and uploaded images stay private (images go through /api/explore/media).
         explore_data = os.path.realpath(os.path.join(ROOT, "explore", "data")).lower()
         explore_dir = os.path.realpath(os.path.join(ROOT, "explore")).lower()
-        if real.startswith(explore_data) or (real.startswith(explore_dir + os.sep) and real.endswith((".py", ".pyc", ".db"))):
+        if real.startswith((explore_data, os.path.join(explore_dir, ".video-venv"))) or (real.startswith(explore_dir + os.sep) and real.endswith((".py", ".pyc", ".db"))):
             self.send_error(404)
             return
         # Vision: edits, daily entries and media stay private (media goes through /api/vision/media).
@@ -576,6 +587,7 @@ class Handler(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     mailsvc.start_background_sync()
+    ideavideos.start()
     print(fashion_launcher.start())
     if fitnesssvc.client.connected():
         fitnesssvc.start()  # the gym sampler

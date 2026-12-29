@@ -26,6 +26,7 @@ import urllib.parse
 from datetime import date, datetime, timedelta, timezone
 
 import exploresvc as svc
+import ideavideos
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "assistant"))
@@ -699,6 +700,12 @@ def _names(table, ids):
     return [r["name"] for r in svc.rows(f"SELECT name FROM {table} WHERE id IN ({','.join('?' * len(ids))})", ids)] if ids else []
 
 
+def _video(st, idea_id):
+    """What the linked video shows, once it's been written up."""
+    v = ideavideos.brief(st["videos"].get(idea_id))
+    return {"linked_video": v} if v else {}
+
+
 def project_detail(pid):
     p = svc.get("projects", pid)
     if not p:
@@ -715,7 +722,7 @@ def project_detail(pid):
         "interests": [i["name"] for i in st["interests"] if [pid, i["id"]] in st["links"]["project_interests"]],
         "skills": [{"name": s["name"], "level": s["level"]} for s in st["skills"]
                    if [pid, s["id"]] in st["links"]["project_skills"]],
-        "ideas_to_use": [{"title": i["title"], "text": i["text"][:400]} for i in st["ideas"]
+        "ideas_to_use": [{"title": i["title"], "text": i["text"][:400], **_video(st, i["id"])} for i in st["ideas"]
                          if [i["id"], pid] in st["links"]["idea_projects"] and i["status"] != "archived"],
         "stages": [{"id": m["id"], "title": m["title"], "done": bool(m["done_at"])} for m in ms],
         "tasks": [dict(_compact(t, ("id", "title", "status", "estimate_min", "description")),
@@ -736,6 +743,7 @@ def context_for(role, entity_type, entity_id):
         i = svc.get("ideas", entity_id)
         if i:
             base["idea"] = _compact(i, ("id", "text", "title", "body", "url", "status"))
+            base["idea"].update(_video(st, entity_id))
             base["idea"]["linked_interests"] = _names("interests", [b for a, b in st["links"]["idea_interests"] if a == entity_id])
             base["skills_known"] = [s["name"] for s in st["skills"]]
     elif entity_type == "project" and entity_id:

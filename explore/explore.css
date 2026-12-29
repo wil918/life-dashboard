@@ -115,6 +115,8 @@ main:focus { outline: 0; }
 .narrow .inset { margin-left: 20px; }
 .note { padding: 12px 0; }
 .note-body { white-space: pre-line; max-width: 80ch; overflow-wrap: anywhere; }
+.video-steps { margin: 10px 0; max-width: 80ch; }
+.video-steps > div { display: grid; grid-template-columns: 50px minmax(0, 1fr); gap: 14px; padding: 2px 0; }
 .tags { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
 .tag-input { width: 100px; }
 .item-line { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto auto; gap: 14px; padding: 3px 0; }

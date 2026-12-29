@@ -5,7 +5,7 @@ import { newSkill, newProject, newResource, newPathway, startActivity, link } fr
 import { openCompanion } from "./companion.js";
 import { picture } from "./viewer.js";
 import { ideaMap, closeIdeaMap } from "./idea-map.js";
-import { splitLink, siteOf } from "../food/ideas.js";
+import { splitLink, siteOf, atTime, clockOf, videoLine } from "../food/ideas.js";
 
 let showArchived = false;
 let ideaFilter = "open";
@@ -149,6 +149,34 @@ export function interestPage(id) {
   ];
 }
 
+/** What the linked video shows, written by the local models, or where they are with it. It keeps itself up to
+ * date while it's on the page, without redrawing the rest, where you may be typing. */
+function videoBlock(i) {
+  const box = h("div");
+  let shown = "";
+  const look = () => api("POST", "videos/" + i.id).then((r) => draw(r.video)).catch((e) => toast(e.message, true));
+  function draw(v) {
+    if (JSON.stringify(v) === shown) return;
+    shown = JSON.stringify(v);
+    const s = v.summary, go = (text) => h("button.act", { type: "button", onclick: look }, text);
+    const again = v.status === "failed" ? go("Try again") : v.status === "offer" ? go("Look at the video") : v.status === "waiting" && !v.busy && (!v.asked || v.stuck) ? go("Look at it now") : null;
+    const when = (x) => { if (x.at == null) return ""; const to = atTime(i.url, x.at); return to ? h("a.num", { href: to, target: "_blank", rel: "noopener noreferrer" }, clockOf(x.at)) : clockOf(x.at); };
+    box.replaceChildren(section([h("h2", {}, "In the video"), again],
+      s ? [s.technique ? h("p", {}, s.technique) : null, h("p.note-body", {}, s.about),
+        s.steps.length ? h("div.video-steps", {}, s.steps.map((x) => h("div", {}, h("span.num.soft", {}, when(x)), h("span", {}, x.text)))) : null,
+        s.needs.length ? h("p", {}, h("span.soft", {}, "Uses "), s.needs.join(", ")) : null,
+        s.unclear ? h("p", {}, h("span.soft", {}, "Not clear from it: "), s.unclear) : null] : null,
+      h("p.soft", {}, videoLine(v)), s ? h("p", {}, h("button.tool", { type: "button", onclick: look }, "Write it up again")) : null));
+  }
+  draw(store.s.videos[i.id]);
+  const timer = setInterval(async () => {
+    if (!box.isConnected) return clearInterval(timer);
+    if (document.hidden || JSON.parse(shown).status !== "waiting") return;
+    try { const { video } = await api("GET", "videos/" + i.id); if (video) { store.s.videos[i.id] = video; draw(video); } } catch { /* next time */ }
+  }, 5000);
+  return box;
+}
+
 export function ideaPage(id) {
   const i = by.ideas[id];
   if (!i) return empty("That idea doesn't exist any more.", h("a.key", { href: "#ideas" }, "All ideas"));
@@ -166,6 +194,7 @@ export function ideaPage(id) {
       h("div", {},
         section(h("h2", {}, "Original thought, " + fmtDate(i.created_at, { day: "numeric", month: "short", year: "numeric" })), i.text === i.url ? null : h("p.note-body", {}, i.text)),
         section([h("h2", {}, "Link"), source(i, "Open on " + siteOf(i.url))], inlineText(i.url, (v) => act("PUT", "ideas/" + id, { url: splitLink(v).url || v.trim() }).catch(() => {}), { placeholder: "A video, post or page it came from" })),
+        s.videos[id] ? videoBlock(i) : null,
         section(h("h2", {}, "Developed version"), inlineText(i.body, (v) => act("PUT", "ideas/" + id, { body: v }), { multiline: true, cls: "boxed", placeholder: "Write it out as it develops. The original thought stays as it was." })),
         notesBlock("idea", id)),
       h("div", {},

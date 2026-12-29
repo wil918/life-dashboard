@@ -1,6 +1,6 @@
 // node food/test_ideas.mjs
 import assert from "node:assert/strict";
-import { splitLink, siteOf, thumbOf, nameOf, noteOf, groupsOf, filterIdeas, createIdeas } from "./ideas.js";
+import { splitLink, siteOf, thumbOf, nameOf, noteOf, groupsOf, filterIdeas, createIdeas, atTime, clockOf, videoLine, applyOp } from "./ideas.js";
 
 assert.deepEqual(splitLink("Check this out! https://vm.tiktok.com/ZMabc/ #leather"), { url: "https://vm.tiktok.com/ZMabc/", rest: "Check this out! #leather" });
 assert.equal(splitLink("youtube.com/watch?v=dQw4w9WgXcQ").url, "https://youtube.com/watch?v=dQw4w9WgXcQ");
@@ -14,6 +14,19 @@ assert.equal(thumbOf("https://youtube.com/@someone"), "");
 assert.equal(nameOf({ title: "", text: "https://youtu.be/x", url: "https://youtu.be/x" }), "From YouTube");
 assert.equal(noteOf({ title: "", text: "Short one", url: "" }), "");
 assert.equal(noteOf({ title: "Burnishing", text: "Glass edge", url: "" }), "Glass edge");
+
+assert.equal(atTime("https://youtu.be/dQw4w9WgXcQ?si=1", 83.4), "https://youtu.be/dQw4w9WgXcQ?si=1&t=83s");
+assert.equal(atTime("https://www.tiktok.com/@a/video/1", 5), "");
+assert.deepEqual([5, 83, 3723].map(clockOf), ["0:05", "1:23", "1:02:03"]);
+assert.match(videoLine({ status: "waiting", looked: [3, 9] }), /quiet moment.* 3 of 9 stills/);
+assert.match(videoLine({ status: "done", spoken: "none", stills: 1 }), /from 1 still \(nothing is said in it\)\./);
+{ // found by what's in its video, until it gets another link
+  const s = { interests: [], projects: [], tags: [], ideas: [{ id: "a", text: "x", title: "", body: "", url: "https://youtu.be/dQw4w9WgXcQ", interests: [], projects: [], tags: [],
+    video: { status: "done", title: "t", summary: { technique: "Skiving", about: "", steps: [{ at: 1, text: "Thin the edge" }], needs: ["bell knife"] } } }] };
+  assert.equal(filterIdeas(s, "", "skiving knife edge").length, 1);
+  assert.equal(filterIdeas(applyOp(s, { id: "a", set: { title: "n" } }), "", "skiving").length, 1);
+  assert.equal(filterIdeas(applyOp(s, { id: "a", set: { url: "" } }), "", "skiving").length, 0);
+}
 
 const mem = () => { const m = {}; return { getItem: (k) => m[k] ?? null, setItem: (k, v) => { m[k] = v; } }; };
 const wait = () => new Promise((r) => setTimeout(r, 5));
