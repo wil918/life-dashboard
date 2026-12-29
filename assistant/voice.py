@@ -92,9 +92,35 @@ def warm():
     return st
 
 
+def _ask(req):
+    """One request to the helper process, starting it if need be."""
+    global _last_used, _proc
+    st = status()
+    if not st["ready"]:
+        raise RuntimeError(st["problem"])
+    with _lock:
+        proc = _start()
+        proc.stdin.write(json.dumps(req) + "\n")
+        proc.stdin.flush()
+        line = proc.stdout.readline()
+        _last_used = time.time()
+        if not line:
+            _proc = None
+    if not line:
+        raise RuntimeError("The speech model stopped. Try again.")
+    out = json.loads(line)
+    if out.get("error"):
+        raise RuntimeError(out["error"])
+    return out
+
+
+def transcribe_part(path, start, seconds, language=""):
+    """Part of a longer recording (a video's sound). -> {"lines": [[second, text], ...], "language"}"""
+    return _ask({"path": path, "start": start, "seconds": seconds, "language": language})
+
+
 def transcribe(pcm: bytes, runner=None):
     """pcm: 16-bit little-endian mono at 16 kHz. runner is injectable for tests."""
-    global _last_used, _proc
     if not pcm or len(pcm) < 3200:          # under 0.1 s
         return {"text": ""}
     if len(pcm) > MAX_SECONDS * 32000:
@@ -105,21 +131,7 @@ def transcribe(pcm: bytes, runner=None):
             f.write(pcm)
         if runner:
             return runner(path)
-        st = status()
-        if not st["ready"]:
-            raise RuntimeError(st["problem"])
-        with _lock:
-            proc = _start()
-            proc.stdin.write(json.dumps({"path": path}) + "\n")
-            proc.stdin.flush()
-            line = proc.stdout.readline()
-            _last_used = time.time()
-        if not line:
-            _proc = None
-            raise RuntimeError("The speech model stopped. Try again.")
-        out = json.loads(line)
-        if out.get("error"):
-            raise RuntimeError(out["error"])
+        out = _ask({"path": path})
         return {"text": out.get("text", "").strip()}
     finally:
         try:

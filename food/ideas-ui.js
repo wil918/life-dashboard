@@ -1,5 +1,5 @@
 // The Ideas tab of the phone page: the list, and the sheet to note, read and change one.
-import { splitLink, siteOf, thumbOf, nameOf, noteOf, groupsOf, filterIdeas } from "./ideas.js";
+import { splitLink, siteOf, thumbOf, nameOf, noteOf, groupsOf, filterIdeas, atTime, clockOf, videoLine } from "./ideas.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const day = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -35,6 +35,16 @@ export function createIdeasUI(o) {
   }
 
   // ---------- one idea ----------
+  /** What the Mac made of the linked video, or where it is with it. */
+  function videoHtml(i) {
+    const v = i.video, s = v?.summary, line = v ? videoLine(v) : "";
+    if (!line) return "";
+    if (!s) return `<h2>In the video</h2><p>${esc(line)}</p>`;
+    const at = (x) => { const to = x.at != null && atTime(i.url, x.at); return to ? `<a href="${esc(to)}" target="_blank" rel="noopener noreferrer">${clockOf(x.at)}</a> ` : x.at != null ? clockOf(x.at) + " " : ""; };
+    return `<h2>In the video</h2>${s.technique ? `<p><b>${esc(s.technique)}</b></p>` : ""}<p>${esc(s.about)}</p>
+      ${s.steps.length ? `<ol>${s.steps.map((x) => `<li>${at(x)}${esc(x.text)}</li>`).join("")}</ol>` : ""}
+      ${s.needs.length ? `<p>Uses: ${esc(s.needs.join(", "))}</p>` : ""}${s.unclear ? `<p>Not clear from it: ${esc(s.unclear)}</p>` : ""}<p class="when">${esc(line)}</p>`;
+  }
   function read() {
     const i = one(view.id), s = o.ideas.get();
     if (!i) { close(); return; }
@@ -43,6 +53,7 @@ export function createIdeasUI(o) {
       ${i.url ? `<a class="open" href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">${picture(i)}<span>Open on ${esc(siteOf(i.url))}</span></a>` : ""}
       ${i.text !== i.url && (i.title || noteOf(i)) ? `<p class="words">${esc(i.text)}</p>` : ""}
       ${i.body ? `<h2>Developed</h2><p class="words">${esc(i.body)}</p>` : ""}
+      ${videoHtml(i)}
       ${u.length ? `<h2>Could be used for</h2><p>${esc(u.join(" · "))}</p>` : ""}
       <p class="when">Noted ${day(i.created_at)}${i.status === "converted" ? `. Became the project ${esc(proj ? proj.name : nameOf(i))}` : ""}</p>
       ${view.converting ? `<h2>Make it a project</h2><label class="fl">Project name<input class="lg-in" id="projName" maxlength="200" value="${esc(nameOf(i))}"></label><p>It's set up in Explore on the Mac, ready to plan. The idea stays here too.</p>

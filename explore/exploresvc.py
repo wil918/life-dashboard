@@ -27,6 +27,7 @@ Routes (all under /api/explore/, wired into server.py):
   DELETE canvas-nodes/<id>, canvas-edges/<id>
   GET/PUT prefs
   /api/explore/ai/*                     see exploreai.py
+  /api/explore/videos/*                 see ideavideos.py
 """
 import base64
 import json
@@ -271,6 +272,15 @@ MIGRATIONS = [
     ALTER TABLE ideas ADD COLUMN url TEXT NOT NULL DEFAULT '';
     CREATE TABLE idea_projects (idea_id TEXT NOT NULL REFERENCES ideas(id) ON DELETE CASCADE,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, PRIMARY KEY (idea_id, project_id));
+    """,
+    # 5: what's in the video an idea links to (ideavideos.py); words, stills and summary are JSON
+    """
+    CREATE TABLE idea_videos (
+      idea_id TEXT PRIMARY KEY REFERENCES ideas(id) ON DELETE CASCADE, url TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'done', 'failed')),
+      asked INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, retry_at TEXT, problem TEXT,
+      title TEXT, author TEXT, about TEXT, seconds INTEGER, spoken TEXT, words TEXT, stills TEXT, looked INTEGER,
+      summary TEXT, made_at TEXT);
     """,
 ]
 
@@ -1203,8 +1213,10 @@ def link_pairs(jt, a, b):
 
 
 def state():
+    import ideavideos
     with _lock:
         s = {
+            "videos": ideavideos.views(),
             "interests": rows("SELECT * FROM interests ORDER BY position, created_at"),
             "skills": rows("SELECT * FROM skills ORDER BY name"),
             "skill_history": rows("SELECT * FROM skill_history ORDER BY created_at"),
@@ -1258,6 +1270,9 @@ def handle_api(method, path, body=b""):
     if parts[0] == "ai":
         import exploreai
         return exploreai.handle_api(method, parts[1:], body)
+    if parts[0] == "videos":
+        import ideavideos
+        return ideavideos.handle_api(method, parts[1:], body)
     try:
         with _lock:
             conn = db()
