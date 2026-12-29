@@ -28,6 +28,7 @@ Routes (all under /api/explore/, wired into server.py):
   GET/PUT prefs
   /api/explore/ai/*                     see exploreai.py
   /api/explore/videos/*                 see ideavideos.py
+  GET/POST sort                         the model's own categories for the ideas, see ideasort.py
 """
 import base64
 import json
@@ -281,6 +282,12 @@ MIGRATIONS = [
       asked INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, retry_at TEXT, problem TEXT,
       title TEXT, author TEXT, about TEXT, seconds INTEGER, spoken TEXT, words TEXT, stills TEXT, looked INTEGER,
       summary TEXT, made_at TEXT);
+    """,
+    # 6: the local model's own sorting of the ideas (ideasort.py), one row; data is JSON
+    """
+    CREATE TABLE idea_sort (
+      id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT, sig TEXT, made_at TEXT, asked INTEGER NOT NULL DEFAULT 0,
+      fresh INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, tried TEXT, retry_at TEXT, problem TEXT);
     """,
 ]
 
@@ -1213,10 +1220,12 @@ def link_pairs(jt, a, b):
 
 
 def state():
+    import ideasort
     import ideavideos
     with _lock:
         s = {
             "videos": ideavideos.views(),
+            "idea_sort": ideasort.view(),
             "interests": rows("SELECT * FROM interests ORDER BY position, created_at"),
             "skills": rows("SELECT * FROM skills ORDER BY name"),
             "skill_history": rows("SELECT * FROM skill_history ORDER BY created_at"),
@@ -1270,6 +1279,9 @@ def handle_api(method, path, body=b""):
     if parts[0] == "ai":
         import exploreai
         return exploreai.handle_api(method, parts[1:], body)
+    if parts == ["sort"]:
+        import ideasort
+        return ideasort.handle_api(method, body)
     if parts[0] == "videos":
         import ideavideos
         return ideavideos.handle_api(method, parts[1:], body)

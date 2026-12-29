@@ -283,7 +283,7 @@ class CanvasTest(Base):
     def test_older_database_gains_the_canvas(self):
         p = self.project()
         c = svc.db()
-        c.executescript("DROP TABLE canvas_edges; DROP TABLE canvas_nodes; DROP TABLE idea_projects; DROP TABLE idea_videos; ALTER TABLE ideas DROP COLUMN url; PRAGMA user_version = 2;")
+        c.executescript("DROP TABLE canvas_edges; DROP TABLE canvas_nodes; DROP TABLE idea_projects; DROP TABLE idea_videos; DROP TABLE idea_sort; ALTER TABLE ideas DROP COLUMN url; PRAGMA user_version = 2;")
         svc.reset_for_tests(self.tmp.name)
         self.assertEqual(ok("GET", f"projects/{p['id']}/canvas"), {"nodes": [], "edges": []})
         self.assertEqual(ok("GET", "projects/" + p["id"])["title"], "Cardholder")

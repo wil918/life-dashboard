@@ -552,11 +552,13 @@ _wake = threading.Event()
 
 
 def _loop():
+    import ideasort
     while True:
         _wake.wait(20)
         _wake.clear()
         try:
-            tick()
+            if not tick():  # the sorting comes after the videos, so it has their write-ups to go by
+                ideasort.tick()
         except Exception as e:
             print(f"idea videos: {type(e).__name__}: {e}", file=sys.stderr)
 

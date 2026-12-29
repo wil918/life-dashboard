@@ -4,7 +4,7 @@ import { h, store, by, act, api, refresh, toast, linked, ideaLinks, tagsOf, note
 import { newSkill, newProject, newResource, newPathway, startActivity, link } from "./actions.js";
 import { openCompanion } from "./companion.js";
 import { picture } from "./viewer.js";
-import { ideaMap, closeIdeaMap } from "./idea-map.js";
+import { ideaMaps, closeIdeaMap } from "./idea-map.js";
 import { splitLink, siteOf, atTime, clockOf, videoLine } from "../food/ideas.js";
 
 let showArchived = false;
@@ -26,18 +26,19 @@ export function interestsPage() {
   ];
 }
 
-const MODE = "dash.explore.ideas"; // map or list, as last left
-let ideaMode = localStorage.getItem(MODE) || "map";
+const MODE = "dash.explore.ideas.view"; // as last left
+const MODES = { both: "Both maps", mine: "Your map", model: "The model's map", list: "List" };
+let ideaMode = MODES[localStorage.getItem(MODE)] ? localStorage.getItem(MODE) : "both";
 const setIdeaMode = (m) => { ideaMode = m; localStorage.setItem(MODE, m); rerender(); };
 /** Where an idea came from, as a link out. */
 const source = (i, text = siteOf(i.url)) => (i.url ? h("a.act", { href: i.url, target: "_blank", rel: "noopener noreferrer" }, text) : null);
 const IDEA_VIEWS = { open: "Open", converted: "Became projects", archived: "Archived" };
 const inView = (v) => (i) => (v === "open" ? !["converted", "archived"].includes(i.status) : i.status === v);
 export function ideasPage() {
-  const s = store.s, any = s.ideas.some((i) => i.status !== "archived"), map = any && ideaMode === "map";
-  const mode = (m, label) => h("button.t", { type: "button", "aria-pressed": String(map === (m === "map")), onclick: () => setIdeaMode(m) }, label);
-  const head = pageHead("Ideas", h("button.key", { type: "button", onclick: () => document.dispatchEvent(new Event("explore:capture")) }, "Add idea"), any ? [mode("map", "Map"), mode("list", "List")] : null);
-  if (map) return [head, ideaMap(s)];
+  const s = store.s, any = s.ideas.some((i) => i.status !== "archived"), map = any && ideaMode !== "list";
+  const mode = (m, label) => h("button.t", { type: "button", "aria-pressed": String(ideaMode === m), onclick: () => setIdeaMode(m) }, label);
+  const head = pageHead("Ideas", h("button.key", { type: "button", onclick: () => document.dispatchEvent(new Event("explore:capture")) }, "Add idea"), any ? Object.entries(MODES).map(([m, label]) => mode(m, label)) : null);
+  if (map) return [head, ideaMaps(s, ideaMode)];
   closeIdeaMap();
   const views = Object.keys(IDEA_VIEWS).filter((v) => v === "open" || s.ideas.some(inView(v)));
   if (!views.includes(ideaFilter)) ideaFilter = "open";

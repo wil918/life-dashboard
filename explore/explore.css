@@ -255,8 +255,17 @@ dialog.modal::backdrop { background: rgba(255, 255, 255, .8); }
 .toast.out { opacity: 0; }
 
 /* ---------- the map of ideas ---------- */
-[data-page=ideas] main:has(.idea-map) { display: flex; flex-direction: column; padding-bottom: 0; overflow: hidden; }
-.idea-map { position: relative; flex: 1; min-height: 0; margin: 0 calc(-1 * var(--g)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); overflow: hidden; }
+[data-page=ideas] main:has(.map-panes) { display: flex; flex-direction: column; padding-bottom: 0; overflow: hidden; }
+.map-panes { display: flex; flex: 1; min-height: 0; margin: 0 calc(-1 * var(--g)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.map-pane { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; }
+.map-pane + .map-pane { border-left: 1px solid var(--line); }
+.map-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; padding: 10px var(--g); border-bottom: 1px solid var(--line); }
+.idea-map { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.idea-map.empty { display: flex; align-items: center; justify-content: center; padding: 0 var(--g); text-align: center; }
+.idea-map.empty p { max-width: 420px; }
+.map-says { position: absolute; right: 14px; bottom: 14px; max-width: min(380px, calc(100% - 190px)); max-height: 45%; overflow: hidden; padding: 8px 12px; border: 1px solid var(--ink); background: var(--bg); pointer-events: none; }
+.map-says[hidden] { display: none; }
+.map-says p + p { margin-top: 6px; }
 .map-lines { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .map-lines line { stroke: var(--line); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .map-lines .related, .map-lines .on { stroke: var(--ink); }
@@ -271,6 +280,7 @@ dialog.modal::backdrop { background: rgba(255, 255, 255, .8); }
 .map-hub { display: flex; overflow-wrap: anywhere; align-items: center; justify-content: center; padding: 0 12px; font-size: 20px; line-height: 1.25; text-align: center; }
 .map-hub.project { background: var(--ink); color: var(--bg); }
 .map-hub.interest { border: 1px solid var(--ink); }
+.map-hub.category { border: 1px dashed var(--ink); }
 .is-lit .map-idea:not(.near), .is-lit .map-hub:not(.near) { opacity: .2; }
 .is-lit .map-lines line:not(.on) { opacity: .3; }
 .map-loose { position: absolute; left: 0; top: 0; margin: 0; white-space: nowrap; }
@@ -358,6 +368,8 @@ dialog.modal::backdrop { background: rgba(255, 255, 255, .8); }
 
 /* ---------- smaller screens ---------- */
 @media (max-width: 1100px) {
+  .map-panes { flex-direction: column; }
+  .map-pane + .map-pane { border-left: 0; border-top: 1px solid var(--line); }
   .top, .top nav, .top .end, .bottom, #sub nav { gap: 14px; }
   .list { padding-right: var(--g); }
   #sub { flex-wrap: wrap; gap: 0 18px; }
