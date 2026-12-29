@@ -5,12 +5,14 @@
 
 The phone makes an idea's id itself, so it can note things without the Mac and send them
 later; sending the same change twice does no harm. Only what the phone page shows leaves here:
-no notes, images or project plans.
+no notes, images or project plans. An idea's `video` is what the Mac made of
+the video it links to (ideavideos.py); the phone only reads it.
 """
 import json
 import re
 
 import exploresvc as svc
+import ideavideos
 
 PATH = "/api/phone/ideas"
 TEXT = ("text", "title", "body", "url")
@@ -23,6 +25,7 @@ def snapshot():
            "interests": svc.rows("SELECT id, name, status = 'archived' AS old FROM interests ORDER BY position, created_at"),
            "projects": svc.rows("SELECT id, title AS name, status IN ('completed', 'abandoned') AS old FROM projects"
                                 " ORDER BY COALESCE(last_activity_at, created_at) DESC")}
+    videos = ideavideos.views()
     tags, links = {}, {"interests": {}, "projects": {}}
     for r in svc.rows("SELECT entity_id, tag FROM tags WHERE entity_type = 'idea' ORDER BY tag"):
         tags.setdefault(r["entity_id"], []).append(r["tag"])
@@ -32,7 +35,7 @@ def snapshot():
             links[other].setdefault(i, []).append(o)
     for i in out["ideas"]:
         i.update(tags=tags.get(i["id"], []), interests=links["interests"].get(i["id"], []),
-                 projects=links["projects"].get(i["id"], []))
+                 projects=links["projects"].get(i["id"], []), video=videos.get(i["id"]))
     out["tags"] = sorted({t.lower(): t for i in out["ideas"] for t in i["tags"]}.values(), key=str.lower)
     return out
 
