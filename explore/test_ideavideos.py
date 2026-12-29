@@ -162,6 +162,53 @@ class QueueTest(Base):
             iv.tick()
         self.assertEqual(svc.row("SELECT tries FROM idea_videos WHERE idea_id = ?", (k,))["tries"], 0)
 
+    def test_only_a_link_gets_a_title_and_description(self):
+        get = lambda i: tuple(svc.get("ideas", i)[k] for k in ("title", "text"))
+        i, mine, named = self.idea(text=URL), self.idea(), self.idea(text="youtu.be/dQw4w9WgXcQ", title="My name")
+        for _ in range(3):
+            iv.tick()
+        about = "Rubs a leather edge smooth. See"
+        self.assertEqual(get(i), ("Edge burnishing", about))
+        self.assertEqual(get(mine), ("", "For the cardholder"))
+        self.assertEqual(get(named), ("My name", about))
+        # again: its own words are replaced and not taken for yours; what you changed stays
+        svc.update("ideas", i, {"title": "Shiny edges"})
+        self.answers["text"] = [GOOD.replace("Rubs", "Polishes")]
+        iv.handle_api("POST", [i])
+        iv.tick()
+        self.assertNotIn(about, self.prompt)
+        self.assertEqual(get(i), ("Shiny edges", about.replace("Rubs", "Polishes")))
+        # written up before this was added
+        svc.db().execute("UPDATE ideas SET title = '', text = url WHERE id = ?", (i,))
+        iv.line_up()
+        self.assertEqual(get(i)[0], "Edge burnishing")
+        # another link: the words about the old video go
+        svc.update("ideas", named, {"url": "https://vimeo.com/123456789"})
+        iv.line_up()
+        self.assertEqual(get(named), ("My name", "https://vimeo.com/123456789"))
+
+    def test_analyse_everything_new(self):
+        import ideasort
+        self.idle = 0
+        iv._beat["at"] = 0  # asked for from the phone, with no page open
+        ids = [self.idea(text=f"Idea {n}") for n in range(3)]
+        self.assertEqual(iv.handle_api("POST", [])[1]["asked"], 3)
+        for _ in ids:
+            self.assertTrue(iv.tick())
+        self.assertEqual(iv.handle_api("GET", [])[1]["waiting"], 0)
+        self.assertFalse(iv.tick())
+        self.answers["text"] = [json.dumps({"categories": [{"name": "Edges", "why": "x", "ideas": [1, 2, 3]}], "links": []})]
+        self.assertTrue(ideasort.tick())
+        self.assertEqual(ideasort.view()["status"], "done")
+
+    def test_asked_from_the_phone(self):
+        self.idle = 0
+        i = self.idea()
+        st, res = phoneideas.handle("POST", phoneideas.PATH, "", json.dumps({"op": {"id": i, "analyse": True}}).encode())
+        self.assertEqual((st, self.video(i)["asked"]), (200, True), res)
+        self.assertTrue(iv.tick())
+        self.assertEqual(self.video(i)["status"], "done")
+
     def test_blank_answer_is_asked_again(self):
         i = self.idea()
         self.answers["text"] = ["", GOOD]

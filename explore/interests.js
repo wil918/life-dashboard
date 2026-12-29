@@ -5,7 +5,7 @@ import { newSkill, newProject, newResource, newPathway, startActivity, link } fr
 import { openCompanion } from "./companion.js";
 import { picture } from "./viewer.js";
 import { ideaMaps, closeIdeaMap } from "./idea-map.js";
-import { splitLink, siteOf, atTime, clockOf, videoLine } from "../food/ideas.js";
+import { splitLink, siteOf, atTime, clockOf, videoLine, videoAsk } from "../food/ideas.js";
 
 let showArchived = false;
 let ideaFilter = "open";
@@ -34,10 +34,38 @@ const setIdeaMode = (m) => { ideaMode = m; localStorage.setItem(MODE, m); rerend
 const source = (i, text = siteOf(i.url)) => (i.url ? h("a.act", { href: i.url, target: "_blank", rel: "noopener noreferrer" }, text) : null);
 const IDEA_VIEWS = { open: "Open", converted: "Became projects", archived: "Archived" };
 const inView = (v) => (i) => (v === "open" ? !["converted", "archived"].includes(i.status) : i.status === v);
+// ---------- analysing what's new ----------
+let queue = null, watching = null; // what's left of the videos, as last heard
+/** Look again while something is being done, and redraw when an idea has been gone through. */
+function watchQueue(el) {
+  clearInterval(watching);
+  watching = setInterval(async () => {
+    if (!el.isConnected) return clearInterval(watching);
+    if (document.hidden) return;
+    try {
+      const was = JSON.stringify(queue), first = !queue;
+      queue = await api("GET", "videos");
+      if (JSON.stringify(queue) === was) return;
+      if (first) el.replaceWith(analyseLine()); else await refresh();
+    } catch { /* next time */ }
+  }, 5000);
+}
+/** "Analyse new ideas", or how far it has got. */
+function analyseLine() {
+  const s = store.s, todo = s.ideas.filter((i) => i.status !== "archived" && s.videos[i.id]?.status === "waiting"), asked = todo.filter((i) => s.videos[i.id].asked).length;
+  const el = h("span.analyse", {}), n = (k) => `${k} video${k === 1 ? "" : "s"}`;
+  const start = async () => { try { queue = await api("POST", "videos"); await refresh(); } catch (e) { toast(e.message, true); } };
+  if (asked) el.append(h("span.soft", {}, queue?.stuck || `Analysing: ${n(asked)} to go, then sorting`));
+  else if (todo.length) el.append(h("button.key", { type: "button", onclick: start, title: "Watches the new videos, then sorts your ideas" }, "Analyse new ideas"), " ", h("span.soft", {}, `${n(todo.length)} waiting`));
+  else if (s.idea_sort.status === "waiting" && !s.idea_sort.asked && !s.idea_sort.busy) el.append(h("button.key", { type: "button", onclick: start, title: "Sorts your ideas again with the new ones" }, "Analyse new ideas"));
+  if (todo.length) watchQueue(el);
+  return el;
+}
+
 export function ideasPage() {
   const s = store.s, any = s.ideas.some((i) => i.status !== "archived"), map = any && ideaMode !== "list";
   const mode = (m, label) => h("button.t", { type: "button", "aria-pressed": String(ideaMode === m), onclick: () => setIdeaMode(m) }, label);
-  const head = pageHead("Ideas", h("button.key", { type: "button", onclick: () => document.dispatchEvent(new Event("explore:capture")) }, "Add idea"), any ? Object.entries(MODES).map(([m, label]) => mode(m, label)) : null);
+  const head = pageHead("Ideas", h("button.key", { type: "button", onclick: () => document.dispatchEvent(new Event("explore:capture")) }, "Add idea"), any ? analyseLine() : null, any ? Object.entries(MODES).map(([m, label]) => mode(m, label)) : null);
   if (map) return [head, ideaMaps(s, ideaMode)];
   closeIdeaMap();
   const views = Object.keys(IDEA_VIEWS).filter((v) => v === "open" || s.ideas.some(inView(v)));
@@ -160,10 +188,10 @@ function videoBlock(i) {
     if (JSON.stringify(v) === shown) return;
     shown = JSON.stringify(v);
     const s = v.summary, go = (text) => h("button.act", { type: "button", onclick: look }, text);
-    const again = v.status === "failed" ? go("Try again") : v.status === "offer" ? go("Look at the video") : v.status === "waiting" && !v.busy && (!v.asked || v.stuck) ? go("Look at it now") : null;
+    const again = videoAsk(v) ? go(videoAsk(v)) : null;
     const when = (x) => { if (x.at == null) return ""; const to = atTime(i.url, x.at); return to ? h("a.num", { href: to, target: "_blank", rel: "noopener noreferrer" }, clockOf(x.at)) : clockOf(x.at); };
     box.replaceChildren(section([h("h2", {}, "In the video"), again],
-      s ? [s.technique ? h("p", {}, s.technique) : null, h("p.note-body", {}, s.about),
+      s ? [s.technique ? h("p", {}, s.technique) : null, s.about === i.text ? null : h("p.note-body", {}, s.about),
         s.steps.length ? h("div.video-steps", {}, s.steps.map((x) => h("div", {}, h("span.num.soft", {}, when(x)), h("span", {}, x.text)))) : null,
         s.needs.length ? h("p", {}, h("span.soft", {}, "Uses "), s.needs.join(", ")) : null,
         s.unclear ? h("p", {}, h("span.soft", {}, "Not clear from it: "), s.unclear) : null] : null,
@@ -173,7 +201,10 @@ function videoBlock(i) {
   const timer = setInterval(async () => {
     if (!box.isConnected) return clearInterval(timer);
     if (document.hidden || JSON.parse(shown).status !== "waiting") return;
-    try { const { video } = await api("GET", "videos/" + i.id); if (video) { store.s.videos[i.id] = video; draw(video); } } catch { /* next time */ }
+    try { const { video } = await api("GET", "videos/" + i.id); if (!video) return;
+      store.s.videos[i.id] = video; draw(video);
+      // it may have been given its title and description too; not while you're typing, as a redraw would lose that
+      if (video.status === "done" && !document.activeElement?.matches("input, textarea")) refresh(); } catch { /* next time */ }
   }, 5000);
   return box;
 }
@@ -193,7 +224,7 @@ export function ideaPage(id) {
       proj ? h("div.next", {}, h("p.soft", {}, "Became ", link("project", proj))) : h("div.next", {}, h("button.act", { type: "button", onclick: () => convert(i) }, "Make it a project"))),
     h("div.split", {},
       h("div", {},
-        section(h("h2", {}, "Original thought, " + fmtDate(i.created_at, { day: "numeric", month: "short", year: "numeric" })), i.text === i.url ? null : h("p.note-body", {}, i.text)),
+        section(h("h2", {}, (s.videos[id]?.summary?.about === i.text ? "Description from the video, " : "Original thought, ") + fmtDate(i.created_at, { day: "numeric", month: "short", year: "numeric" })), i.text === i.url ? null : h("p.note-body", {}, i.text)),
         section([h("h2", {}, "Link"), source(i, "Open on " + siteOf(i.url))], inlineText(i.url, (v) => act("PUT", "ideas/" + id, { url: splitLink(v).url || v.trim() }).catch(() => {}), { placeholder: "A video, post or page it came from" })),
         s.videos[id] ? videoBlock(i) : null,
         section(h("h2", {}, "Developed version"), inlineText(i.body, (v) => act("PUT", "ideas/" + id, { body: v }), { multiline: true, cls: "boxed", placeholder: "Write it out as it develops. The original thought stays as it was." })),

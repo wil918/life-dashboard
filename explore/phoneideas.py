@@ -1,7 +1,7 @@
 """Ideas noted on the phone page (food/phone.html), kept in Explore's own database.
 
   GET  /api/phone/ideas   {"ideas": [...], "interests": [...], "projects": [...], "tags": [...]}
-  POST /api/phone/ideas   {"op": {"id", "new"?, "at"?, "set"?: {...}, "archive"?, "convert"?}}
+  POST /api/phone/ideas   {"op": {"id", "new"?, "at"?, "set"?: {...}, "archive"?, "convert"?, "analyse"?}}
 
 The phone makes an idea's id itself, so it can note things without the Mac and send them
 later; sending the same change twice does no harm. Only what the phone page shows leaves here:
@@ -67,6 +67,8 @@ def apply(op):
         svc.convert_idea(iid, op["convert"] if isinstance(op["convert"], dict) else {})
     elif op.get("archive"):
         svc.delete("ideas", iid)
+    if op.get("analyse") and idea["url"] and svc.get("ideas", iid)["status"] != "archived":
+        ideavideos.ask_for(idea)
     return {"ok": True}
 
 

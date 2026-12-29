@@ -18,6 +18,10 @@ Routes (through exploresvc.handle_api):
   POST videos/beat         {"quiet": seconds}   a dashboard page is open, and how long since it was last touched
   GET  videos/<idea id>    {"video": {...} | null}
   POST videos/<idea id>    look at this one now (or again), without waiting for a quiet moment
+  GET  videos              {"waiting", "asked", "busy", "stuck"}: how many are still to do
+  POST videos              analyse everything new: every waiting video, then sort the ideas (ideasort.py)
+
+An idea saved as nothing but a link gets its title and description from the write-up. Words of yours are never replaced.
 """
 import base64
 import json
@@ -415,15 +419,41 @@ def _set(iid, url, **kw):
     return n == 1
 
 
+def _names(summary, title):
+    """The title and description a write-up gives an idea that is only a link."""
+    return (summary["technique"] or title or "")[:200], summary["about"]
+
+
+def _bare(text):
+    return re.sub(r"^https?://", "", text or "", flags=re.I).rstrip("/")
+
+
+def describe(idea, summary, title, old=None):
+    """Fill in an idea that has no words of yours: only its link, or what the last write-up (old) put there."""
+    was_title, was_text = old or ("", None)
+    if _bare(idea["text"]) != _bare(idea["url"]) and idea["text"] != was_text:
+        return
+    name, about = _names(summary, title)
+    svc.update("ideas", idea["id"], {"text": about, **({"title": name} if idea["title"] in ("", was_title) else {})})
+
+
 def line_up():
     """Every idea with a video in it gets a place in the queue; what belongs to a link that has changed goes."""
     with svc._lock:
-        have = {r["idea_id"]: r["url"] for r in svc.rows("SELECT idea_id, url FROM idea_videos")}
-        for i in svc.rows("SELECT id, url FROM ideas WHERE status <> 'archived'"):
+        rows = svc.rows("SELECT idea_id, url, status, title, summary FROM idea_videos")
+        have, names = {r["idea_id"]: r["url"] for r in rows}, {r["idea_id"]: _names(json.loads(r["summary"]), r["title"]) for r in rows if r["summary"]}
+        for i in svc.rows("SELECT id, title, text, url FROM ideas WHERE status <> 'archived'"):
             if i["id"] in have and have[i["id"]] != i["url"]:
+                name, about = names.get(i["id"], (None, None))
+                if i["url"] and i["text"] == about:  # its words were about the old video
+                    svc.update("ideas", i["id"], {"text": i["url"], **({"title": ""} if i["title"] == name else {})})
                 svc.db().execute("DELETE FROM idea_videos WHERE idea_id = ?", (i["id"],))
                 shutil.rmtree(_folder(i["id"]), ignore_errors=True)
                 del have[i["id"]]
+            elif i["id"] in names and _bare(i["text"]) == _bare(i["url"]):  # written up before ideas were given words
+                r = next(r for r in rows if r["idea_id"] == i["id"])
+                if r["status"] == "done":
+                    describe(i, json.loads(r["summary"]), r["title"])
             if i["id"] not in have and is_video(i["url"]):
                 svc.db().execute("INSERT INTO idea_videos (idea_id, url) VALUES (?, ?)", (i["id"], i["url"]))
         svc.db().commit()
@@ -436,6 +466,44 @@ def next_up():
                     " WHERE v.status = 'waiting' AND i.status <> 'archived' AND i.url = v.url AND (v.asked = 1 OR v.retry_at IS NULL OR v.retry_at <= ?)"
                     " ORDER BY v.asked DESC, v.stills IS NULL, i.created_at DESC", (svc.now(),))
         return _load(r) if r else None
+
+
+def ask_for(idea):
+    """Put an idea's video at the front, to be looked at without waiting for a quiet moment."""
+    with svc._lock:
+        line_up()
+        old = svc.row("SELECT status FROM idea_videos WHERE idea_id = ?", (idea["id"],))
+        if not old:
+            svc.db().execute("INSERT INTO idea_videos (idea_id, url) VALUES (?, ?)", (idea["id"], idea["url"]))
+        elif old["status"] != "waiting":  # again, from the start; the last write-up stays until there's a new one
+            svc.db().execute("UPDATE idea_videos SET status = 'waiting', tries = 0, problem = NULL, words = NULL, stills = NULL WHERE idea_id = ?", (idea["id"],))
+        svc.db().execute("UPDATE idea_videos SET asked = 1, retry_at = NULL WHERE idea_id = ?", (idea["id"],))
+        svc.db().commit()
+    _wake.set()
+
+
+def ask_for_new():
+    """Everything not analysed yet: the waiting videos, then a sorting with what they showed."""
+    import ideasort
+    with svc._lock:
+        line_up()
+        svc.db().execute("UPDATE idea_videos SET asked = 1, retry_at = NULL WHERE status = 'waiting'"
+                         " AND idea_id IN (SELECT id FROM ideas WHERE status <> 'archived')")
+        svc.db().commit()
+        if ideasort.view()["status"] == "waiting" or left()["waiting"]:
+            ideasort._save(asked=1, problem=None)
+    _wake.set()
+
+
+def _stuck():
+    return _state["problem"] if os.path.exists(VENV_PY) else SETUP
+
+
+def left():
+    live = {r["id"] for r in svc.rows("SELECT id FROM ideas WHERE status <> 'archived'")}
+    todo = [v for k, v in views().items() if k in live and v["status"] == "waiting"]
+    return {"waiting": len(todo), "asked": sum(bool(v.get("asked")) for v in todo), "busy": any(v.get("busy") for v in todo),
+            "stuck": _stuck() if todo else None}
 
 
 def _view(idea, r):
@@ -506,16 +574,18 @@ def work(v, go_on, cfg=None):
                     return
         finally:
             unload(cfg, cfg["vision_model"])
-    note = "\n".join(x for x in (v["idea_title"], v["text"]) if x and x != url)
+    old = _names(v["summary"], v["title"]) if v["summary"] else None
+    note = "\n".join(x for x in (v["idea_title"], v["text"]) if x and x != url and x not in (old or ()))
     out = write_up(cfg, v, note, go_on)
-    if out and _set(iid, url, status="done", asked=0, summary=out, problem=None, looked=sum(bool(s["seen"]) for s in v["stills"]), made_at=svc.now()):
-        shutil.rmtree(folder, ignore_errors=True)
+    with svc._lock:
+        if out and _set(iid, url, status="done", asked=0, summary=out, problem=None, looked=sum(bool(s["seen"]) for s in v["stills"]), made_at=svc.now()):
+            describe(svc.get("ideas", iid), out, v["title"], old)
+            svc.db().commit()
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 def tick():
     """One look at the queue. -> True if something was worked on."""
-    if time.time() - _beat["at"] > OPEN:
-        return False
     line_up()
     v = next_up()
     if not v:
@@ -557,7 +627,9 @@ def _loop():
         _wake.wait(20)
         _wake.clear()
         try:
-            if not tick():  # the sorting comes after the videos, so it has their write-ups to go by
+            if tick():
+                _wake.set()  # straight on to the next one
+            else:  # the sorting comes after the videos, so it has their write-ups to go by
                 ideasort.tick()
         except Exception as e:
             print(f"idea videos: {type(e).__name__}: {e}", file=sys.stderr)
@@ -575,26 +647,23 @@ def handle_api(method, parts, body=b""):
             data = json.loads(body or b"{}")
             beat(data.get("quiet") or 0)
             return 200, {"ok": True}
+        if not parts:
+            if method == "POST":
+                ask_for_new()
+            with svc._lock:
+                return 200, left()
         idea = svc.get("ideas", parts[0]) if len(parts) == 1 else None
         if not idea:
             return 404, {"error": "no such idea"}
         if method == "POST":
             if not idea["url"]:
                 raise ValueError("there's no link on that idea")
-            with svc._lock:
-                old = svc.row("SELECT url, status FROM idea_videos WHERE idea_id = ?", (idea["id"],))
-                if old and old["url"] == idea["url"] and old["status"] == "waiting":  # keep how far it got
-                    svc.db().execute("UPDATE idea_videos SET asked = 1, retry_at = NULL WHERE idea_id = ?", (idea["id"],))
-                else:
-                    svc.db().execute("INSERT OR REPLACE INTO idea_videos (idea_id, url, asked) VALUES (?, ?, 1)", (idea["id"], idea["url"]))
-                svc.db().commit()
-            beat(0)
-            _wake.set()
+            ask_for(idea)
         elif method != "GET":
             return 404, {"error": "unknown route"}
         with svc._lock:
             v = views().get(idea["id"])
-        stuck = _state["problem"] if os.path.exists(VENV_PY) else SETUP
+        stuck = _stuck()
         if v and v["status"] == "waiting" and stuck:
             v["stuck"] = stuck
         return 200, {"video": v}

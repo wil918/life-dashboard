@@ -1,5 +1,5 @@
 // The Ideas tab of the phone page: the list, and the sheet to note, read and change one.
-import { splitLink, siteOf, thumbOf, nameOf, noteOf, groupsOf, filterIdeas, atTime, clockOf, videoLine } from "./ideas.js";
+import { splitLink, siteOf, thumbOf, nameOf, noteOf, groupsOf, filterIdeas, atTime, clockOf, videoLine, videoAsk } from "./ideas.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const day = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -38,10 +38,10 @@ export function createIdeasUI(o) {
   /** What the Mac made of the linked video, or where it is with it. */
   function videoHtml(i) {
     const v = i.video, s = v?.summary, line = v ? videoLine(v) : "";
-    if (!line) return "";
-    if (!s) return `<h2>In the video</h2><p>${esc(line)}</p>`;
+    if (!v) return "";
+    if (!s) return `<h2>In the video</h2>${line ? `<p>${esc(line)}</p>` : ""}${videoAsk(v) ? `<div class="acts"><button type="button" data-do="analyse">${videoAsk(v)}</button></div>` : ""}`;
     const at = (x) => { const to = x.at != null && atTime(i.url, x.at); return to ? `<a href="${esc(to)}" target="_blank" rel="noopener noreferrer">${clockOf(x.at)}</a> ` : x.at != null ? clockOf(x.at) + " " : ""; };
-    return `<h2>In the video</h2>${s.technique ? `<p><b>${esc(s.technique)}</b></p>` : ""}<p>${esc(s.about)}</p>
+    return `<h2>In the video</h2>${s.technique ? `<p><b>${esc(s.technique)}</b></p>` : ""}${s.about === i.text ? "" : `<p>${esc(s.about)}</p>`}
       ${s.steps.length ? `<ol>${s.steps.map((x) => `<li>${at(x)}${esc(x.text)}</li>`).join("")}</ol>` : ""}
       ${s.needs.length ? `<p>Uses: ${esc(s.needs.join(", "))}</p>` : ""}${s.unclear ? `<p>Not clear from it: ${esc(s.unclear)}</p>` : ""}<p class="when">${esc(line)}</p>`;
   }
@@ -135,6 +135,7 @@ export function createIdeasUI(o) {
     else if (act === "tag") addTag();
     else if (act === "save") save();
     else if (act === "edit") edit(view.id);
+    else if (act === "analyse") { o.ideas.put(view.id, { analyse: true }); read(); }
     else if (act === "ask") { view.converting = true; read(); }
     else if (act === "noconvert") { view.converting = false; read(); }
     else if (act === "convert") { o.ideas.put(view.id, { convert: { title: el("projName").value.trim() } }); view.converting = false; read(); }

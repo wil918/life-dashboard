@@ -44,12 +44,15 @@ export function videoLine(v) {
     if (v.stuck) return v.stuck;
     const seen = v.looked && v.looked[1] ? ` ${v.looked[0]} of ${v.looked[1]} stills looked at so far.` : "";
     if (v.busy) return "The Mac is working on it." + seen;
-    return (v.problem ? v.problem + " It will try again later." : v.asked ? "Next in line." : "Waiting for a quiet moment on the Mac, with the dashboard open.") + seen;
+    return (v.asked ? "Next in line." : v.problem ? v.problem + " It will try again later." : "Waiting for a quiet moment on the Mac, with the dashboard open.") + seen;
   }
   const n = v.stills || 0, pics = n ? `${n} still${n === 1 ? "" : "s"}` : "", heard = { captions: "its captions", listened: "what's said in it" }[v.spoken];
   const from = [heard, pics].filter(Boolean).join(" and ");
   return `Written by the local model from ${from}${v.spoken === "none" ? " (nothing is said in it)" : v.spoken === "unheard" ? " (it couldn't listen to it)" : ""}. It can miss quick steps or get things wrong.`;
 }
+
+/** What to press to have the video looked at now, or "" when that's under way or done. */
+export const videoAsk = (v) => (v.status === "failed" ? "Try again" : v.status === "offer" || (v.status === "waiting" && !v.busy && (!v.asked || v.stuck)) ? "Analyse the video now" : "");
 
 /** What to call an idea: its name, or the start of the note, or where the link goes. */
 export function nameOf(i) {
@@ -67,6 +70,7 @@ export function applyOp(base, op) {
   if (!old && !op.new) return base;
   const next = { text: "", title: "", body: "", url: "", status: "captured", project_id: null, created_at: op.at, interests: [], projects: [], tags: [], ...old, ...op.set, id: op.id };
   if (old && next.url !== old.url) next.video = null; // the write-up was of the old link
+  if (op.analyse && next.url) next.video = { status: "waiting", asked: true };
   if (op.convert) next.status = "converted";
   ideas = op.archive ? ideas.filter((i) => i !== old) : old ? ideas.map((i) => (i === old ? next : i)) : [next, ...ideas];
   const tags = [...base.tags];

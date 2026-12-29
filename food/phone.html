@@ -416,7 +416,7 @@ document.addEventListener("visibilitychange", () => {
 });
 addEventListener("online", () => { sync(); ideas.sync(); });
 // still something to send, or no answer yet: a try a minute while it's on screen
-setInterval(() => { if (!document.hidden && (!reached || log.waiting || read(PEND, []).length)) sync(); if (!document.hidden && (!reached || ideas.waiting)) ideas.sync(); }, 60 * 1000);
+setInterval(() => { if (!document.hidden && (!reached || log.waiting || read(PEND, []).length)) sync(); if (!document.hidden && (!reached || ideas.waiting || ideas.get().ideas.some((i) => i.video?.asked))) ideas.sync(); }, 60 * 1000);
 
 if ("serviceWorker" in navigator) {
   const first = !navigator.serviceWorker.controller;
