@@ -266,6 +266,12 @@ MIGRATIONS = [
       CHECK (source_id <> target_id));
     CREATE INDEX canvas_edges_project ON canvas_edges(project_id);
     """,
+    # 4: an idea can keep a link (the video it came from) and be used in projects without becoming one
+    """
+    ALTER TABLE ideas ADD COLUMN url TEXT NOT NULL DEFAULT '';
+    CREATE TABLE idea_projects (idea_id TEXT NOT NULL REFERENCES ideas(id) ON DELETE CASCADE,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, PRIMARY KEY (idea_id, project_id));
+    """,
 ]
 
 # Join tables: (table, other) -> (join table, this column, other column)
@@ -278,6 +284,8 @@ LINKS = {
     ("skills", "projects"): ("project_skills", "skill_id", "project_id"),
     ("ideas", "interests"): ("idea_interests", "idea_id", "interest_id"),
     ("ideas", "skills"): ("idea_skills", "idea_id", "skill_id"),
+    ("ideas", "projects"): ("idea_projects", "idea_id", "project_id"),   # used in; ideas.project_id is what it became
+    ("projects", "ideas"): ("idea_projects", "project_id", "idea_id"),
     ("ideas", "ideas"): ("idea_links", "a_id", "b_id"),   # symmetric, stored a < b
     ("pathways", "skills"): ("pathway_skills", "pathway_id", "skill_id"),
     ("pathways", "projects"): ("pathway_projects", "pathway_id", "project_id"),
@@ -299,7 +307,8 @@ TABLES = {
     "interests": ("interests", {"name": T(120), "description": T(), "status": E(INTEREST_STATUS), "topics": T(),
                                 "image_url": T(2000), "notes": T(20000), "position": I(0, 100000)}, ["name"]),
     "skills": ("skills", {"name": T(120), "description": T(), "level": E(SKILL_LEVEL), "notes": T(20000)}, ["name"]),
-    "ideas": ("ideas", {"text": T(4000), "title": T(200), "body": T(20000), "status": E(IDEA_STATUS)}, ["text"]),
+    "ideas": ("ideas", {"text": T(4000), "title": T(200), "body": T(20000), "url": ("url", 2000),
+                        "status": E(IDEA_STATUS)}, ["text"]),
     "projects": ("projects", {"title": T(200), "description": T(), "outcome": T(), "kind": E(PROJECT_KIND),
                               "status": E(PROJECT_STATUS), "difficulty": I(1, 5), "estimate": T(120),
                               "materials": T(), "notes": T(20000), "portfolio": ("bool",), "idea_id": R("ideas")},
@@ -491,7 +500,7 @@ def clean(api, data, partial):
                 continue
             if kind == "enum":
                 raise Bad(f"{k} must be one of: {', '.join(spec[1])}")
-            out[k] = "" if kind == "text" else None
+            out[k] = "" if kind in ("text", "url") else None
             continue
         if kind == "text":
             if not isinstance(v, str):
@@ -499,6 +508,10 @@ def clean(api, data, partial):
             v = v.strip()
             if len(v) > spec[1]:
                 raise Bad(f"{k} is too long (max {spec[1]} characters)")
+        elif kind == "url":  # shown as a link, so nothing but a web address
+            v = v.strip() if isinstance(v, str) else None
+            if v is None or len(v) > spec[1] or (v and not re.fullmatch(r"https?://\S+", v, re.I)):
+                raise Bad(f"{k} must be a web address (https://…)")
         elif kind == "enum":
             if v not in spec[1]:
                 raise Bad(f"{k} must be one of: {', '.join(spec[1])}")
@@ -530,12 +543,12 @@ def clean(api, data, partial):
 
 # ---------------------------------------------------------------- writes
 
-def create(api, data, log=True):
+def create(api, data, log=True, rid=None):
     vals = clean(api, data, partial=False)
     table = TABLES[api][0]
     t = now()
     vals = _before_write(api, None, vals)
-    rid = new_id()
+    rid = rid or new_id()
     vals.update(id=rid, created_at=t, updated_at=t)
     if api in REORDERABLE and "position" not in vals:
         parent = {"tasks": "project_id", "milestones": "project_id", "stages": "pathway_id"}.get(api)
@@ -838,7 +851,7 @@ def convert_idea(iid, data):
                  (proj["id"], now(), iid))
     # the original thought stays with the project as its first journal note
     create("notes", {"entity_type": "project", "entity_id": proj["id"], "kind": "note",
-                     "body": "Started from the idea: " + idea["text"]})
+                     "body": "Started from the idea: " + idea["text"] + (("\n" + idea["url"]) if idea["url"] else "")})
     return proj
 
 

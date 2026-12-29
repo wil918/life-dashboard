@@ -715,6 +715,8 @@ def project_detail(pid):
         "interests": [i["name"] for i in st["interests"] if [pid, i["id"]] in st["links"]["project_interests"]],
         "skills": [{"name": s["name"], "level": s["level"]} for s in st["skills"]
                    if [pid, s["id"]] in st["links"]["project_skills"]],
+        "ideas_to_use": [{"title": i["title"], "text": i["text"][:400]} for i in st["ideas"]
+                         if [i["id"], pid] in st["links"]["idea_projects"] and i["status"] != "archived"],
         "stages": [{"id": m["id"], "title": m["title"], "done": bool(m["done_at"])} for m in ms],
         "tasks": [dict(_compact(t, ("id", "title", "status", "estimate_min", "description")),
                        stage=mname.get(t["milestone_id"]),
@@ -733,7 +735,7 @@ def context_for(role, entity_type, entity_id):
     if entity_type == "idea" and entity_id:
         i = svc.get("ideas", entity_id)
         if i:
-            base["idea"] = _compact(i, ("id", "text", "title", "body", "status"))
+            base["idea"] = _compact(i, ("id", "text", "title", "body", "url", "status"))
             base["idea"]["linked_interests"] = _names("interests", [b for a, b in st["links"]["idea_interests"] if a == entity_id])
             base["skills_known"] = [s["name"] for s in st["skills"]]
     elif entity_type == "project" and entity_id:

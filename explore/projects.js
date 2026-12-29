@@ -7,6 +7,7 @@ import { newProject, blockFlow, startActivity, logSession, link } from "./action
 import { openCompanion } from "./companion.js";
 import { tagEditor, linkPicker } from "./interests.js";
 import { picture } from "./viewer.js";
+import { nameOf, noteOf, siteOf } from "../food/ideas.js";
 
 const openTasks = new Set();
 const rerender = () => { for (const f of store.listeners) f(); };
@@ -187,9 +188,20 @@ function plan(p) {
   return h("div.plan", {},
     ms.map((m, i) => stage(m, ts.filter((t) => t.milestone_id === m.id), i)),
     loose.length || !ms.length ? stage(null, loose) : null,
-    references(p),
+    ideasToUse(p), references(p),
     h("section.stage", {}, addStage, h("div.soft", {}, "Click a task to open it. Drag it, or press Alt with an arrow key, to move it. ",
       h("button.act", { type: "button", onclick: () => talkAbout(p, "Propose stages and tasks for this project that fit it (not a fixed template).") }, "Propose a breakdown with the companion"))));
+}
+
+/** Ideas kept for this project. The picker starts with ones that share its interests. */
+function ideasToUse(p) {
+  const ids = linked("idea_projects", p.id, 1).filter((x) => by.ideas[x] && by.ideas[x].status !== "archived"), mine = new Set(linked("project_interests", p.id));
+  const near = (i) => ids.includes(i.id) || linked("idea_interests", i.id).some((x) => mine.has(x));
+  const all = store.s.ideas.filter((i) => i.status !== "archived" && i.id !== p.idea_id).map((i) => ({ id: i.id, name: nameOf(i), near: near(i) })).sort((a, b) => b.near - a.near);
+  if (!ids.length && !all.length) return null;
+  return h("section.stage", {}, h("div.stage-head", {}, h("p", {}, "Ideas to use")),
+    h("div", {}, ids.map((x) => by.ideas[x]).map((i) => h("div.ref-row", {}, h("p", {}, link("idea", i, nameOf(i)), i.url ? [" ", h("a.act", { href: i.url, target: "_blank", rel: "noopener noreferrer" }, "Open on " + siteOf(i.url))] : null), noteOf(i) ? h("p.soft", {}, noteOf(i)) : null)),
+      h("button.act", { type: "button", onclick: () => linkPicker("Ideas to use", all, ids, (x) => act("PUT", `projects/${p.id}/links/ideas`, { ids: x })) }, ids.length ? "Edit ideas" : "Add from your ideas")));
 }
 
 function references(p) {

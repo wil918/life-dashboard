@@ -64,7 +64,7 @@ function build(id) {
   // ---------- the Add panel's lists ----------
   function items(q) {
     const s = data.s, p = by.projects[id], hit = (...t) => !q || t.join(" ").toLowerCase().includes(q);
-    const mine = new Set(linked("resource_projects", id, 1));
+    const mine = new Set(linked("resource_projects", id, 1)), kept = new Set(linked("idea_projects", id, 1));
     const card = (type, x, label, kind) => ({ fields: { kind: "card", entity_type: type, entity_id: x.id }, label, kind });
     return {
       images: s.media.filter((m) => m.project_id === id && hit(m.caption, LABEL.media[m.kind])).map((m) => ({ fields: { kind: "image", media_id: m.id }, src: mediaSrc(m), label: m.caption || LABEL.media[m.kind] })),
@@ -72,7 +72,7 @@ function build(id) {
         ...s.tasks.filter((t) => t.project_id === id && hit(t.title)).map((t) => card("task", t, t.title, "Task")),
         // The rest of the library and the ideas turn up when searched for.
         ...s.resources.filter((r) => r.status !== "archived" && (q || mine.has(r.id)) && hit(r.title, r.author)).map((r) => card("resource", r, r.title, LABEL.resource[r.kind])),
-        ...s.ideas.filter((i) => i.status !== "archived" && (q || i.id === p.idea_id) && hit(i.title, i.text)).map((i) => card("idea", i, ideaTitle(i).slice(0, 80), "Idea")),
+        ...s.ideas.filter((i) => i.status !== "archived" && (q || i.id === p.idea_id || kept.has(i.id)) && hit(i.title, i.text)).map((i) => card("idea", i, ideaTitle(i).slice(0, 80), "Idea")),
       ],
     };
   }

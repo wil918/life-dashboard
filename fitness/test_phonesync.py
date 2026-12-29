@@ -160,6 +160,21 @@ class PhoneGate(unittest.TestCase):
         finally:
             foodlog.STORE = old
 
+    def test_ideas(self):
+        import exploresvc
+        old, tmp = exploresvc.DATA_DIR, tempfile.mkdtemp()
+        exploresvc.reset_for_tests(tmp)
+        try:
+            op = {"id": "0123456789ab", "new": True, "set": {"text": "Wet moulding", "body": "x" * 15000}}
+            st, _, body = self.req("POST", "/api/phone/ideas", {**self.TS, "Origin": "https://mac.tail1234.ts.net"}, json.dumps({"op": op}))
+            self.assertEqual(st, 200, body)
+            self.assertIn(b"Wet moulding", self.req("GET", "/api/phone/ideas", self.TS)[2])
+            self.assertIn(b"Wet moulding", self.req("GET", "/api/phone/ideas")[2])
+            self.assertEqual(self.req("POST", "/api/phone/ideas", {**self.TS, "Origin": "https://evil.example"}, b"{}")[0], 403)
+            self.assertEqual(self.req("GET", "/api/explore/state", self.TS)[0], 404)  # the rest of Explore stays on the Mac
+        finally:
+            exploresvc.reset_for_tests(old)
+
     def test_everything_the_page_needs_offline(self):
         import re
         import server

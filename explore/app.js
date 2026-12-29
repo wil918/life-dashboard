@@ -3,6 +3,8 @@ import { h, $, store, by, refresh, api, act, toast, fmtMin } from "./ui.js";
 import { openCompanion, closeCompanion } from "./companion.js";
 import { logSession } from "./actions.js";
 import { interestsPage, interestPage, ideasPage, ideaPage } from "./interests.js";
+import { closeIdeaMap } from "./idea-map.js";
+import { splitLink } from "../food/ideas.js";
 import { projectsPage, projectPage, projectBar, projectKeys, lastTab } from "./projects.js";
 import { learningPage, pathwayPage, skillPage } from "./learning.js";
 import { settingsPage } from "./practice.js";
@@ -42,6 +44,7 @@ function render() {
   const active = document.activeElement;
   const keepFocus = active && view.contains(active) && active.id ? active.id : null;
   if (name !== "canvas") closeCanvas();
+  if (name !== "ideas") closeIdeaMap();
   const drafts = route === lastRoute ? [...view.querySelectorAll("textarea[id], .add[id]")].filter((el) => el.value).map((el) => [el.id, el.value]) : [];
   const parts = [ROUTES[name](id, tab)].flat(Infinity).filter(Boolean);
   const bar = parts.find((x) => x.classList?.contains("bar")), page = parts.filter((x) => x !== bar);
@@ -128,7 +131,8 @@ $("#captureForm").addEventListener("submit", async (e) => {
   const text = capText.value.trim();
   if (!text) return;
   try {
-    const idea = await api("POST", "ideas", { text });
+    const { url, rest } = splitLink(text);
+    const idea = await api("POST", "ideas", { text: rest || text, url });
     capText.value = "";
     closeCapture();
     const iid = $("#captureInterest").value;
