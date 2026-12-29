@@ -49,7 +49,7 @@ def material():
     out = []
     for i in svc.rows("SELECT id, title, text, body, url FROM ideas WHERE status <> 'archived' ORDER BY created_at DESC, id LIMIT ?", (MOST,)):
         v = iv.brief(videos.get(i["id"])) or {}
-        bits = [i["title"], "" if i["text"] == i["url"] else i["text"], i["body"],
+        bits = [i["title"], "" if i["text"] in (i["url"], v.get("about")) else i["text"], i["body"],
                 f"Video: {v['technique']}. {v['about']} Uses {', '.join(v['needs'])}" if v else ""]
         words = re.sub(r"\s+", " ", re.sub(r"https?://\S+", "", ". ".join(b.strip(" .") for b in bits if b))).strip()
         if words:  # only a link, and its video not written up yet: nothing to go by
@@ -142,8 +142,6 @@ def view():
 
 def tick():
     """Sort if something changed and nobody is busy. -> True if it was tried."""
-    if time.time() - iv._beat["at"] > iv.OPEN:
-        return False
     with svc._lock:
         r, ideas = _row(), material()
     sig = signature(ideas)
@@ -181,7 +179,6 @@ def handle_api(method, body=b""):
         except ValueError:
             return 400, {"error": "bad JSON"}
         _save(asked=1, fresh=int(isinstance(data, dict) and bool(data.get("fresh"))), problem=None)
-        iv.beat(0)
         iv._wake.set()
     elif method != "GET":
         return 404, {"error": "unknown route"}
